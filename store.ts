@@ -175,15 +175,38 @@ export const can = (user: User | null, action: Permission): boolean => {
  * Omits genuinely optional undefined fields from persistence payloads before writing to Firestore.
  * Preserves explicit 0, empty string, false, and null values without inventing defaults.
  */
-export const sanitizePersistencePayload = <T extends Record<string, any>>(obj: T): T => {
-  const result: any = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
+const sanitizeValue = (value: any): any => {
+  if (Array.isArray(value)) {
+    return value.filter((item) => item !== undefined).map(sanitizeValue);
   }
-  return result;
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, any> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry !== undefined) {
+        out[key] = sanitizeValue(entry);
+      }
+    }
+    return out;
+  }
+  return value;
 };
+
+export const sanitizePersistencePayload = <T extends Record<string, any>>(obj: T): T => {
+  return sanitizeValue(obj);
+};
+
+async function commitBatchedChanges(changes: Array<{ collection: string; id: string; patch?: Record<string, any> }>) {
+  const CHUNK_SIZE = 450;
+  for (let i = 0; i < changes.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const change of changes.slice(i, i + CHUNK_SIZE)) {
+      const ref = doc(db, change.collection, change.id);
+      if (change.patch) batch.update(ref, sanitizePersistencePayload(change.patch));
+      else batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
 
 export const useAppStore = create<AppState>()(persist((set, get) => ({
   currentUser: null,
@@ -447,8 +470,11 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     const token=await auth?.currentUser?.getIdToken();
     if(!token)throw new Error('Please sign in again.');
     const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'create',order})});
-    const result=await response.json();if(!response.ok)throw new Error(result.error||'Order could not be saved.');
-    set(state=>({orders:[result.order,...state.orders.filter(o=>o.id!==order.id)]}));
+    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Order could not be saved.');
+    set(state=>{
+      const _liveOrders=[result.order,...state._liveOrders.filter(o=>o.id!==order.id)];
+      return {_liveOrders,orders:mergeOrders(_liveOrders,state._incomingOrders,state._archivedOrders)};
+    });
   },
 
   updateOrder: async (orderId, updates) => {
@@ -457,9 +483,15 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       const token=await auth?.currentUser?.getIdToken();
       if(!token)throw new Error('Please sign in again.');
       const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'edit',expectedRevision:(existing as any)._entryRevision||0,order:{...existing,...updates}})});
-      const result=await response.json();if(!response.ok)throw new Error(result.error||'Draft could not be saved.');
-      set(state=>({orders:state.orders.map(o=>o.id===orderId?result.order:o)}));
-    }else await updateDoc(doc(db, 'orders', orderId), updates);
+      const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Draft could not be saved.');
+      set(state=>{
+        const replace=(list:OrderRecord[])=>list.map(o=>o.id===orderId?result.order:o);
+        const _liveOrders=state._liveOrders.some(o=>o.id===orderId)?replace(state._liveOrders):[result.order,...state._liveOrders];
+        const _incomingOrders=replace(state._incomingOrders);
+        const _archivedOrders=replace(state._archivedOrders);
+        return {_liveOrders,_incomingOrders,_archivedOrders,orders:mergeOrders(_liveOrders,_incomingOrders,_archivedOrders)};
+      });
+    }else await updateDoc(doc(db, 'orders', orderId), sanitizePersistencePayload(updates));
   },
 
   deleteOrder: async (orderId) => {
@@ -471,7 +503,16 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     if(!token)throw new Error('Please sign in again.');
     const order=get().orders.find(o=>o.id===orderId);
     const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'fulfillment',orderId,expectedProcessedAt:order?.processedAt||'',updates})});
-    const result=await response.json();if(!response.ok)throw new Error(result.error||'Dispatch could not be saved.');
+    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Dispatch could not be saved.');
+    if(result.order){
+      set(state=>{
+        const replace=(list:OrderRecord[])=>list.map(o=>o.id===orderId?result.order:o);
+        const _liveOrders=replace(state._liveOrders);
+        const _incomingOrders=replace(state._incomingOrders);
+        const _archivedOrders=replace(state._archivedOrders);
+        return {_liveOrders,_incomingOrders,_archivedOrders,orders:mergeOrders(_liveOrders,_incomingOrders,_archivedOrders)};
+      });
+    }
   },
 
   // --- GAP INDEXING IMPLEMENTATION ---
@@ -684,14 +725,14 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     const store=get();
     if(store.branches.some(b=>b.id!==branch.id&&b.code?.trim().toLowerCase()===branch.code.trim().toLowerCase()))throw new Error('This branch code is already in use.');
     const displayOrder=branch.displayOrder||Math.max(0,...store.branches.map(b=>b.displayOrder||0))+1000;
-    const batch=writeBatch(db);batch.set(doc(db,'branches',branch.id),{...branch,displayOrder});
+    const batch=writeBatch(db);batch.set(doc(db,'branches',branch.id),sanitizePersistencePayload({...branch,displayOrder}));
     if(branch.actsAsSupplier){const id='s_int_'+branch.id;batch.set(doc(db,'suppliers',id),{id,name:branch.name,email:branch.contactEmail||branch.email||'',active:branch.active,deliveryRules:{},deliverySchedules:{default:'Internal Transfer'},linkedBranchId:branch.id});}
     await batch.commit();
   },
   updateBranch: async (branch) => {
     const store=get();
     if(store.branches.some(b=>b.id!==branch.id&&b.code?.trim().toLowerCase()===branch.code.trim().toLowerCase()))throw new Error('This branch code is already in use.');
-    const batch=writeBatch(db);batch.update(doc(db,'branches',branch.id),{...branch});
+    const batch=writeBatch(db);batch.update(doc(db,'branches',branch.id),sanitizePersistencePayload({...branch}));
     const existing=store.suppliers.find(s=>s.linkedBranchId===branch.id);
     if(branch.actsAsSupplier){
       if(existing)batch.update(doc(db,'suppliers',existing.id),{name:branch.name,active:branch.active});
@@ -702,15 +743,17 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   deleteBranch: async (id) => {
     const store=get();
     if(store.users.some(u=>u.branchId===id||u.branchIds?.includes(id)))throw new Error('Reassign users from this branch before deleting it, or deactivate it instead.');
-    const batch=writeBatch(db);batch.delete(doc(db,'branches',id));
-    for(const supplier of store.suppliers.filter(s=>s.linkedBranchId===id))batch.update(doc(db,'suppliers',supplier.id),{active:false,linkedBranchId:'',name:supplier.name+' [ARCHIVED]'});
-    await batch.commit();
+    const changes=[
+      {collection:'branches',id},
+      ...store.suppliers.filter(s=>s.linkedBranchId===id).map(supplier=>({collection:'suppliers',id:supplier.id,patch:{active:false,linkedBranchId:'',name:supplier.name+' [ARCHIVED]'}}))
+    ];
+    await commitBatchedChanges(changes);
   },
 
   addSupplier: async (supplier) => {
     supplier={...supplier,displayOrder:supplier.displayOrder??nextListPosition(get().suppliers)};
     validateSupplierMinimum(supplier);
-    await setDoc(doc(db, 'suppliers', supplier.id), supplier);
+    await setDoc(doc(db, 'suppliers', supplier.id), sanitizePersistencePayload(supplier));
     set((state) => {
       const exists = state.suppliers.some(s => s.id === supplier.id);
       return {
@@ -724,7 +767,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
 
   updateSupplier: async (supplier) => {
     validateSupplierMinimum(supplier);
-    await updateDoc(doc(db, 'suppliers', supplier.id), { ...supplier });
+    await updateDoc(doc(db, 'suppliers', supplier.id), sanitizePersistencePayload({ ...supplier }));
     set((state) => ({
       suppliers: savedListOrder(state.suppliers.map(s => s.id === supplier.id ? { ...s, ...supplier } : s))
     }));
@@ -756,9 +799,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   deleteSupplier: async (id, options) => {
     const store=get();
     const changes=supplierRemoval(id,options?.reassignProductsToSupplierId,store.products,store.categories,store.suppliers);
-    const batch=writeBatch(db);
-    for(const change of changes){const ref=doc(db,change.collection,change.id);if(change.patch)batch.update(ref,change.patch);else batch.delete(ref);}
-    await batch.commit();
+    await commitBatchedChanges(changes);
     set(state=>{
       const next:any={};
       for(const collection of ['products','categories','suppliers'] as const)next[collection]=state[collection].flatMap(record=>{const change=changes.find(c=>c.collection===collection&&c.id===record.id);return !change?[record]:change.patch?[{...record,...change.patch}]:[];});
@@ -775,7 +816,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         displayOrder = maxOrder + 1000;
     }
     const finalCat = { ...category, displayOrder };
-    await setDoc(doc(db, 'categories', finalCat.id), finalCat);
+    await setDoc(doc(db, 'categories', finalCat.id), sanitizePersistencePayload(finalCat));
     set((state) => {
       const exists = state.categories.some(c => c.id === finalCat.id);
       return {
@@ -788,7 +829,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   },
 
   updateCategory: async (category) => {
-    await updateDoc(doc(db, 'categories', category.id), { ...category });
+    await updateDoc(doc(db, 'categories', category.id), sanitizePersistencePayload({ ...category }));
     set((state) => ({
       categories: state.categories.map(c => c.id === category.id ? { ...c, ...category } : c)
     }));
@@ -798,9 +839,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   deleteCategory: async (id, options) => {
     const store=get();
     const changes=categoryRemoval(id,options?.reassignProductsToCategoryId,store.products,store.categories);
-    const batch=writeBatch(db);
-    for(const change of changes){const ref=doc(db,change.collection,change.id);if(change.patch)batch.update(ref,change.patch);else batch.delete(ref);}
-    await batch.commit();
+    await commitBatchedChanges(changes);
     set(state=>{
       const next:any={};
       for(const collection of ['products','categories','suppliers'] as const)next[collection]=state[collection].flatMap(record=>{const change=changes.find(c=>c.collection===collection&&c.id===record.id);return !change?[record]:change.patch?[{...record,...change.patch}]:[];});

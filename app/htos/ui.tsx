@@ -10,8 +10,18 @@ import { calculateOrderTotals } from '../../utils/orderPricing';
 import {beginPendingWork} from '../../shared/pending-work';
 
 export const money = (value: number | undefined) => value == null ? '—' : new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(value);
-export const day = (value?: string) => value ? new Date(value).toLocaleDateString('en-GB', {day:'numeric',month:'short',year:'numeric'}) : 'Not set';
-export const today = () => new Date().toLocaleDateString('en-CA');
+export const day = (value?: string) => {
+  if (!value) return 'Not set';
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Not set' : parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' });
+};
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+export const ukDateKey = (value?: string) => {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+};
 export const total = (order: OrderRecord) => calculateOrderTotals(order.items, order.manualItems || []).grandTotal;
 export const shortId = orderReference;
 export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value));

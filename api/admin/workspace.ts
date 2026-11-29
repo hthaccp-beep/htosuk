@@ -61,7 +61,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   }
   if(['case-preview','case-send','case-credit','case-resolve','case-reconcile'].includes(action)){
    const [profile,permissions]=await Promise.all([db.collection('users').doc(uid).get(),db.collection('settings').doc('role_permissions').get()]);
-   if(!checkUserActionPermission(profile.data() as any,'view_prices',permissions.data()?.map))return res.status(403).json({error:'Price access is required for this review.'});
+   if(!profile.exists||!checkUserActionPermission({...profile.data(),id:uid} as any,'view_prices',permissions.data()?.map))return res.status(403).json({error:'Price access is required for this review.'});
   }
   if(typeof action==='string'&&action.startsWith('help-')){
    try{return res.status(200).json(await helpAction(db,uid,req.body));}
@@ -117,28 +117,31 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
    let validated:any[];
    try{validated=records.map(r=>validateRestoreRecord(collection,r));}catch(e){return res.status(isDatabaseQuotaError(e)?503:400).json({error:databaseErrorMessage(e,(e as Error).message),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
    if(new Set(validated.map(r=>r.id)).size!==validated.length)return res.status(400).json({error:'Duplicate record IDs.'});
-   const result=await db.runTransaction(async tx=>{
-    const profile=(await tx.get(db.collection('users').doc(uid))).data();if(profile?.active!==true||profile.role!=='CREATOR')throw new Error('Owner access changed.');
-    const docs=await Promise.all(validated.map(r=>tx.get(db.collection(collection).doc(r.id))));
-    const versions=docs.map(d=>restoreFingerprint(d.exists?d.data():null));
-    if(action==='restore-commit'){
-     if(!Array.isArray(expected)||expected.length!==versions.length||versions.some((v,i)=>v!==expected[i]))throw new Error('Records changed after preview. Preview the backup again before restoring.');
-     validated.forEach((r,i)=>{const {id,...value}=r;tx.set(docs[i].ref,collection==='settings'?value:r,{merge:true});});
-    }
-    return {expected:versions,create:docs.filter(d=>!d.exists).length,update:docs.filter(d=>d.exists).length};
-   });
+   let result:{expected:string[];create:number;update:number};
+   try{
+    result=await db.runTransaction(async tx=>{
+     const profile=(await tx.get(db.collection('users').doc(uid))).data();if(profile?.active!==true||profile.role!=='CREATOR')throw new OrderAuthorizationError(403,'Owner access changed.');
+     const docs=await Promise.all(validated.map(r=>tx.get(db.collection(collection).doc(r.id))));
+     const versions=docs.map(d=>restoreFingerprint(d.exists?d.data():null));
+     if(action==='restore-commit'){
+      if(!Array.isArray(expected)||expected.length!==versions.length||versions.some((v,i)=>v!==expected[i]))throw new OrderAuthorizationError(409,'Records changed after preview. Preview the backup again before restoring.');
+      validated.forEach((r,i)=>{const {id,...value}=r;tx.set(docs[i].ref,collection==='settings'?value:r,{merge:true});});
+     }
+     return {expected:versions,create:docs.filter(d=>!d.exists).length,update:docs.filter(d=>d.exists).length};
+    });
+   }catch(e){if(e instanceof OrderAuthorizationError)return res.status(e.status).json({error:e.message});throw e;}
    let auditWarning:string|undefined;
    if(action==='restore-commit')try{await recordAdminEvent(req,'SYSTEM',collection,'CONFIGURATION_RESTORE');}catch{auditWarning='Restore succeeded but the audit entry could not be recorded.';}
    return res.status(200).json({...result,...(auditWarning?{auditWarning}:{})});
   }
-  if(action==='backup'&&!checkUserActionPermission(user as any,'view_prices',roles))return res.status(403).json({error:'Price access is required for a full backup.'});
+  if(action==='backup'&&!checkUserActionPermission({...user,id:uid} as any,'view_prices',roles))return res.status(403).json({error:'Price access is required for a full backup.'});
   if(!authorizeWorkspaceAction(user,action,roles))return res.status(403).json({error:'This administration action is not available to your account.'});
   if(action==='status')return res.status(200).json(serviceReadiness());
   if(action==='audit'){
    let query=db.collection('_audit_logs').orderBy('timestamp','desc').orderBy('__name__','desc').limit(100);
-   if(req.body.cursor){const cursor=JSON.parse(String(req.body.cursor));if(!Array.isArray(cursor)||cursor.length!==2||cursor.some(v=>typeof v!=='string'))return res.status(400).json({error:'Invalid audit cursor.'});query=query.startAfter(...cursor);}
+   if(req.body.cursor){let cursor:unknown;try{cursor=JSON.parse(String(req.body.cursor));}catch{return res.status(400).json({error:'Invalid audit cursor.'});}if(!Array.isArray(cursor)||cursor.length!==2||cursor.some(v=>typeof v!=='string'))return res.status(400).json({error:'Invalid audit cursor.'});query=query.startAfter(...cursor);}
    const records=(await query.get()).docs;
-   return res.status(200).json({logs:records.map(d=>{const value={...d.data(),id:d.id} as any;if(!checkUserActionPermission(user as any,'view_prices',roles))delete value.details;return value;}),cursor:records.length===100?JSON.stringify([records.at(-1)!.data().timestamp,records.at(-1)!.id]):null});
+   return res.status(200).json({logs:records.map(d=>{const value={...d.data(),id:d.id} as any;if(!checkUserActionPermission({...user,id:uid} as any,'view_prices',roles))delete value.details;return value;}),cursor:records.length===100?JSON.stringify([records.at(-1)!.data().timestamp,records.at(-1)!.id]):null});
   }
   const data:Record<string,any[]>={};
   // Fetch every page, rather than exporting only the recent records loaded by the UI.

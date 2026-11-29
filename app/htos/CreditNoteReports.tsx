@@ -13,17 +13,22 @@ export function CreditNoteReports({branches,suppliers,loadPage=loadCreditPage,in
   const scope=JSON.stringify([branch,supplier]);
   const [loaded,setLoaded]=useState<{scope:string;records:InvoiceCase[];more:boolean;cursor:string}|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
-  const running=useRef(false),alive=useRef(true);
+  const running=useRef(false),alive=useRef(true),scopeRef=useRef(scope);
+  scopeRef.current=scope;
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const current=loaded?.scope===scope?loaded:null;
   const period=creditReportPeriod(date,mode);
   const report=period&&current?creditNoteReport(current.records,period):null;
   async function load(append=false){
-    if(running.current)return;running.current=true;setBusy(true);setError('');
+    if(running.current)return;const requestScope=scope;running.current=true;setBusy(true);setError('');
     try{
       const result=await loadPage({action:'invoice-case-list',branchId:branch,supplierId:supplier,...(append&&current?{cursor:current.cursor}:{})});
-      if(alive.current)setLoaded({scope,records:[...(append&&current?current.records:[]),...result.records],more:result.more,cursor:result.cursor||''});
-    }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Unable to load credits. Try again.');}
+      if(alive.current&&scopeRef.current===requestScope){
+        const prev=append&&current?current.records:[];
+        const seen=new Set(prev.map(r=>r.id));
+        setLoaded({scope:requestScope,records:[...prev,...result.records.filter(r=>!seen.has(r.id))],more:result.more,cursor:result.cursor||''});
+      }
+    }catch(e){if(alive.current&&scopeRef.current===requestScope)setError(e instanceof Error?e.message:'Unable to load credits. Try again.');}
     finally{running.current=false;if(alive.current)setBusy(false);}
   }
   function exportReport(){

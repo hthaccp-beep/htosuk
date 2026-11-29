@@ -26,18 +26,18 @@ const handler = createUserAdminHandler({
     try {
       const snap = await db.collection('users').doc(uid).get();
       if (snap.exists) {
-        return snap.data() as UserDoc;
-      }
-      // Check if document exists with matching username
-      const byUsername = await db.collection('users').where('username', '==', uid).get();
-      if (!byUsername.empty) {
-        return byUsername.docs[0].data() as UserDoc;
+        return { ...snap.data(), id: snap.id } as UserDoc;
       }
     } catch (err: any) {
       console.warn('Firestore read error in getUser for uid:', uid, err.message);
       throw err;
     }
     return undefined;
+  },
+  getRolePermissions: async () => {
+    const { db } = getAdmin();
+    const snap = await db.collection('settings').doc('role_permissions').get();
+    return snap.exists ? (snap.data()?.map as Record<string, string[]> | undefined) : undefined;
   },
   createUserAuth: async ({ email, password, displayName }) => {
     const { auth } = getAdmin();
@@ -121,7 +121,11 @@ const handler = createUserAdminHandler({
     const {db} = getAdmin();
     await db.runTransaction(async tx => {
       const ids = [...new Set([requesterUid, ...items.map(item => item.id)])];
-      const snapshots = await tx.getAll(...ids.map(id => db.collection('users').doc(id)));
+      const [rolesSnap, ...snapshots] = await tx.getAll(
+        db.collection('settings').doc('role_permissions'),
+        ...ids.map(id => db.collection('users').doc(id))
+      );
+      const rolePermissionsMap = rolesSnap.exists ? (rolesSnap.data()?.map as Record<string, string[]> | undefined) : undefined;
       const profiles = new Map(snapshots.map(snap => [snap.id, snap.exists ? {...snap.data(), id: snap.id} as UserDoc : undefined]));
       const requester = profiles.get(requesterUid);
       if (!requester) throw new UserAdminError(403, 'Requester account profile not found.');
@@ -130,7 +134,7 @@ const handler = createUserAdminHandler({
         if (!target || (target.displayOrder || 0) !== item.expectedDisplayOrder) {
           throw new UserAdminError(409, 'The user order changed. Reload the list and try again.');
         }
-        checkUserAdminPermission(requester, item.id, target, undefined, 'reorder');
+        checkUserAdminPermission(requester, item.id, target, undefined, 'reorder', rolePermissionsMap);
       }
       for (const item of items) {
         tx.update(db.collection('users').doc(item.id), {displayOrder: item.displayOrder, updatedAt: timestamp, updatedBy: requesterUid});
@@ -146,7 +150,7 @@ export default async function usersAdminHandler(req: VercelRequest, res: VercelR
   } catch (error: any) {
     console.error('User Admin API Unhandled Error:', error);
     if (!res.headersSent) {
-      return res.status(500).json({ error: error?.message || 'Internal User Admin Server Error' });
+      return res.status(500).json({ error: 'Internal User Admin Server Error' });
     }
   }
 }

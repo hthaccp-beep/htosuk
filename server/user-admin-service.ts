@@ -1,4 +1,5 @@
 import {menuAccessChangeError} from './menu-access-guard.ts';
+import {checkUserActionPermission} from './order-authorization.ts';
 /**
  * Core User Administration Service & Authorization Engine
  *
@@ -56,6 +57,7 @@ export interface UserAdminDependencies {
   updateUserProfile(uid: string, data: Partial<UserDoc>, expectedVersion?: { role?: string; branchId?: string }): Promise<void>;
   deleteUserProfile(uid: string): Promise<void>;
   saveUserOrder?(requesterUid: string, items: Array<{id: string; displayOrder: number; expectedDisplayOrder: number}>, timestamp: string): Promise<void>;
+  getRolePermissions?(): Promise<Record<string, string[]> | undefined>;
   now?: () => Date;
 }
 
@@ -77,6 +79,75 @@ const fail = (status: number, message: string, code?: string): never => {
 export const RECOGNIZED_ROLES = new Set<Role>(['CREATOR', 'GM', 'MANAGER', 'STAFF']);
 const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
 
+const MANAGER_FORBIDDEN_PERMISSIONS = new Set([
+  'admin_access',
+  'manage_data',
+  'review_invoices',
+  'manage_users',
+  'manage_email_config',
+  'view_audit_logs',
+]);
+
+function normalizedIdSet(ids?: string[]): string[] {
+  if (!Array.isArray(ids)) return [];
+  return [...new Set(ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map(v => v.trim()))].sort();
+}
+
+function sameStringArray(a?: string[], b?: string[]): boolean {
+  const left = normalizedIdSet(a);
+  const right = normalizedIdSet(b);
+  return left.length === right.length && left.every((val, i) => val === right[i]);
+}
+
+function scopeIdsForManager(allFlag: boolean | undefined, ids: string[] | undefined): string[] | null {
+  if (allFlag === true) return null;
+  if (Array.isArray(ids)) return normalizedIdSet(ids);
+  return allFlag === false ? [] : null;
+}
+
+function assertScopeContained(
+  managerAll: boolean | undefined,
+  managerIds: string[] | undefined,
+  targetAll: boolean | undefined,
+  targetIds: string[] | undefined,
+  label: string
+): void {
+  const allowed = scopeIdsForManager(managerAll, managerIds);
+  if (allowed === null) return;
+  const target = scopeIdsForManager(targetAll, targetIds);
+  if (target === null || target.some(id => !allowed.includes(id))) {
+    fail(403, `Managers cannot grant or manage ${label} access outside their own assigned ${label}s.`);
+  }
+}
+
+export interface TargetScopeSnapshot {
+  role: string;
+  branchId?: string;
+  active?: boolean;
+  allBranches?: boolean;
+  branchIds?: string[];
+  allSuppliers?: boolean;
+  supplierIds?: string[];
+  allDepartments?: boolean;
+  departmentIds?: string[];
+  permissionMode?: string;
+  customPermissions?: string[];
+}
+
+export interface TargetScopeUpdate {
+  role?: string;
+  branchId?: string;
+  active?: boolean;
+  allBranches?: boolean;
+  branchIds?: string[];
+  allSuppliers?: boolean;
+  supplierIds?: string[];
+  allDepartments?: boolean;
+  departmentIds?: string[];
+  permissionMode?: string;
+  customPermissions?: string[];
+}
+
 /**
  * Authorization Matrix Validation:
  * Validates whether `requester` has permission to manage a target account
@@ -85,9 +156,10 @@ const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9
 export function checkUserAdminPermission(
   requester: UserDoc,
   targetId: string,
-  currentTarget: { role: string; branchId?: string; active?: boolean; allBranches?: boolean; branchIds?: string[] },
-  newTarget?: { role?: string; branchId?: string; active?: boolean; allBranches?: boolean; branchIds?: string[] },
-  action: 'create' | 'update' | 'delete' | 'reorder' = 'update'
+  currentTarget: TargetScopeSnapshot,
+  newTarget?: TargetScopeUpdate,
+  action: 'create' | 'update' | 'delete' | 'reorder' = 'update',
+  rolePermissionsMap?: Record<string, string[]>
 ): void {
   // 1. Requester must be active and have a known administrative role
   if (requester.active !== true) {
@@ -113,14 +185,45 @@ export function checkUserAdminPermission(
       if (newTarget.active !== undefined && newTarget.active !== requester.active) {
         fail(403, 'You cannot change your own active status.');
       }
-      if (requester.role !== 'CREATOR' && newTarget.branchId !== undefined && (newTarget.branchId || '') !== (requester.branchId || '')) {
-        fail(403, 'You cannot change your own branch.');
+      if (requester.role !== 'CREATOR') {
+        if (newTarget.branchId !== undefined && (newTarget.branchId || '') !== (requester.branchId || '')) {
+          fail(403, 'You cannot change your own branch.');
+        }
+        if (newTarget.allBranches !== undefined && newTarget.allBranches !== Boolean(requester.allBranches)) {
+          fail(403, 'You cannot modify your own branch scope.');
+        }
+        if (newTarget.branchIds !== undefined && !sameStringArray(newTarget.branchIds, requester.branchIds)) {
+          fail(403, 'You cannot modify your own branch scope.');
+        }
+        if (newTarget.allSuppliers !== undefined && newTarget.allSuppliers !== requester.allSuppliers) {
+          fail(403, 'You cannot modify your own supplier scope.');
+        }
+        if (newTarget.supplierIds !== undefined && !sameStringArray(newTarget.supplierIds, requester.supplierIds)) {
+          fail(403, 'You cannot modify your own supplier scope.');
+        }
+        if (newTarget.allDepartments !== undefined && newTarget.allDepartments !== requester.allDepartments) {
+          fail(403, 'You cannot modify your own department scope.');
+        }
+        if (newTarget.departmentIds !== undefined && !sameStringArray(newTarget.departmentIds, requester.departmentIds)) {
+          fail(403, 'You cannot modify your own department scope.');
+        }
+        if (newTarget.permissionMode !== undefined && newTarget.permissionMode !== requester.permissionMode) {
+          fail(403, 'You cannot modify your own permissions.');
+        }
+        if (newTarget.customPermissions !== undefined && !sameStringArray(newTarget.customPermissions, requester.customPermissions)) {
+          fail(403, 'You cannot modify your own permissions.');
+        }
       }
     }
     // Valid self-service updates (such as displayName or password) are permitted
     if (action === 'update') {
       return;
     }
+  }
+
+  // Enforce manage_users from settings/role_permissions for non-self operations
+  if (!isSelf && !checkUserActionPermission(requester as any, 'manage_users', rolePermissionsMap)) {
+    fail(403, 'You do not have permission to administer user accounts.');
   }
 
   // 3. Target CREATOR Protection
@@ -197,6 +300,9 @@ export function checkUserAdminPermission(
       if (currentTarget.allBranches === true || (Array.isArray(currentTarget.branchIds) && currentTarget.branchIds.some(b => b !== managerBranch))) {
         fail(403, 'Managers cannot manage multi-branch accounts covering other branches.');
       }
+      // Existing target must also fall within manager's supplier and department scopes
+      assertScopeContained(requester.allSuppliers, requester.supplierIds, currentTarget.allSuppliers, currentTarget.supplierIds, 'supplier');
+      assertScopeContained(requester.allDepartments, requester.departmentIds, currentTarget.allDepartments, currentTarget.departmentIds, 'department');
     }
 
     if (effectiveNewRole !== 'STAFF') {
@@ -209,6 +315,31 @@ export function checkUserAdminPermission(
 
     if (newTarget?.allBranches === true || (Array.isArray(newTarget?.branchIds) && newTarget.branchIds.some(b => b !== managerBranch))) {
       fail(403, 'Managers cannot assign accounts to other branches.');
+    }
+
+    // Supplier and department containment on resulting target state
+    if (action === 'create' || newTarget?.allSuppliers !== undefined || newTarget?.supplierIds !== undefined) {
+      const resultingAllSuppliers = newTarget?.allSuppliers !== undefined ? newTarget.allSuppliers : currentTarget.allSuppliers;
+      const resultingSupplierIds = newTarget?.supplierIds !== undefined ? newTarget.supplierIds : currentTarget.supplierIds;
+      assertScopeContained(requester.allSuppliers, requester.supplierIds, resultingAllSuppliers, resultingSupplierIds, 'supplier');
+    }
+    if (action === 'create' || newTarget?.allDepartments !== undefined || newTarget?.departmentIds !== undefined) {
+      const resultingAllDepartments = newTarget?.allDepartments !== undefined ? newTarget.allDepartments : currentTarget.allDepartments;
+      const resultingDepartmentIds = newTarget?.departmentIds !== undefined ? newTarget.departmentIds : currentTarget.departmentIds;
+      assertScopeContained(requester.allDepartments, requester.departmentIds, resultingAllDepartments, resultingDepartmentIds, 'department');
+    }
+
+    // Block Manager privilege escalation via customPermissions
+    if (Array.isArray(newTarget?.customPermissions)) {
+      const currentPerms = new Set(Array.isArray(currentTarget.customPermissions) ? currentTarget.customPermissions : []);
+      for (const perm of newTarget.customPermissions) {
+        if (MANAGER_FORBIDDEN_PERMISSIONS.has(perm)) {
+          fail(403, `Managers cannot grant elevated permission "${perm}".`);
+        }
+        if (!currentPerms.has(perm) && !checkUserActionPermission(requester as any, perm, rolePermissionsMap)) {
+          fail(403, `Managers cannot grant permission "${perm}" that they do not hold.`);
+        }
+      }
     }
     return;
   }
@@ -373,6 +504,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
       }
 
       const timestamp = (deps.now || (() => new Date()))().toISOString();
+      const rolePermissionsMap = deps.getRolePermissions ? await deps.getRolePermissions() : undefined;
 
       // ==========================================
       // ACTION: CREATE
@@ -408,8 +540,21 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           requester,
           'NEW_USER',
           { role: 'STAFF', branchId },
-          { role, branchId, active, allBranches, branchIds },
-          'create'
+          {
+            role,
+            branchId,
+            active,
+            allBranches,
+            branchIds,
+            allSuppliers: role === 'CREATOR' || role === 'GM' ? true : (allSuppliers ?? true),
+            supplierIds: supplierIds ?? [],
+            allDepartments: role === 'CREATOR' || role === 'GM' ? true : (allDepartments ?? true),
+            departmentIds: departmentIds ?? [],
+            permissionMode,
+            customPermissions,
+          },
+          'create',
+          rolePermissionsMap
         );
 
         const menuAccessError = menuAccessChangeError(requester, null, createData);
@@ -521,6 +666,12 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             active: existingTarget.active,
             allBranches: existingTarget.allBranches,
             branchIds: existingTarget.branchIds,
+            allSuppliers: existingTarget.allSuppliers,
+            supplierIds: existingTarget.supplierIds,
+            allDepartments: existingTarget.allDepartments,
+            departmentIds: existingTarget.departmentIds,
+            permissionMode: existingTarget.permissionMode,
+            customPermissions: existingTarget.customPermissions,
           },
           {
             role: newRole,
@@ -528,8 +679,15 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             active: newActive,
             allBranches: newAllBranches,
             branchIds: newBranchIds,
+            allSuppliers: newAllSuppliers,
+            supplierIds: newSupplierIds,
+            allDepartments: newAllDepartments,
+            departmentIds: newDepartmentIds,
+            permissionMode: newPermissionMode,
+            customPermissions: newCustomPermissions,
           },
-          'update'
+          'update',
+          rolePermissionsMap
         );
 
         const menuAccessError = menuAccessChangeError(requester, existingTarget, updateData);
@@ -678,9 +836,20 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         checkUserAdminPermission(
           requester,
           targetId,
-          { role: existingTarget.role, branchId: existingTarget.branchId, active: existingTarget.active },
+          {
+            role: existingTarget.role,
+            branchId: existingTarget.branchId,
+            active: existingTarget.active,
+            allBranches: existingTarget.allBranches,
+            branchIds: existingTarget.branchIds,
+            allSuppliers: existingTarget.allSuppliers,
+            supplierIds: existingTarget.supplierIds,
+            allDepartments: existingTarget.allDepartments,
+            departmentIds: existingTarget.departmentIds,
+          },
           undefined,
-          'delete'
+          'delete',
+          rolePermissionsMap
         );
 
         // Multi-Step Safe Delete:
@@ -745,7 +914,8 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             item.id,
             target,
             undefined,
-            'reorder'
+            'reorder',
+            rolePermissionsMap
           );
 
           changes.push({id: item.id, displayOrder: item.displayOrder, expectedDisplayOrder: target.displayOrder || 0});
@@ -783,7 +953,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         });
       }
       console.error('Unhandled User Admin Service Error:', err);
-      return res.status(500).json({ error: err?.message || 'An error occurred while managing the user account.' });
+      return res.status(500).json({ error: 'An error occurred while managing the user account.' });
     }
   };
 }

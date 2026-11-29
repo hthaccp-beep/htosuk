@@ -78,7 +78,7 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
  if(body.action==='invoice-case-document'){
   const snap=await ref.get();if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
   const record=snap.data() as InvoiceCase;access(user,roles,record);
-  const document=record.documents.find(d=>d.id===body.documentId);if(!document||document.kind==='CREDIT'&&!canReviewInvoices(user,roles))throw new InvoiceCaseError('Document not available.',404);
+  const document=record.documents.find(d=>d.id===body.documentId);if(!document||(document.kind==='CREDIT'&&(!canReviewInvoices(user,roles)||!checkUserActionPermission(user,'view_prices',roles))))throw new InvoiceCaseError('Document not available.',404);
   const docRef=db.collection('_invoice_case_documents').doc(id(document.id)),manifest=await docRef.get();if(manifest.data()?.caseId!==caseId)throw new InvoiceCaseError('Document not available.',404);
   const chunks=await Promise.all(Array.from({length:manifest.data().parts},(_,i)=>docRef.collection('parts').doc(String(i)).get()));
   const base64=chunks.map((d:any)=>d.data()?.base64||'').join('');if(createHash('sha256').update(Buffer.from(base64,'base64')).digest('hex')!==document.sha256)throw new InvoiceCaseError('Document integrity check failed.',503);
@@ -111,9 +111,14 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   if(next===record)return {record:view(u,p,record)};
   // References are reserved atomically; duplicate recording cannot depend on a browser check.
   const refs:{ref:any;type:string;value:string}[]=[];
-  if(next.invoiceReference&&next.invoiceReference!==record.invoiceReference)refs.push({ref:db.collection('_invoice_case_references').doc(referenceKey(next.supplierId,next.invoiceReference)),type:'invoice',value:next.invoiceReference});
+  const oldRefKey=record.invoiceReference?referenceKey(record.supplierId,record.invoiceReference):'';
+  const newRefKey=next.invoiceReference?referenceKey(next.supplierId,next.invoiceReference):'';
+  const staleInvoiceRef=oldRefKey&&oldRefKey!==newRefKey?db.collection('_invoice_case_references').doc(oldRefKey):null;
+  if(next.invoiceReference&&newRefKey!==oldRefKey)refs.push({ref:db.collection('_invoice_case_references').doc(newRefKey),type:'invoice',value:next.invoiceReference});
   for(const n of next.credits.filter(n=>!record.credits.some(old=>old.id===n.id)))refs.push({ref:db.collection('_invoice_case_credit_references').doc(referenceKey(next.supplierId,n.reference)),type:'credit',value:n.reference});
+  const staleSnap=staleInvoiceRef?await tx.get(staleInvoiceRef):null;
   for(const item of refs){const found=await tx.get(item.ref);if(found.exists&&found.data().caseId!==caseId)throw new InvoiceCaseError(`This ${item.type} reference is already linked to another review.`);}
+  if(staleInvoiceRef&&staleSnap?.exists&&staleSnap.data()?.caseId===caseId)tx.delete(staleInvoiceRef);
   for(const item of refs)tx.set(item.ref,{caseId,value:item.value});
   tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,clean(next));return {record:view(u,p,next)};
  });

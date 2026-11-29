@@ -6,10 +6,10 @@ import {useUpdateProtection} from '../../hooks/useUpdateProtection';
 export function useOrderLeaveGuard(dirty:boolean, busy:boolean) {
   useUpdateProtection(dirty || busy);
   const released=useRef(false);
-  const blocker=useBlocker(useCallback(()=>!released.current&&(dirty||busy),[dirty,busy]));
+  const blocker=useBlocker(useCallback(()=>busy||(!released.current&&dirty),[dirty,busy]));
   useEffect(()=>{
     if(!dirty&&!busy)return;
-    const warn=(event:BeforeUnloadEvent)=>{if(!released.current){event.preventDefault();event.returnValue='';}};
+    const warn=(event:BeforeUnloadEvent)=>{if(busy||!released.current){event.preventDefault();event.returnValue='';}};
     window.addEventListener('beforeunload',warn);
     return()=>window.removeEventListener('beforeunload',warn);
   },[dirty,busy]);

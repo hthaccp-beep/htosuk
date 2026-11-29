@@ -9,7 +9,7 @@ import {RecipeCard} from './RecipeCard';
 import {useMenuApi,fileBase64} from './menuApi';
 import './menu-recipes.css';
 
-const amount = (value:string) => value === '' ? null : Number(value);
+const amount = (value:string) => {if(value==='')return null;const n=Number(value);return Number.isFinite(n)?n:null;};
 function Unit({value,onChange,label,disabled=false}: {value:string;onChange:(value:any)=>void;label:string;disabled?:boolean}) {
   return <select disabled={disabled} aria-label={label} value={value} onChange={e=>onChange(e.target.value)}><option value="">Unit</option>{RECIPE_UNITS.map(u=><option key={u} value={u}>{u}</option>)}</select>;
 }
@@ -28,18 +28,18 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
   const gaps=draft?recipeGaps(draft):[];
   async function loadList(more=false) {
     const generation=++listGeneration.current;setListLoading(true);setListError('');
-    try{const result=await api({action:'menu-list',cursor:more?cursor:null});if(generation===listGeneration.current){setList(l=>more?[...l,...result.recipes]:result.recipes);setCursor(result.cursor);}}
+    try{const result=await api({action:'menu-list',cursor:more?cursor:null});if(generation===listGeneration.current){setList(l=>more?[...new Map([...l,...result.recipes].map((x:RecipeSummary)=>[x.id,x])).values()]:result.recipes);setCursor(result.cursor);}}
     catch(e){if(generation===listGeneration.current)setListError((e as Error).message);}finally{if(generation===listGeneration.current)setListLoading(false);}
   }
   useEffect(()=>{void loadList();return()=>{listGeneration.current++;loadGeneration.current++;};},[]);
   useEffect(()=>{
-    if(!dirty||!editable)return;
+    if(!action.busy&&(!dirty||!editable))return;
     const unload=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
-    const navigate=(event:MouseEvent)=>{const link=(event.target as HTMLElement).closest('a[href]') as HTMLAnchorElement|null;if(link&&link.hash&&link.hash!==location.hash&&!window.confirm('Leave this recipe and discard your unsaved changes?')){event.preventDefault();event.stopPropagation();}};
+    const navigate=(event:MouseEvent)=>{const link=(event.target as HTMLElement).closest('a[href]') as HTMLAnchorElement|null;if(link&&link.hash&&link.hash!==location.hash&&(action.busy||!window.confirm('Leave this recipe and discard your unsaved changes?'))){event.preventDefault();event.stopPropagation();}};
     window.addEventListener('beforeunload',unload);document.addEventListener('click',navigate,true);
     return()=>{window.removeEventListener('beforeunload',unload);document.removeEventListener('click',navigate,true);};
-  },[dirty,editable]);
-  const mayLeave=()=>!editable||!dirty||window.confirm('Discard your unsaved recipe changes?');
+  },[action.busy,dirty,editable]);
+  const mayLeave=()=>!action.busy&&(!editable||!dirty||window.confirm('Discard your unsaved recipe changes?'));
   function accept(detail:RecipeDetail) {
     setSaved(detail.recipe);setDraft(detail.recipe);setBaseline(JSON.stringify(detail.recipe));setIssues(detail.issues);setSourceChanged(detail.sourceChanged);setKind(detail.recipe.kind);
     setList(l=>[detail.recipe,...l.filter(r=>r.id!==detail.recipe.id)]);
@@ -69,10 +69,12 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
   }
   const choose=(choice:ProductChoice)=>{
     if(!picker||!draft)return;
-    const row=draft.ingredients.find(r=>r.id===picker.rowId)!;
+    const row=draft.ingredients.find(r=>r.id===picker.rowId);
+    if(!row){setPicker(null);return;}
+    if(picker.alternative&&(row.preferred?.productId===choice.productId||row.alternatives.some(a=>a.productId===choice.productId))){setPicker(null);return;}
     ingredient(row.id,picker.alternative?{alternatives:[...row.alternatives,choice]}:{preferred:choice});setPicker(null);
   };
-  function move(index:number,direction:number) {if(!draft)return;const rows=[...draft.ingredients];[rows[index],rows[index+direction]]=[rows[index+direction],rows[index]];change({ingredients:rows});}
+  function move(index:number,direction:number) {if(!draft||index+direction<0||index+direction>=draft.ingredients.length)return;const rows=[...draft.ingredients];[rows[index],rows[index+direction]]=[rows[index+direction],rows[index]];change({ingredients:rows});}
   const rows=list.filter(r=>r.kind===kind&&`${r.code} ${r.name} ${r.category}`.toLowerCase().includes(search.toLowerCase()));
   const pickerRow=draft?.ingredients.find(r=>r.id===picker?.rowId);
   return <div className="m-workspace">

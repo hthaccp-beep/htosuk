@@ -13,6 +13,7 @@ import {
 import {activeProfile,verifySession} from '../server/verified-identity.ts';
 import {checkUserActionPermission} from '../server/order-authorization.ts';
 import {hasBranchScope} from '../shared/order-scope.ts';
+import {isEmailOriginAllowed} from '../server/email-service.ts';
 
 /**
  * Lightweight, zero-dependency text extraction from PDF stream buffers.
@@ -89,14 +90,14 @@ export function redactSecrets(str?: string): string {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const requestId = (req.headers['x-request-id'] as string) || `ocr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   res.setHeader('X-Request-Id', requestId);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Origin');
 
   const origin = req.headers.origin;
-  if (origin) {
+  if (typeof origin === 'string' && isEmailOriginAllowed(origin, process.env, req.headers.host)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
@@ -183,12 +184,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
     });
 
+    const safeItemsList = typeof itemsList === 'string' ? itemsList.slice(0, 12000) : '';
     const prompt = `You are a highly accurate OCR and data extraction assistant for a restaurant inventory & invoice management system.
 I am providing an image or PDF of a delivery receipt or supplier invoice.
 I need you to look at the document, extract the header details (invoice/delivery note number and date), and match lines on the document to our ordered items list.
 
 Here is the list of products we ordered:
-[${itemsList || ''}]
+[${safeItemsList}]
 
 Please extract:
 1. Header information: Invoice Number and Invoice Date (if present).
@@ -258,9 +260,10 @@ Return the result STRICTLY as a JSON object with this exact structure:
     }
 
     // Timeout-bounded execution (50 seconds for multimodal/PDF analysis)
-    const timeoutPromise = new Promise<never>((_, rejectTimeout) =>
-      setTimeout(() => rejectTimeout(new Error('OCR provider request timed out after 50 seconds')), 50000)
-    );
+    let overallTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, rejectTimeout) => {
+      overallTimer = setTimeout(() => rejectTimeout(new Error('OCR provider request timed out after 50 seconds')), 50000);
+    });
 
     const runGemini = async () => {
       const candidateModels = ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
@@ -268,6 +271,7 @@ Return the result STRICTLY as a JSON object with this exact structure:
 
       for (const model of candidateModels) {
         for (let attempt = 1; attempt <= 2; attempt++) {
+          let attemptTimer: ReturnType<typeof setTimeout> | undefined;
           try {
             const attemptPromise = ai.models.generateContent({
               model,
@@ -282,9 +286,9 @@ Return the result STRICTLY as a JSON object with this exact structure:
                 responseMimeType: 'application/json',
               },
             });
-            const attemptTimeout = new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`Timeout with model ${model}`)), 15000)
-            );
+            const attemptTimeout = new Promise<never>((_, reject) => {
+              attemptTimer = setTimeout(() => reject(new Error(`Timeout with model ${model}`)), 15000);
+            });
             return await Promise.race([attemptPromise, attemptTimeout]);
           } catch (mErr: any) {
             lastError = mErr;
@@ -296,6 +300,8 @@ Return the result STRICTLY as a JSON object with this exact structure:
             if (attempt < 2) {
               await new Promise(r => setTimeout(r, 600));
             }
+          } finally {
+            if (attemptTimer) clearTimeout(attemptTimer);
           }
         }
       }
@@ -305,6 +311,7 @@ Return the result STRICTLY as a JSON object with this exact structure:
     let result: any = null;
     try {
       const response = await Promise.race([runGemini(), timeoutPromise]);
+      if (overallTimer) clearTimeout(overallTimer);
       let rawText = (response?.text || '').trim();
       if (rawText.startsWith('```')) {
         rawText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -324,9 +331,10 @@ Return the result STRICTLY as a JSON object with this exact structure:
         result = JSON.parse(rawText || '{}');
       }
     } catch (geminiErr: any) {
+      if (overallTimer) clearTimeout(overallTimer);
       console.warn('Gemini extraction unavailable in ocr:', geminiErr?.message);
       if (extractedPdfText.length >= 20) {
-        result = parseOcrTextFallback(extractedPdfText, itemsList || '');
+        result = parseOcrTextFallback(extractedPdfText, safeItemsList);
       } else {
         throw geminiErr;
       }

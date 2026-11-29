@@ -8,7 +8,8 @@ import {Tag} from './ui';
 export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
  const request=useCheckWorkflow(),[attempt,setAttempt]=useState(0);
  const [state,setState]=useState<{key:string;summaries:Record<string,InvoiceReceiptSummary>;loading:boolean;failed:boolean;completed:number}>({key:'',summaries:{},loading:false,failed:false,completed:0});
- const idsKey=JSON.stringify([...new Set(orderIds)]);
+ const uniqueIds=[...new Set(orderIds)];
+ const idsKey=JSON.stringify(uniqueIds);
  useEffect(()=>{
   if(paused)return;
   const controller=new AbortController(),ids:string[]=JSON.parse(idsKey);
@@ -20,8 +21,8 @@ export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
   });
   return()=>controller.abort();
  },[request,idsKey,paused,attempt]);
- const current:Omit<typeof state,'key'>=state.key===idsKey?state:{summaries:{},loading:orderIds.length>0,failed:false,completed:0};
- return {...current,total:orderIds.length,retry:()=>setAttempt(value=>value+1)};
+ const current:Omit<typeof state,'key'>=state.key===idsKey?state:{summaries:{},loading:!paused&&uniqueIds.length>0,failed:false,completed:0};
+ return {...current,total:uniqueIds.length,retry:()=>setAttempt(value=>value+1)};
 }
 export function InvoiceUploadStatus({order,summary,enabled,loading}:{order:OrderRecord;summary?:InvoiceReceiptSummary;enabled:boolean;loading:boolean}){
  const status=historyInvoiceStatus(order,summary,enabled,loading);

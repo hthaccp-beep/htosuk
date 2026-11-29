@@ -10,10 +10,14 @@
  * - Secret redaction and privacy-safe logging.
  */
 
+import { hasBranchScope } from '../shared/order-scope.ts';
+
 export interface AuthenticatedUser {
   id: string;
   role: string;
   branchId?: string;
+  allBranches?: boolean;
+  branchIds?: string[];
   active: boolean;
   displayName?: string;
 }
@@ -51,7 +55,7 @@ export function validateOcrAuthorization(
   user: AuthenticatedUser,
   context?: { orderId?: string; branchId?: string }
 ): void {
-  if (!user || user.active === false) {
+  if (!user || user.active !== true) {
     reject(403, 'INACTIVE_USER', 'Active user account required to scan documents.');
   }
 
@@ -69,7 +73,7 @@ export function validateOcrAuthorization(
   // Branch mismatch check for branch-scoped roles (enterprise roles can scan across all branches)
   const isEnterpriseRole = ['CREATOR', 'GM', 'ADMIN', 'ADMINISTRATOR', 'GENERAL MANAGER', 'SUPER_ADMIN'].includes(roleUpper);
   if (context?.branchId && !isEnterpriseRole) {
-    if (user.branchId && user.branchId !== context.branchId) {
+    if (!hasBranchScope(user, context.branchId)) {
       reject(403, 'BRANCH_MISMATCH', 'Unauthorized to scan documents for another branch.');
     }
   }
@@ -113,6 +117,14 @@ export function validateOcrPayload(body: unknown): {
   if (cleanBase64.includes(';base64,')) {
     cleanBase64 = cleanBase64.split(';base64,')[1];
   }
+  cleanBase64 = cleanBase64.replace(/\s+/g, '');
+
+  if (!cleanBase64) {
+    reject(400, 'EMPTY_FILE', 'Uploaded document is empty (0 bytes).');
+  }
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleanBase64)) {
+    reject(400, 'CORRUPTED_BASE64', 'Failed to decode base64 document content.');
+  }
 
   let buffer: Buffer;
   try {
@@ -126,10 +138,11 @@ export function validateOcrPayload(body: unknown): {
   }
 
   if (buffer.length > MAX_OCR_FILE_SIZE_BYTES) {
+    const maxMb = Math.round(MAX_OCR_FILE_SIZE_BYTES / (1024 * 1024));
     reject(
       413,
       'FILE_TOO_LARGE',
-      `Document size (${(buffer.length / 1024 / 1024).toFixed(1)}MB) exceeds maximum limit of 15MB.`
+      `Document size (${(buffer.length / 1024 / 1024).toFixed(1)}MB) exceeds maximum limit of ${maxMb}MB.`
     );
   }
 
@@ -179,9 +192,9 @@ function verifyMagicBytes(buf: Buffer, mime: string): void {
       break;
 
     case 'application/pdf': {
-      // PDF specification allows %PDF- anywhere within the first bytes (accounting for BOM, whitespace, and comments)
-      const searchWindow = buf.subarray(0, Math.min(buf.length, 4096)).toString('latin1');
-      if (!searchWindow.includes('%PDF-') && !searchWindow.includes('PDF-')) {
+      // PDF specification allows %PDF- anywhere within the first 1024 bytes (accounting for BOM/comments)
+      const searchWindow = buf.subarray(0, Math.min(buf.length, 1024)).toString('latin1');
+      if (!searchWindow.includes('%PDF-')) {
         reject(400, 'MIMETYPE_MISMATCH', 'File header does not match declared PDF document format.');
       }
       break;

@@ -553,8 +553,10 @@ export function calculateOrderReconciliation(
     };
   });
 
-  const updatedManualItems: ManualOrderItem[] = order.manualItems.map(item => {
-    const line = reconciledLines.find(l => l.description.includes(item.description));
+  const updatedManualItems: ManualOrderItem[] = (order.manualItems || []).map(item => {
+    const line =
+      reconciledLines.find(l => l.lineId === item.id || l.description === item.description) ||
+      reconciledLines.find(l => item.description && l.description.includes(item.description));
     return {
       ...item,
       sentCaseQty: line ? line.deliveredCaseQty : item.caseQty,

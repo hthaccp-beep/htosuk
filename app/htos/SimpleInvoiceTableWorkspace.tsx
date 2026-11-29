@@ -161,12 +161,21 @@ export function SimpleInvoiceTableWorkspace({
   if(clearEdits)setEdits({});
  };
 
- const syncedVersion=record?.id+':'+record?.version;
+ const syncedCaseIdRef=useRef('');
  useEffect(()=>{
-  if(record)syncFromRecord(record,false);
-  // Only re-sync form fields when the loaded record or version changes.
+  if(record&&syncedCaseIdRef.current!==record.id){
+   syncedCaseIdRef.current=record.id;
+   syncFromRecord(record,true);
+  }
+  // Only auto-sync form fields when switching to a different case so uploads do not wipe unsaved edits.
   // eslint-disable-next-line react-hooks/exhaustive-deps
- },[syncedVersion]);
+ },[record?.id]);
+
+ useEffect(()=>{
+  if(!record||invoiceDocId)return;
+  const firstInvoice=record.documents.find(d=>d.kind==='INVOICE')?.id||'';
+  if(firstInvoice)setInvoiceDocId(firstInvoice);
+ },[record?.documents,invoiceDocId]);
 
  const activeDocId=record
   ? ((selectedDocId&&record.documents.some(d=>d.id===selectedDocId))
@@ -214,17 +223,52 @@ export function SimpleInvoiceTableWorkspace({
    const ed=edits[r.id]||{};
    const invQty=parseOptNum(ed.invoiceQty);
    const invPrice=parseOptNum(ed.invoicePrice);
+   const receiveBilledQty=invQty??r.receiveBilledQty;
+   const receivePrice=invPrice??r.receivePrice;
+   const hasQtyEdit=ed.invoiceQty!==undefined;
+   const hasPriceEdit=ed.invoicePrice!==undefined;
+   const hasFigureEdit=hasQtyEdit||hasPriceEdit;
+   const issues=record?record.receipt.issues.filter(i=>i.lineId===r.lineId):[];
+   const hasReceiptIssue=issues.some(i=>i.kind==='DAMAGED'||i.kind==='MISSING'||i.kind==='OUT_OF_STOCK'||i.kind==='INCORRECT');
+   const qtyDiffers=hasFigureEdit
+    ? (hasReceiptIssue||(r.receiveQty!=null&&r.receiveQty!==r.orderQty)||(receiveBilledQty!=null&&receiveBilledQty!==r.orderQty))
+    : r.qtyDiffers;
+   const priceDiffers=hasFigureEdit
+    ? (r.orderPrice!=null&&receivePrice!=null&&Math.round(r.orderPrice*100)!==Math.round(receivePrice*100))
+    : r.priceDiffers;
+   let creditEstimatePence=r.creditEstimatePence;
+   if(hasFigureEdit){
+    if(receivePrice!=null&&receiveBilledQty!=null){
+     const badQty=issues.filter(i=>i.kind==='DAMAGED'||i.kind==='INCORRECT').reduce((s,i)=>s+(i.quantity||0),0);
+     const usableQty=r.receiveQty!=null?Math.max(0,r.receiveQty-badQty):receiveBilledQty;
+     const qtyDiff=Math.max(0,receiveBilledQty-usableQty);
+     const qtyPence=Math.round(qtyDiff*receivePrice*100);
+     const priceOver=r.orderPrice!=null?Math.max(0,receivePrice-r.orderPrice):0;
+     const pricePence=Math.round(Math.min(usableQty,receiveBilledQty)*priceOver*100);
+     creditEstimatePence=qtyPence+pricePence;
+    }else{
+     creditEstimatePence=0;
+    }
+   }
+   const issueTheme:SimpleIssueTheme=hasFigureEdit
+    ? (qtyDiffers?'qty':priceDiffers?'price':(r.codeDiffers||r.nameDiffers||r.unitCheckRequired)?'detail':'matched')
+    : r.issueTheme;
    return {
     ...r,
-    receiveBilledQty:invQty??r.receiveBilledQty,
-    receivePrice:invPrice??r.receivePrice,
+    receiveBilledQty,
+    receivePrice,
+    qtyDiffers,
+    priceDiffers,
+    creditEstimatePence,
+    issueTheme,
+    detailMismatch:priceDiffers||r.codeDiffers||r.nameDiffers||r.unitCheckRequired,
     status:ed.status??r.statusLabel,
     mark:ed.mark??r.defaultMark,
     editedQty:ed.invoiceQty,
     editedPrice:ed.invoicePrice,
    };
   });
- },[model,edits]);
+ },[model,edits,record]);
 
  const effectiveUnmatched=useMemo(()=>{
   if(!model)return [];

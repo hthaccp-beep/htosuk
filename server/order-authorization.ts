@@ -115,14 +115,15 @@ export function checkUserActionPermission(
  */
 export function validateOrderCreation(
   user: AuthenticatedUser,
-  order: Partial<OrderRecord>
+  order: Partial<OrderRecord>,
+  rolePermissionsMap?: Record<string, string[]>
 ): OrderRecord {
   if (!user || user.active !== true) {
     reject(403, 'Active user account required to create orders.');
   }
 
   // Action permission: create_orders
-  if (!checkUserActionPermission(user, 'create_orders')) {
+  if (!checkUserActionPermission(user, 'create_orders', rolePermissionsMap)) {
     reject(403, 'You do not have permission to create orders.');
   }
 
@@ -168,7 +169,7 @@ export function validateOrderCreation(
     reject(400, `Initial order status must be DRAFT or PLACED, got: ${status}`);
   }
 
-  if (status === 'PLACED' && !checkUserActionPermission(user, 'submit_orders')) {
+  if (status === 'PLACED' && !checkUserActionPermission(user, 'submit_orders', rolePermissionsMap)) {
     reject(403, 'You do not have permission to submit orders.');
   }
 
@@ -182,7 +183,8 @@ export function validateOrderUpdate(
   user: AuthenticatedUser,
   currentOrder: OrderRecord,
   updatedOrder: OrderRecord,
-  isLinkedSupplier = false
+  isLinkedSupplier = false,
+  rolePermissionsMap?: Record<string, string[]>
 ): OrderRecord {
   if (!user || user.active !== true) {
     reject(403, 'Active user account required to update orders.');
@@ -218,19 +220,19 @@ export function validateOrderUpdate(
   }
 
   if (oldStatus === 'DRAFT' && newStatus === 'PLACED') {
-    if (!checkUserActionPermission(user, 'submit_orders')) {
+    if (!checkUserActionPermission(user, 'submit_orders', rolePermissionsMap)) {
       reject(403, 'You do not have permission to submit orders.');
     }
   }
 
   if (oldStatus === 'DRAFT' && newStatus === 'DRAFT') {
-    if (!checkUserActionPermission(user, 'edit_drafts')) {
+    if (!checkUserActionPermission(user, 'edit_drafts', rolePermissionsMap)) {
       reject(403, 'You do not have permission to edit draft orders.');
     }
   }
 
   if (oldStatus === 'PLACED' && newStatus === 'CANCELLED') {
-    if (!checkUserActionPermission(user, 'cancel_orders')) {
+    if (!checkUserActionPermission(user, 'cancel_orders', rolePermissionsMap)) {
       reject(403, 'You do not have permission to cancel placed orders.');
     }
   }
@@ -365,7 +367,8 @@ export function validateInvoiceVerificationIntegrity(
  */
 export function validateOrderDeletion(
   user: AuthenticatedUser,
-  order: OrderRecord
+  order: OrderRecord,
+  rolePermissionsMap?: Record<string, string[]>
 ): void {
   if (!user || user.active !== true) {
     reject(403, 'Active user account required to delete orders.');
@@ -387,7 +390,7 @@ export function validateOrderDeletion(
     reject(403, 'You do not have permission to delete this draft order.');
   }
 
-  if (!checkUserActionPermission(user, 'delete_drafts')) {
+  if (!checkUserActionPermission(user, 'delete_drafts', rolePermissionsMap)) {
     reject(403, 'You do not have permission to delete draft orders.');
   }
 }

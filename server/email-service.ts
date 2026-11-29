@@ -1,4 +1,5 @@
 import {checkUserActionPermission} from './order-authorization.ts';
+import {hasBranchScope, hasIncomingBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
 import {createHash} from 'node:crypto';
 import { renderAuthoritativeOrderEmailHtml } from './email-outbox-service.ts';
 
@@ -287,7 +288,7 @@ export function createEmailHandler(deps: EmailDependencies) {
       if (typeof body.subject !== 'string' || !body.subject.trim() || body.subject.length > 200 || /[\r\n\x00-\x1f\x7f]/.test(body.subject)) reject(400, 'The email subject is invalid or too long.');
       if (typeof body.html !== 'string' || !body.html.trim() || Buffer.byteLength(body.html, 'utf8') > 200 * 1024) reject(400, 'The email content is empty or too large.');
       const attachments = attachmentList(body.attachments);
-      const globalAccess = userRole === 'CREATOR' || userRole === 'GM' || userRole === 'ADMIN' || userRole === 'ADMINISTRATOR' || user.allBranches === true;
+      const isGlobalAdmin = userRole === 'CREATOR' || userRole === 'GM' || userRole === 'ADMIN' || userRole === 'ADMINISTRATOR';
       let branchId: string | undefined;
       let supplierId: string;
       let storedOrder: Document | undefined;
@@ -323,24 +324,47 @@ export function createEmailHandler(deps: EmailDependencies) {
         deps.getSupplier(supplierId),
       ]);
       if (!supplier || supplier.active !== true || (branchId && (!branch || branch.active !== true))) return reject(403, 'The supplier and branch must be active before sending email.');
-      if (!globalAccess) {
+
+      const userWithId = { ...user, id: uid } as any;
+      const rolePermissions = await deps.getRolePermissions?.();
+      const linkedBranchId = typeof supplier.linkedBranchId === 'string' && supplier.linkedBranchId ? id(supplier.linkedBranchId) : undefined;
+
+      if (!isGlobalAdmin) {
         const userBranchId = typeof user.branchId === 'string' && user.branchId ? id(user.branchId) : undefined;
-        const isBranchAuthorized = Boolean(
-          (branchId && userBranchId && branchId === userBranchId) ||
-          user.allBranches === true ||
-          (Array.isArray(user.branchIds) && branchId ? user.branchIds.includes(branchId) : false)
-        );
-        const receivingBranch = Boolean(userBranchId && supplier.linkedBranchId === userBranchId);
-        const orderingBranch = isBranchAuthorized;
-        const permitted = purpose === 'delivery' ? receivingBranch : purpose === 'credit-claim' ? orderingBranch || receivingBranch : orderingBranch;
-        if (!permitted) reject(403, 'Your account cannot send this email for the selected branch.');
-        if (userBranchId && userBranchId !== branchId) {
+        const isBranchAuthorized = branchId ? hasBranchScope(userWithId, branchId) : true;
+        const supplierAuthorized = hasSupplierScope(userWithId, supplierId);
+        const receivingBranch = Boolean(linkedBranchId && hasIncomingBranchScope(userWithId, linkedBranchId));
+        const orderingBranch = isBranchAuthorized && supplierAuthorized;
+        const permitted = purpose === 'delivery'
+          ? receivingBranch
+          : purpose === 'credit-claim'
+            ? (orderingBranch || receivingBranch)
+            : orderingBranch;
+        if (!permitted) reject(403, 'Your account cannot send this email for the selected branch or supplier.');
+        if (purpose === 'delivery' && linkedBranchId && linkedBranchId !== branchId) {
+          const linkedBranch = await deps.getBranch(linkedBranchId);
+          if (!linkedBranch || linkedBranch.active !== true || linkedBranch.actsAsSupplier === false) {
+            reject(403, 'Your supplying branch must be active before sending delivery emails.');
+          }
+        } else if (userBranchId && userBranchId !== branchId) {
           const ownBranch = await deps.getBranch(userBranchId);
           if (!ownBranch || ownBranch.active !== true) reject(403, 'Your branch must be active before sending email.');
         }
       }
+
       const isOrderEmail = purpose === 'order' || purpose === 'resend';
-      if(isOrderEmail&&!checkUserActionPermission({...user,id:uid} as any,'submit_orders',await deps.getRolePermissions?.())) reject(403,'Your role cannot send order emails.');
+      if (isOrderEmail && !checkUserActionPermission(userWithId, 'submit_orders', rolePermissions)) {
+        reject(403, 'Your role cannot send order emails.');
+      }
+      if (purpose === 'delivery' && !checkUserActionPermission(userWithId, 'view_received_orders', rolePermissions)) {
+        reject(403, 'Your role cannot send delivery note emails.');
+      }
+      if (purpose === 'credit-claim' && !checkUserActionPermission(userWithId, 'view_prices', rolePermissions)) {
+        reject(403, 'Price access is required to send credit claim emails.');
+      }
+      if (purpose === 'price-alert' && !checkUserActionPermission(userWithId, 'scan_invoices', rolePermissions) && !checkUserActionPermission(userWithId, 'view_prices', rolePermissions)) {
+        reject(403, 'Invoice scanning or price access is required to send price alerts.');
+      }
       const branchAccount = isOrderEmail ? await deps.getBranchEmailAccount(branchId!) : undefined;
       const { config, from } = isOrderEmail ? branchSmtpConfig(deps.env, branchAccount, branch!) : smtpConfig(deps.env);
       let to: string[];

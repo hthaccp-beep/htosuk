@@ -40,6 +40,6 @@ export async function sendEmail(request: EmailRequest): Promise<Response> {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ purpose, branchId, supplierId, orderId, to, cc, replyTo: firstEmailAddress(replyTo), subject, html, attachments }),
+    body: JSON.stringify({ purpose, branchId, supplierId, orderId, ...(routeKey ? { routeKey } : {}), to, cc, replyTo: firstEmailAddress(replyTo), subject, html, attachments }),
   });
 }

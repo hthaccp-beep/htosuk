@@ -65,7 +65,7 @@ export function calculateOrderTotals(
     // Prefer durable snapshot on the item, fallback to current product catalog price
     const casePrice = item.casePriceSnapshot ?? product?.casePrice ?? 0;
     const packPrice = item.packPriceSnapshot ?? product?.packPrice ?? 0;
-    const vatRate = item.vatRate ?? 0; // Default 0 for grocery/food
+    const vatRate = item.vatRate ?? product?.vatRate ?? 0; // Default 0 for grocery/food
 
     const caseCost = (item.caseQty || 0) * casePrice;
     const packCost = (item.packQty || 0) * packPrice;

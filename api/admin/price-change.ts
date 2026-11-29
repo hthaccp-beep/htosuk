@@ -25,20 +25,25 @@ export async function priceChangeApiHandler(req:Request,res:Response):Promise<vo
    if(typeof productId!=='string'||!productId||productId.includes('/'))throw new PriceOperationError(400,'Choose an existing product.');
    const productDoc=await tx.get(adminDb.collection('products').doc(productId));const product=productDoc.exists?{...productDoc.data(),id:productId} as any:null;
    if(!product||product.supplierId!==body.supplierId||(!proposing&&notice?.supplierId!==body.supplierId))throw new PriceOperationError(400,'Product and supplier do not match.');
-   const today=new Date().toISOString().slice(0,10);
+   const today=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/London'});
    let payload={...body,noticeId};
    if(proposing){
     const a=parseStrictPrice(body.items[0].newCasePrice),b=parseStrictPrice(body.items[0].newPackPrice);
     if(a===undefined&&b===undefined)throw new PriceOperationError(400,'Enter at least one price.');
     if(notice){if(notice.uploadedByUserId===uid&&notice.productId===productId&&notice.newCasePrice===(a??product.casePrice)&&notice.newPackPrice===(b??product.packPrice))return {success:true,message:'Already submitted.'};throw new PriceOperationError(409,'This proposal already exists.');}
    }else{
-    if(notice?.activatedAt)return {success:true,message:'Already activated.'};
+    if(!notice)throw new PriceOperationError(404,'Price change notice not found.');
+    if(notice.activatedAt)return {success:true,message:'Already activated.'};
     if(body.action==='APPROVE_NOTICE'&&notice.status!=='PENDING')throw new PriceOperationError(409,'This notice is no longer awaiting approval.');
     if(body.action==='ACTIVATE_SCHEDULED'){if(notice.status!=='APPROVED'||notice.effectiveDate>today)throw new PriceOperationError(409,'This approved price is not due yet.');payload.effectiveDate=notice.effectiveDate;}
     if(notice.oldCasePrice!==product.casePrice||notice.oldPackPrice!==product.packPrice)throw new PriceOperationError(409,'The current price changed after this proposal. Reject it and submit a fresh review.');
    }
    if(payload.effectiveDate&&!validCalendarDate(payload.effectiveDate))throw new PriceOperationError(400,'Enter a valid effective date.');
-   const auth:AuthContext={id:uid,displayName:user.displayName,role:user.role,active:user.active===true,permissions:['approve_price_changes']};
+   const callerPermissions:string[]=[];
+   if(checkUserActionPermission(user,'approve_price_changes',roles))callerPermissions.push('approve_price_changes');
+   if(checkUserActionPermission(user,'manage_products',roles))callerPermissions.push('manage_products');
+   if(checkUserActionPermission(user,'scan_invoices',roles))callerPermissions.push('scan_invoices');
+   const auth:AuthContext={id:uid,displayName:user.displayName,role:user.role,active:user.active===true,permissions:callerPermissions};
    return executePriceChangeOperation(auth,payload,{
     getProduct:async()=>product,
     saveProduct:async p=>{const prices:any={};if(p.casePrice!==undefined)prices.casePrice=p.casePrice;if(p.packPrice!==undefined)prices.packPrice=p.packPrice;tx.update(productDoc.ref,prices);},

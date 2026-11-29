@@ -21,15 +21,25 @@ export async function secureRead(db:any,uid:string,body:any) {
     return branch?.active===true&&branch.actsAsSupplier===true;
   };
   const outgoing=(branchId?:string,supplierId?:string)=>(branchId?hasBranchScope(user,branchId):assignedBranches(user)===null)&&(supplierId?hasSupplierScope(user,supplierId):assignedSuppliers(user)===null);
+  let incomingListOnly = false;
   if(body.resource==='products') {
     if(body.supplierId?!hasSupplierScope(user,body.supplierId):assignedSuppliers(user)!==null)deny();
   } else if(body.id) {
     const record=await db.collection('orders').doc(body.id).get();
     if(!record.exists) return {records:[],cursor:null};
     const order={...record.data(),id:record.id};
-    if(!outgoing(order.branchId,order.supplierId)&&!await incoming(order.supplierId))deny();
+    const isOutgoing=outgoing(order.branchId,order.supplierId);
+    if(!isOutgoing){
+      if(order.status==='DRAFT'||!await incoming(order.supplierId))deny();
+    }
     return {records:[prices?order:orderWithoutPrices(order)],cursor:null};
-  } else if(body.incomingOnly ? (!body.supplierId||!await incoming(body.supplierId)) : (!outgoing(body.branchId,body.supplierId)&&(!body.supplierId||!await incoming(body.supplierId))))deny();
+  } else if(body.incomingOnly) {
+    if(!body.supplierId||!await incoming(body.supplierId))deny();
+    incomingListOnly = true;
+  } else if(!outgoing(body.branchId,body.supplierId)) {
+    if(!body.supplierId||!await incoming(body.supplierId))deny();
+    incomingListOnly = true;
+  }
   const dated=body.resource==='orders'&&!!(body.start||body.end);
   let query=db.collection(body.resource);
   if(dated)query=query.orderBy('createdAt');
@@ -47,5 +57,8 @@ export async function secureRead(db:any,uid:string,body:any) {
     query=query.startAfter(...cursor);
   }
   const page=await query.get();
-  return {records:page.docs.map((doc:any)=>{const value={...doc.data(),id:doc.id};return prices?value:body.resource==='products'?productWithoutPrices(value):orderWithoutPrices(value);}),cursor:!body.existsOnly&&page.size===500?Buffer.from(JSON.stringify(dated?[page.docs.at(-1).data().createdAt,page.docs.at(-1).id]:[page.docs.at(-1).id])).toString('base64url'):null};
+  const visibleDocs=incomingListOnly
+    ? page.docs.filter((doc:any)=>{const value=doc.data();return value?.status!=='DRAFT'||outgoing(value.branchId,value.supplierId);})
+    : page.docs;
+  return {records:visibleDocs.map((doc:any)=>{const value={...doc.data(),id:doc.id};return prices?value:body.resource==='products'?productWithoutPrices(value):orderWithoutPrices(value);}),cursor:!body.existsOnly&&page.size===500?Buffer.from(JSON.stringify(dated?[page.docs.at(-1).data().createdAt,page.docs.at(-1).id]:[page.docs.at(-1).id])).toString('base64url'):null};
 }

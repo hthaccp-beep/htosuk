@@ -86,18 +86,21 @@ export function tofuVegetableRamenExample(): RecipeContent {
       .map(name => ({...newIngredient(), name})),
     sourceReference: 'HT Standard Recipe Cards_3.xlsx · Standard Recipe!A1029:D1042'};
 }
+const isPositiveNumber = (value: number | null | undefined): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
+
 export function recipeGaps(recipe: RecipeContent): string[] {
   const missing: string[] = [];
   if (!recipe.category.trim()) missing.push('Add a category.');
-  if (!recipe.yieldQuantity || !recipe.yieldUnit) missing.push('Add the usable batch yield and unit.');
-  if (!recipe.portions) missing.push('Add the number of portions.');
+  if (!isPositiveNumber(recipe.yieldQuantity) || !recipe.yieldUnit) missing.push('Add the usable batch yield and unit.');
+  if (!isPositiveNumber(recipe.portions)) missing.push('Add the number of portions.');
   if (!recipe.method.trim()) missing.push('Add the preparation method.');
   if (recipe.kind === 'dish' && !recipe.plating.trim()) missing.push('Add plating instructions.');
   if (!recipe.ingredients.length) missing.push('Add the ingredients.');
   for (const [index, row] of recipe.ingredients.entries()) {
     const label = row.name || `Ingredient ${index + 1}`;
     if (!row.name.trim()) missing.push(`${label}: add a name.`);
-    if (!row.quantity || !row.unit) missing.push(`${label}: add a quantity and unit.`);
+    if (!isPositiveNumber(row.quantity) || !row.unit) missing.push(`${label}: add a quantity and unit.`);
     if (row.source === 'product' && !row.preferred) missing.push(`${label}: select a supplier product.`);
     if (row.source === 'preparation' && !row.preparationId) missing.push(`${label}: select a preparation recipe.`);
   }

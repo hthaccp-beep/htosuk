@@ -7,7 +7,7 @@ import type {OrderRecord,OrderItem,ManualOrderItem,Product} from '../../types';
 import {getCaseUnitLabel,getPackUnitLabel} from '../../types';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
 import {calculateOrderTotals} from '../../utils/orderPricing';
-import {validateDeliveryDate,getLondonDateTime} from '../../utils/deliveryScheduler';
+import {validateDeliveryDate} from '../../utils/deliveryScheduler';
 import {computeFulfillmentStatus,canUserProcessFulfillment,STANDARD_SHORTAGE_REASONS} from '../../utils/fulfillmentEngine';
 import {Button,Field,Heading,Panel,Modal,money,day,clean,useAction} from './ui';
 import {captureCurrentPrices,canEditOutgoing,deliveryUpdate} from './orderModel';
@@ -50,7 +50,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const leave=useOrderLeaveGuard(!saved&&(!!branchId||!!supplierId||!!date||items.length>0||manual.length>0||!!notes),action.busy);
   const [detailsOpen,setDetailsOpen]=useState(true);
   const currentDetails={branchId,supplierId,date};
-  useEffect(()=>{if(source&&!loaded){setBranch(source.branchId);setSupplier(source.supplierId);setDate(editing?source.deliveryDate||getLondonDateTime().dateStr:getLondonDateTime().dateStr);setNotes(source.comments||'');setItems(source.items);setManual(source.manualItems||[]);setLoaded(true);setStep(0);setDetailsOpen(true);}},[source,loaded,editing]);
+  useEffect(()=>{if(source&&!loaded){setBranch(source.branchId);setSupplier(source.supplierId);setDate(editing?source.deliveryDate||'':'');setNotes(source.comments||'');setItems(editing?source.items:source.items.map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setManual(editing?(source.manualItems||[]):(source.manualItems||[]).map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setLoaded(true);setStep(0);setDetailsOpen(true);}},[source,loaded,editing]);
   useEffect(()=>{try{sessionStorage.removeItem(storageKey);}catch{}},[storageKey]);
   const branches=store.branches.filter(b=>b.active&&isUserAuthorizedForBranch(user,b.id));
   const suppliers=store.suppliers.filter(s=>isSupplierEligibleForOrder(user,s,branchId,undefined,can(user,'create_orders')));
@@ -79,9 +79,10 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     if(!can(user,status==='PLACED'?'submit_orders':editing?'edit_drafts':'create_orders'))throw new Error('Your role cannot perform this action.');
     validate();
     if(status==='PLACED'&&(!checked||!route?.ready))throw new Error('Review the order details and email recipients before sending.');
-    if(!editing){const captured=captureCurrentPrices(items,store.products);if(captured.some((item,i)=>item.casePriceSnapshot!==items[i].casePriceSnapshot||item.packPriceSnapshot!==items[i].packPriceSnapshot||item.vatRate!==items[i].vatRate)){setItems(captured);setChecked(false);setStep(2);throw new Error('Catalogue prices changed. The order record has been refreshed. Please check the details again.');}}
     if(editing&&(!source||source.status!=='DRAFT'))throw new Error('This draft is no longer available for editing.');
-    const order:OrderRecord=clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,items:editing?items:captureCurrentPrices(items,store.products),manualItems:manual,comments:notes,minimumOrderCheck:minimumCheck,emailTo:supplier!.email,status,emailStatus:'SKIPPED',receivedStatus:'NEW'});
+    const captured=captureCurrentPrices(items,store.products);
+    if(status==='PLACED'&&captured.some((item,i)=>item.casePriceSnapshot!==items[i].casePriceSnapshot||item.packPriceSnapshot!==items[i].packPriceSnapshot||(item.vatRate??0)!==(items[i].vatRate??0))){setItems(captured);setChecked(false);setStep(2);throw new Error('Catalogue prices changed. The order record has been refreshed. Please check the details again.');}
+    const order:OrderRecord=clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,items:captured,manualItems:manual,comments:notes,minimumOrderCheck:orderMinimum(supplier,branchId,captured,manual),emailTo:supplier!.email,status,emailStatus:'SKIPPED',receivedStatus:'NEW'});
     if(editing)await store.updateOrder(order.id,order);else await store.addOrder(order);
     const persisted=useAppStore.getState().orders.find(o=>o.id===order.id)||order;
     leave.saved();
@@ -152,7 +153,15 @@ export function ReceiveOrder({order,onClose}:{order:OrderRecord;onClose:()=>void
       <p className="h-process-scroll-hint">Swipe across the table to see all quantities and shortage reasons.</p>
       <div className="h-table-wrap" tabIndex={0} role="region" aria-label="Dispatch quantities"><table className="h-table h-process-lines"><thead><tr><th>Item</th><th>Ordered<br/>boxes / cases</th><th>Send<br/>boxes / cases</th><th>Ordered<br/>units / packs</th><th>Send<br/>units / packs</th><th>Status / shortage reason</th></tr></thead><tbody>
       {[...items.map((i,index)=>({i,index,kind:'catalogue'})),...manual.map((i,index)=>({i,index,kind:'manual'}))].map(({i,index,kind})=>{
-        const change=(field:string,value:string|number)=>kind==='catalogue'?setItems(items.map((item,j)=>j===index?{...item,[field]:value}:item)):setManual(manual.map((item,j)=>j===index?{...item,[field]:value}:item));
+        const applyChange=<T extends {caseQty:number;packQty:number;sentCaseQty:number;sentPackQty:number;shortageReason?:string}>(item:T,field:string,value:string|number):T=>{
+          const next={...item,[field]:value};
+          if(next.sentCaseQty>=next.caseQty&&next.sentPackQty>=next.packQty){
+            const {shortageReason:_removed,...rest}=next;
+            return rest as T;
+          }
+          return next;
+        };
+        const change=(field:string,value:string|number)=>kind==='catalogue'?setItems(items.map((item,j)=>j===index?applyChange(item,field,value):item)):setManual(manual.map((item,j)=>j===index?applyChange(item,field,value):item));
         const short=i.sentCaseQty<i.caseQty||i.sentPackQty<i.packQty;
         const name='productNameSnapshot' in i?i.productNameSnapshot:i.description;
         const caseUnit=getCaseUnitLabel({caseUnitName:i.caseUnitSnapshot}),packUnit=getPackUnitLabel({packUnitName:i.packUnitSnapshot});

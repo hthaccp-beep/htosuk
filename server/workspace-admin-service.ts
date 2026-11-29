@@ -5,7 +5,8 @@ export function authorizeWorkspaceAction(user:any,action:string,rolePermissions:
  if(!user||user.active!==true) return false;
  if(!['status','audit','backup'].includes(action))return false;
  if(['CREATOR','GM'].includes(user.role))return true;
- const permissions=user.permissionMode==='CUSTOM'?user.customPermissions||[]:rolePermissions[user.role]||(DEFAULT_ROLE_PERMISSIONS as any)[user.role]||[];
+ const isCustom=user.permissionMode==='CUSTOM'||(user.permissionMode!=='INHERITED'&&Array.isArray(user.customPermissions)&&user.customPermissions.length>0);
+ const permissions=isCustom?(Array.isArray(user.customPermissions)?user.customPermissions:[]):rolePermissions[user.role]||(DEFAULT_ROLE_PERMISSIONS as any)[user.role]||[];
  const required=action==='backup'?'manage_data':action==='audit'?'view_audit_logs':'manage_email_config';
  return permissions.includes('admin_access')&&permissions.includes(required);
 }

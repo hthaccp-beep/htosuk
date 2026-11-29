@@ -55,6 +55,7 @@ export function computeFulfillmentStatus(
 ): FulfillmentStatusResult {
   let totalOrderedUnits = 0;
   let totalSentUnits = 0;
+  let totalShortUnits = 0;
   let shortItemCount = 0;
   const lines: LineFulfillmentSummary[] = [];
 
@@ -71,6 +72,7 @@ export function computeFulfillmentStatus(
 
     totalOrderedUnits += orderedCaseQty + orderedPackQty;
     totalSentUnits += sentCaseQty + sentPackQty;
+    totalShortUnits += shortCaseQty + shortPackQty;
     if (isShort) shortItemCount += 1;
 
     lines.push({
@@ -105,6 +107,7 @@ export function computeFulfillmentStatus(
 
     totalOrderedUnits += orderedCaseQty + orderedPackQty;
     totalSentUnits += sentCaseQty + sentPackQty;
+    totalShortUnits += shortCaseQty + shortPackQty;
     if (isShort) shortItemCount += 1;
 
     lines.push({
@@ -122,8 +125,7 @@ export function computeFulfillmentStatus(
     });
   }
 
-  const totalShortUnits = Math.max(0, totalOrderedUnits - totalSentUnits);
-  const hasShortages = totalShortUnits > 0;
+  const hasShortages = totalShortUnits > 0 || shortItemCount > 0;
 
   let status: 'FULFILLED' | 'PARTIAL' | 'UNFULFILLED' = 'FULFILLED';
   if (totalOrderedUnits > 0 && totalSentUnits === 0) {

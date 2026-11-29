@@ -67,7 +67,9 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
  useSetting(baseScope,'email_config',demand.email,applyEmail);
  useSetting(baseScope,'price_monitoring',demand.priceSettings,actions.setPriceMonitoringSettings);
 
- const supplierKey=JSON.stringify([...new Set(Object.values(requests).map(r=>r.supplierId).filter(Boolean))].sort());
+ const assignedSupplierIds=currentUser?assignedSuppliers(currentUser):[];
+ const requestedSupplierIds=[...new Set(Object.values(requests).map(r=>r.supplierId).filter((id):id is string=>Boolean(id)))].filter(id=>assignedSupplierIds===null||assignedSupplierIds.includes(id)).sort();
+ const supplierKey=JSON.stringify(requestedSupplierIds);
  const productKey=demand.products?'all':supplierKey!=='[]'?'suppliers:'+supplierKey:demand.productExists?'exists':'none';
  useEffect(()=>{
   if(!scope||productKey==='none')return;
@@ -75,7 +77,14 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
   if(productKey==='all'&&assigned===null)return listen(scope,'products',collection(db,'products'),rows,actions.setProducts,{resource:'products'});
   if(productKey==='exists'&&assigned===null)return listen(scope,'products:exists',query(collection(db,'products'),limit(1)),rows,value=>actions.setProducts(mergeProductSnapshot(useAppStore.getState().products,value)),{resource:'products',existsOnly:true});
   let disposed=false;
-  const stops=((productKey==='all'?assigned:JSON.parse(supplierKey)) as string[]).map(id=>listen(scope,'products:supplier:'+id,query(collection(db,'products'),where('supplierId','==',id)),rows,value=>{
+  if(productKey==='exists'&&assigned!==null){
+   const stops=assigned.map(id=>listen(scope,'products:exists:'+id,query(collection(db,'products'),where('supplierId','==',id),limit(1)),rows,value=>{
+    if(disposed)return;actions.setProducts(mergeProductSnapshot(useAppStore.getState().products,value));
+   },{resource:'products',supplierId:id,existsOnly:true}));
+   return()=>{disposed=true;stops.forEach(stop=>stop());};
+  }
+  const targetIds=(productKey==='all'?(assigned||[]):(JSON.parse(supplierKey) as string[]).filter(id=>assigned===null||assigned.includes(id)));
+  const stops=targetIds.map(id=>listen(scope,'products:supplier:'+id,query(collection(db,'products'),where('supplierId','==',id)),rows,value=>{
    if(disposed)return;actions.setProducts(mergeProductSnapshot(useAppStore.getState().products,value,id));
   },{resource:'products',supplierId:id}));
   return()=>{disposed=true;stops.forEach(stop=>stop());};

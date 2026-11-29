@@ -6,6 +6,10 @@ export interface PriceSchedulerResult {
   generatedHistoryRecords: PriceHistoryRecord[];
 }
 
+function ukDateStr(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(date);
+}
+
 /**
  * Identifies approved price notices that have reached or passed their effectiveDate
  * and are awaiting catalog activation.
@@ -14,8 +18,10 @@ export function findDuePriceNotices(
   notices: PriceChangeNotice[],
   currentDateIso?: string
 ): PriceChangeNotice[] {
-  const checkDate = currentDateIso ? new Date(currentDateIso) : new Date();
-  const todayStr = checkDate.toISOString().split('T')[0];
+  const todayStr =
+    currentDateIso && /^\d{4}-\d{2}-\d{2}$/.test(currentDateIso)
+      ? currentDateIso
+      : ukDateStr(currentDateIso ? new Date(currentDateIso) : new Date());
 
   return notices.filter((notice) => {
     if (notice.status !== 'APPROVED') return false;
@@ -42,7 +48,9 @@ export function activateDuePriceNotices(params: {
   const updatedProducts = [...products];
   const appliedNoticeIds: string[] = [];
   const generatedHistoryRecords: PriceHistoryRecord[] = [];
-  const nowIso = new Date().toISOString();
+  const nowDate = new Date();
+  const nowIso = nowDate.toISOString();
+  const todayUk = ukDateStr(nowDate);
 
   for (const notice of dueNotices) {
     const productIndex = updatedProducts.findIndex(p => p.id === notice.productId);
@@ -82,17 +90,17 @@ export function activateDuePriceNotices(params: {
       };
 
       generatedHistoryRecords.push({
-        id: `ph_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        id: `ph_${crypto.randomUUID()}`,
         productId: notice.productId,
         productName: notice.productName,
         itemCode: notice.itemCode,
         supplierId: notice.supplierId,
         supplierName: notice.supplierName,
-        previousCasePrice: notice.oldCasePrice,
-        newCasePrice: notice.newCasePrice,
-        previousPackPrice: notice.oldPackPrice,
-        newPackPrice: notice.newPackPrice,
-        effectiveDate: notice.effectiveDate || nowIso.split('T')[0],
+        previousCasePrice: notice.oldCasePrice ?? currentProduct.casePrice,
+        newCasePrice: targetCasePrice,
+        previousPackPrice: notice.oldPackPrice ?? currentProduct.packPrice,
+        newPackPrice: targetPackPrice,
+        effectiveDate: notice.effectiveDate || todayUk,
         invoiceRef: notice.invoiceNumber,
         approvedByUserId: notice.reviewedByUserId || systemUserId,
         approvedByUserName: notice.reviewedByUserName || systemUserName,

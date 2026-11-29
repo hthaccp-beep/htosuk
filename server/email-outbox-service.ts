@@ -2,6 +2,9 @@ import type { EmailOutboxItem, OrderRecord, Branch, Supplier, CreditNoteClaim } 
 
 export {renderPurchaseOrderEmail as renderAuthoritativeOrderEmailHtml} from '../shared/order-email-template.ts';
 
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
+
 /**
  * Server-Side Authoritative Credit Claim Email HTML Renderer.
  */
@@ -15,10 +18,10 @@ export function renderCreditClaimEmailHtml(
 
   const itemsRows = claim.items.map((item, idx) => `
     <tr style="border-bottom: 1px solid #fecaca; ${idx % 2 === 1 ? 'background-color: #fef2f2;' : ''}">
-      <td style="padding: 8px 10px; font-size: 12px; font-family: monospace;">${item.itemCode || '—'}</td>
-      <td style="padding: 8px 10px; font-weight: 600; font-size: 13px;">${item.description}</td>
-      <td style="padding: 8px 10px; font-size: 12px; text-align: center; color: #b91c1c; font-weight: bold;">${item.issueType.replace('_', ' ')}</td>
-      <td style="padding: 8px 10px; font-size: 12px; text-align: center;">${item.orderedQtyStr} / ${item.deliveredQtyStr}</td>
+      <td style="padding: 8px 10px; font-size: 12px; font-family: monospace;">${escapeHtml(item.itemCode || '—')}</td>
+      <td style="padding: 8px 10px; font-weight: 600; font-size: 13px;">${escapeHtml(item.description)}</td>
+      <td style="padding: 8px 10px; font-size: 12px; text-align: center; color: #b91c1c; font-weight: bold;">${escapeHtml(String(item.issueType || '').replace('_', ' '))}</td>
+      <td style="padding: 8px 10px; font-size: 12px; text-align: center;">${escapeHtml(item.orderedQtyStr)} / ${escapeHtml(item.deliveredQtyStr)}</td>
       <td style="padding: 8px 10px; font-size: 13px; text-align: right; font-weight: bold; color: #991b1b;">£${item.claimAmount.toFixed(2)}</td>
     </tr>
   `).join('');
@@ -26,17 +29,17 @@ export function renderCreditClaimEmailHtml(
   return `
     <!DOCTYPE html>
     <html>
-    <head><meta charset="utf-8"><title>Credit Claim Notice - ${claim.cnRef}</title></head>
+    <head><meta charset="utf-8"><title>Credit Claim Notice - ${escapeHtml(claim.cnRef)}</title></head>
     <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background-color: #f8fafc; padding: 24px; color: #0f172a;">
       <div style="max-width: 640px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #fee2e2; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
         <div style="background-color: #991b1b; padding: 18px 24px; color: #ffffff;">
-          <h2 style="margin: 0; font-size: 18px;">HARE & TORTOISE • SUPPLIER CREDIT CLAIM</h2>
-          <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.9;">Notice Reference: <b>${claim.cnRef}</b></p>
+          <h2 style="margin: 0; font-size: 18px;">HARE &amp; TORTOISE • SUPPLIER CREDIT CLAIM</h2>
+          <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.9;">Notice Reference: <b>${escapeHtml(claim.cnRef)}</b></p>
         </div>
         <div style="padding: 16px 24px; background-color: #fef2f2; border-bottom: 1px solid #fee2e2;">
           <p style="margin: 0; font-size: 13px; color: #7f1d1d;">
-            Dear <b>${supplierName} Accounts</b>,<br>
-            Please find attached the formal credit claim for invoice <b>${claim.invoiceNumber || 'Delivery Docket'}</b>.
+            Dear <b>${escapeHtml(supplierName)} Accounts</b>,<br>
+            Please find attached the formal credit claim for invoice <b>${escapeHtml(claim.invoiceNumber || 'Delivery Docket')}</b>.
           </p>
           <p style="margin: 8px 0 0; font-size: 15px; font-weight: bold; color: #991b1b;">
             Total Claim Requested: £${claim.totalClaimAmount.toFixed(2)}
@@ -59,12 +62,12 @@ export function renderCreditClaimEmailHtml(
           </table>
           ${claim.notes ? `
             <div style="margin-top: 16px; padding: 10px 14px; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #475569;">
-              <b>Claim Comments:</b> ${claim.notes}
+              <b>Claim Comments:</b> ${escapeHtml(claim.notes)}
             </div>
           ` : ''}
         </div>
         <div style="padding: 14px 24px; background: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 11px; color: #64748b; text-align: center;">
-          Claiming Unit: <b>${branchName}</b> • Hare & Tortoise Restaurant Group • Official Credit Note Attached
+          Claiming Unit: <b>${escapeHtml(branchName)}</b> • Hare &amp; Tortoise Restaurant Group • Official Credit Note Attached
         </div>
       </div>
     </body>

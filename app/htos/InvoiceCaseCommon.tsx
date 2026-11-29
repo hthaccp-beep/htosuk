@@ -12,9 +12,11 @@ export function InvoiceField({label,children,hint}:{label:string;children:React.
 }
 const Field=InvoiceField;
 export function useInvoiceCase(caseId:string){
- const request=useCheckWorkflow(),[record,setRecord]=useState<InvoiceCase|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),running=useRef(false);
+ const request=useCheckWorkflow(),[record,setRecord]=useState<InvoiceCase|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),running=useRef(false),alive=useRef(true),caseIdRef=useRef(caseId);
+ caseIdRef.current=caseId;
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{let active=true;setRecord(null);setError('');request({action:'invoice-case-get',caseId}).then(r=>{if(active)setRecord(r.record);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[caseId,request]);
- const run=async(body:any)=>{if(running.current)return null;running.current=true;setBusy(true);setError('');const end=beginPendingWork();try{const result=await request({caseId,...body});if(result.record)setRecord(result.record);return result;}catch(e){setError((e as Error).message);return null;}finally{running.current=false;setBusy(false);end();}};
+ const run=async(body:any)=>{if(running.current)return null;const targetCaseId=caseIdRef.current;running.current=true;setBusy(true);setError('');const end=beginPendingWork();try{const result=await request({caseId:targetCaseId,...body});if(alive.current&&caseIdRef.current===targetCaseId&&result.record)setRecord(result.record);return result;}catch(e){if(alive.current&&caseIdRef.current===targetCaseId)setError((e as Error).message);return null;}finally{running.current=false;if(alive.current)setBusy(false);end();}};
  const command=(kind:string,payload:any={})=>run({action:'invoice-case-command',command:{...payload,kind,expectedVersion:record?.version,requestId:crypto.randomUUID()}});
  return {record,setRecord,error,busy,run,command};
 }
@@ -22,7 +24,7 @@ export function useInvoiceDraftGuard(dirty:boolean,busy=false){
  useUpdateProtection(dirty||busy);
  const blocker=useBlocker(dirty||busy);
  useEffect(()=>{if(blocker.state==='blocked'){if(!busy&&window.confirm('Discard unsaved invoice changes and leave this screen?'))blocker.proceed();else blocker.reset();}},[blocker,busy]);
- useEffect(()=>{if(!dirty)return;const end=beginPendingWork();const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>{end();window.removeEventListener('beforeunload',warn);};},[dirty]);
+ useEffect(()=>{if(!dirty&&!busy)return;const end=beginPendingWork();const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>{end();window.removeEventListener('beforeunload',warn);};},[dirty,busy]);
 }
 export const filePayload=async(file:File)=>{
  validateInvoiceUploadFile(file);
@@ -34,8 +36,9 @@ export function DocumentUpload({record,run,kind,onUploaded,lineId,label,compact=
  {!!uploaded.length&&<p role="status" className="ic-upload-saved">{uploaded.length} {uploaded.length===1?'document':'documents'} uploaded and saved · {uploaded.map(d=>d.name).join(', ')}{['INVOICE','DELIVERY'].includes(kind)&&!record.receipt.submittedAt?' · Submit the delivery report when ready.':''}</p>}</div>;
 }
 export function CaseDocuments({record,ids,inline=false}:{record:InvoiceCase;ids?:string[];inline?:boolean}){
- const request=useCheckWorkflow(),[preview,setPreview]=useState<{url:string;name:string;mime:string}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const request=useCheckWorkflow(),[preview,setPreview]=useState<{url:string;name:string;mime:string}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),alive=useRef(true),seqRef=useRef(0);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
- const open=async(id:string)=>{setBusy(true);setError('');try{const d=await request({action:'invoice-case-document',caseId:record.id,documentId:id}),bytes=Uint8Array.from(atob(d.base64),(c:string)=>c.charCodeAt(0));setPreview({url:URL.createObjectURL(new Blob([bytes],{type:d.mime})),name:d.name,mime:d.mime});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+ const open=async(id:string)=>{const seq=++seqRef.current;setBusy(true);setError('');try{const d=await request({action:'invoice-case-document',caseId:record.id,documentId:id});if(!alive.current||seq!==seqRef.current)return;const bytes=Uint8Array.from(atob(d.base64),(c:string)=>c.charCodeAt(0));setPreview({url:URL.createObjectURL(new Blob([bytes],{type:d.mime})),name:d.name,mime:d.mime});}catch(e){if(alive.current&&seq===seqRef.current)setError((e as Error).message);}finally{if(alive.current&&seq===seqRef.current)setBusy(false);}};
  return <><div className="ic-documents">{record.documents.filter(d=>!ids||ids.includes(d.id)).map(d=><Button key={d.id} variant="secondary" busy={busy} onClick={()=>void open(d.id)}>{d.name}</Button>)}</div>{error&&<p role="alert" className="h-notice error">{error}</p>}{preview&&(inline?<div className="ic-inline-document"><div className="ic-row"><strong>{preview.name}</strong><Button variant="quiet" onClick={()=>setPreview(null)}>Close document</Button></div>{preview.mime==='application/pdf'?<iframe title={preview.name} src={preview.url}/>:<img alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>Download original</a></div>:<Modal title={preview.name} wide onClose={()=>setPreview(null)}>{preview.mime==='application/pdf'?<iframe className="ic-document-preview" title={preview.name} src={preview.url}/>:<img className="ic-document-preview" alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>Download original</a></Modal>)}</>;
 }

@@ -4,125 +4,196 @@ import { useAppStore } from '../store';
 import { addLog } from '../logger';
 
 // 15 Minutes in milliseconds (Security Requirement)
-const INACTIVITY_LIMIT = 15 * 60 * 1000; 
+const INACTIVITY_LIMIT = 15 * 60 * 1000;
 // 20 Seconds countdown for UI warning
 const WARNING_DURATION = 20;
-// LocalStorage key to persist activity across reloads/restarts
+// LocalStorage keys to persist activity & session events across tabs/reloads
 const STORAGE_KEY = 'htos_last_active';
+const SESSION_EVENT_KEY = 'htos_session_event';
+
+function readLastActive(): number | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastActive(timestamp: number): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(timestamp));
+  } catch {}
+}
+
+function clearLastActive(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {}
+}
 
 export const useAutoLogout = () => {
   const { currentUser, logout } = useAppStore();
-  
+
   // State for the UI
   const [isWarning, setIsWarning] = useState(false);
   const [timeLeft, setTimeLeft] = useState(WARNING_DURATION);
 
-  // Timers
+  // Timers & countdown refs (kept outside state updaters to avoid render-phase side effects)
   const inactivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const remainingRef = useRef<number>(WARNING_DURATION);
+  const loggingOutRef = useRef<boolean>(false);
 
-  // --- ACTIONS ---
+  const clearTimers = useCallback(() => {
+    if (inactivityTimerRef.current) {
+      clearTimeout(inactivityTimerRef.current);
+      inactivityTimerRef.current = null;
+    }
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
+    }
+  }, []);
 
   const performLogout = useCallback(() => {
-    if (currentUser) {
-        addLog('info', '💤 System: Auto-logout triggered due to inactivity');
-        // Clear all states
-        if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-        if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-        
-        // Clean up storage so next login starts fresh
-        localStorage.removeItem(STORAGE_KEY);
-        setIsWarning(false);
-        
-        logout();
-    }
-  }, [currentUser, logout]);
+    if (!currentUser || loggingOutRef.current) return;
+    loggingOutRef.current = true;
+    addLog('info', '💤 System: Auto-logout triggered due to inactivity');
+    clearTimers();
+    clearLastActive();
+    setIsWarning(false);
+    void logout();
+  }, [clearTimers, currentUser, logout]);
 
-  // Called when 15m expires
-  const startWarningPhase = useCallback(() => {
-    setIsWarning(true);
-    setTimeLeft(WARNING_DURATION);
-    
-    // Start countdown tick
-    countdownIntervalRef.current = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          // Time up
-          if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-          performLogout();
-          return 0;
+  const scheduleInactivityTimer = useCallback((delayMs: number) => {
+    clearTimers();
+    if (!currentUser) return;
+    const safeDelay = Math.max(1000, delayMs);
+    inactivityTimerRef.current = setTimeout(() => {
+      // Re-check shared activity timestamp before warning in case another tab is active
+      const lastActive = readLastActive();
+      if (lastActive !== null) {
+        const elapsed = Date.now() - lastActive;
+        if (elapsed < INACTIVITY_LIMIT) {
+          scheduleInactivityTimer(INACTIVITY_LIMIT - elapsed);
+          return;
         }
-        return prev - 1;
-      });
-    }, 1000);
-  }, [performLogout]);
+      }
+
+      remainingRef.current = WARNING_DURATION;
+      setIsWarning(true);
+      setTimeLeft(WARNING_DURATION);
+
+      countdownIntervalRef.current = setInterval(() => {
+        // If another tab recorded activity while warning was open, cancel warning
+        const latest = readLastActive();
+        if (latest !== null && Date.now() - latest < INACTIVITY_LIMIT) {
+          setIsWarning(false);
+          setTimeLeft(WARNING_DURATION);
+          scheduleInactivityTimer(INACTIVITY_LIMIT - (Date.now() - latest));
+          return;
+        }
+
+        const next = remainingRef.current - 1;
+        remainingRef.current = Math.max(0, next);
+        setTimeLeft(remainingRef.current);
+        if (next <= 0) {
+          performLogout();
+        }
+      }, 1000);
+    }, safeDelay);
+  }, [clearTimers, currentUser, performLogout]);
 
   // Called by user interaction (mouse/key) OR button click
-  const resetSession = useCallback(() => {
-    // 1. Clear existing timers
-    if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-
-    // 2. Reset UI state
+  const resetSession = useCallback((persist = true) => {
     setIsWarning(false);
     setTimeLeft(WARNING_DURATION);
+    remainingRef.current = WARNING_DURATION;
 
-    // 3. Persist timestamp for app restart handling
-    localStorage.setItem(STORAGE_KEY, Date.now().toString());
+    if (persist) {
+      writeLastActive(Date.now());
+    }
 
-    // 4. Restart the main timer if user is logged in
     if (currentUser) {
-        inactivityTimerRef.current = setTimeout(startWarningPhase, INACTIVITY_LIMIT);
+      scheduleInactivityTimer(INACTIVITY_LIMIT);
+    } else {
+      clearTimers();
     }
-  }, [currentUser, startWarningPhase]);
+  }, [clearTimers, currentUser, scheduleInactivityTimer]);
 
-  // --- EFFECTS ---
-
-  // 1. Initial Load Check: Has it been > 15 mins since last active?
-  // This handles the "Close App / Restart Device" scenario.
+  // 1. Initial Load Check & cross-tab sync
   useEffect(() => {
-    if (!currentUser) return;
-
-    const lastActiveStr = localStorage.getItem(STORAGE_KEY);
-    if (lastActiveStr) {
-        const lastActive = parseInt(lastActiveStr, 10);
-        const elapsed = Date.now() - lastActive;
-        
-        if (elapsed > INACTIVITY_LIMIT) {
-            console.log("Restoring session: Too much time elapsed. Logging out.");
-            performLogout();
-            return; // Don't setup listeners, we are leaving.
-        }
+    if (!currentUser) {
+      clearTimers();
+      setIsWarning(false);
+      loggingOutRef.current = false;
+      return;
     }
 
-    // If valid, start session
-    resetSession();
+    loggingOutRef.current = false;
+    const lastActive = readLastActive();
+    if (lastActive !== null) {
+      const elapsed = Date.now() - lastActive;
+      if (elapsed > INACTIVITY_LIMIT) {
+        performLogout();
+        return;
+      }
+    }
+
+    resetSession(true);
 
     const events = ['mousedown', 'mousemove', 'keydown', 'scroll', 'touchstart', 'click'];
     let lastResetTimestamp = Date.now();
 
     const onUserActivity = () => {
-        const now = Date.now();
-        // Throttle resets to max once every 5 seconds for performance
-        if (now - lastResetTimestamp > 5000) {
-            resetSession();
-            lastResetTimestamp = now;
+      const now = Date.now();
+      if (now - lastResetTimestamp > 5000) {
+        resetSession(true);
+        lastResetTimestamp = now;
+      }
+    };
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SESSION_EVENT_KEY && event.newValue) {
+        try {
+          const parsed = JSON.parse(event.newValue);
+          if (parsed?.type === 'logout') {
+            performLogout();
+          }
+        } catch {}
+        return;
+      }
+      if (event.key === STORAGE_KEY && event.newValue) {
+        const parsed = parseInt(event.newValue, 10);
+        if (Number.isFinite(parsed)) {
+          const remaining = INACTIVITY_LIMIT - (Date.now() - parsed);
+          if (remaining > 0) {
+            setIsWarning(false);
+            setTimeLeft(WARNING_DURATION);
+            remainingRef.current = WARNING_DURATION;
+            scheduleInactivityTimer(remaining);
+          }
         }
+      }
     };
 
     events.forEach(event => window.addEventListener(event, onUserActivity));
+    window.addEventListener('storage', onStorage);
 
     return () => {
-        if (inactivityTimerRef.current) clearTimeout(inactivityTimerRef.current);
-        if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
-        events.forEach(event => window.removeEventListener(event, onUserActivity));
+      clearTimers();
+      events.forEach(event => window.removeEventListener(event, onUserActivity));
+      window.removeEventListener('storage', onStorage);
     };
-  }, [currentUser, performLogout, resetSession]);
+  }, [clearTimers, currentUser, performLogout, resetSession, scheduleInactivityTimer]);
 
   return {
     isWarning,
     timeLeft,
-    keepAlive: resetSession,
+    keepAlive: () => resetSession(true),
     logoutNow: performLogout
   };
 };

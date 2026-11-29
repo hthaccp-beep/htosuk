@@ -10,13 +10,18 @@ export function fileBase64(file: File): Promise<string> {
   return new Promise((resolve,reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('The file could not be read. Select it again.'));
-    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onload = () => {
+      const parts = String(reader.result || '').split(',');
+      if (parts.length < 2 || !parts[1]) {reject(new Error('The file could not be read. Select it again.'));return;}
+      resolve(parts[1]);
+    };
     reader.readAsDataURL(file);
   });
 }
 export function downloadSpecification(file: {base64:string; mime:string; fileName:string}) {
   const bytes = Uint8Array.from(atob(file.base64), c => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes],{type:file.mime}));
-  const link = document.createElement('a');link.href = url;link.download = file.fileName;link.click();
+  const link = document.createElement('a');link.href = url;link.download = file.fileName;
+  document.body.appendChild(link);link.click();link.remove();
   setTimeout(() => URL.revokeObjectURL(url),1000);
 }

@@ -5,7 +5,7 @@ import type { OrderRecord } from '../types.ts';
  * Open/actionable orders MUST ALWAYS be synced and visible regardless of age.
  */
 export function isOpenOrActionable(order: Partial<OrderRecord>): boolean {
-  if (!order) return false;
+  if (!order || order.archived === true || order.status === 'CANCELLED') return false;
 
   // 1. DRAFT orders are unplaced/pending submission
   if (order.status === 'DRAFT') {

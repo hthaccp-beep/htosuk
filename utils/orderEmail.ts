@@ -33,11 +33,22 @@ const resolveAccountCode = (supplier: Supplier | undefined, branchId: string): s
   return '';
 };
 
-// Helper: Format Date
+const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]!));
+
+// Helper: Format Date (UK Europe/London)
 const formatFullDate = (dateStr: string) => {
   if (!dateStr) return '';
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T12:00:00Z`) : new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Europe/London' });
+};
+
+const formatShortUkDate = (dateStr: string) => {
+  if (!dateStr) return '';
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? new Date(`${dateStr}T12:00:00Z`) : new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-GB', { timeZone: 'Europe/London' });
 };
 
 // Robust entity resolvers for offline or missing-catalog scenarios
@@ -135,7 +146,7 @@ export const generateOrderEmailContent = (
   
   let subject = '';
   if (mode === 'ORDER') {
-      subject = `Order PO ${effectiveBranch.name} (Delivery Date: ${order.deliveryDate ? new Date(order.deliveryDate).toLocaleDateString('en-GB') : 'ASAP'})`;
+      subject = `Order PO ${effectiveBranch.name} (Delivery Date: ${order.deliveryDate ? formatShortUkDate(order.deliveryDate) : 'ASAP'})`;
   } else {
       const isShort = order.fulfillmentStatus === 'PARTIAL';
       subject = `Delivery Note: Order #${orderReference(order.id)} - ${effectiveBranch.name} ${isShort ? '[ITEMS OOS]' : ''}`;
@@ -167,10 +178,10 @@ export const generateOrderEmailContent = (
       const isOOS = mode === 'DELIVERY' && lineText.includes('OOS');
       const style = isOOS ? 'color: #dc2626; font-weight: bold;' : '';
 
-      return `<div style="border-bottom: 1px solid #eee; padding: 4px 0; ${style}">${lineText}</div>`;
+      return `<div style="border-bottom: 1px solid #eee; padding: 4px 0; ${style}">${escapeHtml(lineText)}</div>`;
     }),
     ...order.manualItems.map(item => {
-      return `<div style="border-bottom: 1px solid #eee; padding: 4px 0;">${formatItemLine(
+      return `<div style="border-bottom: 1px solid #eee; padding: 4px 0;">${escapeHtml(formatItemLine(
         lineCount++, 
         'MISC', 
         item.description, 
@@ -183,7 +194,7 @@ export const generateOrderEmailContent = (
         item.shortageReason,
         item.caseUnitSnapshot,
         item.packUnitSnapshot
-      )}</div>`;
+      ))}</div>`;
     })
   ].join('');
 
@@ -195,27 +206,27 @@ export const generateOrderEmailContent = (
       
       <!-- 1. Header (Centered) -->
       <div style="text-align: center; margin-bottom: 30px;">
-        <h2 style="margin: 0; font-size: 24px; font-weight: bold;">Hare & Tortoise</h2>
-        <div style="font-size: 16px; margin-top: 5px;">${effectiveBranch.name}${effectiveBranch.address ? ` | ${effectiveBranch.address}` : ''}</div>
+        <h2 style="margin: 0; font-size: 24px; font-weight: bold;">Hare &amp; Tortoise</h2>
+        <div style="font-size: 16px; margin-top: 5px;">${escapeHtml(effectiveBranch.name)}${effectiveBranch.address ? ` | ${escapeHtml(effectiveBranch.address)}` : ''}</div>
       </div>
 
       <!-- 2. Document Info Section (2 Columns) -->
       <div style="margin-bottom: 30px;">
-        <h3 style="margin: 0 0 10px 0; font-size: 18px; font-weight: bold; border-bottom: 1px solid #000; padding-bottom: 5px;">${docTitle}</h3>
+        <h3 style="margin: 0 0 10px 0; font-size: 18px; font-weight: bold; border-bottom: 1px solid #000; padding-bottom: 5px;">${escapeHtml(docTitle)}</h3>
         
         <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
           <tr>
             <td style="width: 50%; vertical-align: top; padding-right: 10px;">
-              <div><strong>Order Number:</strong> ${orderReference(order.id)}</div>
-              <div><strong>Contact Person:</strong> ${effectiveBranch.contactPerson || effectiveBranch.name}</div>
-              <div><strong>Telephone:</strong> ${effectiveBranch.contactPhone || 'N/A'}</div>
-              <div><strong>Email:</strong> ${effectiveBranch.email || 'N/A'}</div>
+              <div><strong>Order Number:</strong> ${escapeHtml(orderReference(order.id))}</div>
+              <div><strong>Contact Person:</strong> ${escapeHtml(effectiveBranch.contactPerson || effectiveBranch.name)}</div>
+              <div><strong>Telephone:</strong> ${escapeHtml(effectiveBranch.contactPhone || 'N/A')}</div>
+              <div><strong>Email:</strong> ${escapeHtml(effectiveBranch.email || 'N/A')}</div>
             </td>
             <td style="width: 50%; vertical-align: top; padding-left: 10px; border-left: 1px solid #eee;">
-              <div><strong>Delivery Date:</strong> ${deliveryDateFormatted}</div>
-              <div><strong>Supplier:</strong> ${order.supplierNameSnapshot || effectiveSupplier.name || 'Supplier'}</div>
-              <div><strong>Supplier Contact:</strong> ${effectiveSupplier.contactName || ''}${effectiveSupplier.contactPhone ? ` | ${effectiveSupplier.contactPhone}` : ''}</div>
-              ${accountCode ? `<div><strong>Account No:</strong> ${accountCode}</div>` : ''}
+              <div><strong>Delivery Date:</strong> ${escapeHtml(deliveryDateFormatted)}</div>
+              <div><strong>Supplier:</strong> ${escapeHtml(order.supplierNameSnapshot || effectiveSupplier.name || 'Supplier')}</div>
+              <div><strong>Supplier Contact:</strong> ${escapeHtml(effectiveSupplier.contactName || '')}${effectiveSupplier.contactPhone ? ` | ${escapeHtml(effectiveSupplier.contactPhone)}` : ''}</div>
+              ${accountCode ? `<div><strong>Account No:</strong> ${escapeHtml(accountCode)}</div>` : ''}
             </td>
           </tr>
         </table>
@@ -233,8 +244,8 @@ export const generateOrderEmailContent = (
 
       ${(order.fulfillmentNotes || order.comments) ? `
         <div style="margin-top: 20px; padding: 15px; background-color: #f9fafb; border: 1px solid #ddd; border-radius: 4px;">
-          <strong>${mode === 'DELIVERY' ? 'Dispatch & Fulfillment Notes:' : 'Special Comments:'}</strong><br/>
-          ${order.fulfillmentNotes || order.comments}
+          <strong>${mode === 'DELIVERY' ? 'Dispatch &amp; Fulfillment Notes:' : 'Special Comments:'}</strong><br/>
+          ${escapeHtml(order.fulfillmentNotes || order.comments)}
         </div>
       ` : ''}
 
@@ -506,9 +517,9 @@ export const generateCreditNoteEmailContent = (
 
     return `
       <tr style="border-bottom: 1px solid #e5e7eb;">
-        <td style="padding: 10px; font-weight: bold;">${idx + 1}. ${item.description}</td>
-        <td style="padding: 10px;"><span style="background-color: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: bold;">${issueLabel}</span></td>
-        <td style="padding: 10px; text-align: center; font-family: monospace;">${item.orderedQtyStr || '-'} / ${item.deliveredQtyStr || '-'}</td>
+        <td style="padding: 10px; font-weight: bold;">${idx + 1}. ${escapeHtml(item.description)}</td>
+        <td style="padding: 10px;"><span style="background-color: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: bold;">${escapeHtml(issueLabel)}</span></td>
+        <td style="padding: 10px; text-align: center; font-family: monospace;">${escapeHtml(item.orderedQtyStr || '-')} / ${escapeHtml(item.deliveredQtyStr || '-')}</td>
         <td style="padding: 10px; text-align: right; font-family: monospace;">£${item.expectedPrice.toFixed(2)} vs £${item.invoicedPrice.toFixed(2)}</td>
         <td style="padding: 10px; text-align: right; font-weight: bold; color: #dc2626; font-family: monospace;">£${item.claimAmount.toFixed(2)}</td>
       </tr>
@@ -521,7 +532,7 @@ export const generateCreditNoteEmailContent = (
       <!-- Header -->
       <div style="text-align: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 2px solid #ef4444;">
         <h2 style="margin: 0; font-size: 24px; font-weight: 800; color: #991b1b; text-transform: uppercase; letter-spacing: 0.5px;">Credit Note Claim Request</h2>
-        <div style="font-size: 14px; color: #4b5563; margin-top: 4px;"><strong>${branch.name}</strong> | Hare & Tortoise</div>
+        <div style="font-size: 14px; color: #4b5563; margin-top: 4px;"><strong>${escapeHtml(branch.name)}</strong> | Hare &amp; Tortoise</div>
       </div>
 
       <!-- Claim Metadata Block -->
@@ -529,16 +540,16 @@ export const generateCreditNoteEmailContent = (
         <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
           <tr>
             <td style="width: 50%; vertical-align: top;">
-              <div><strong>Claim Ref:</strong> <span style="font-family: monospace; font-weight: bold; color: #991b1b;">${claim.cnRef}</span></div>
-              <div><strong>Original Order #:</strong> ${orderReference(order.id)}</div>
-              <div><strong>Branch:</strong> ${branch.name} (${branch.code})</div>
-              <div><strong>Contact Email:</strong> ${branch.contactEmail || branch.email || 'N/A'}</div>
+              <div><strong>Claim Ref:</strong> <span style="font-family: monospace; font-weight: bold; color: #991b1b;">${escapeHtml(claim.cnRef)}</span></div>
+              <div><strong>Original Order #:</strong> ${escapeHtml(orderReference(order.id))}</div>
+              <div><strong>Branch:</strong> ${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</div>
+              <div><strong>Contact Email:</strong> ${escapeHtml(branch.contactEmail || branch.email || 'N/A')}</div>
             </td>
             <td style="width: 50%; vertical-align: top;">
-              <div><strong>Claim Date:</strong> ${new Date(claim.claimDate).toLocaleDateString('en-GB')}</div>
-              <div><strong>Invoice Number:</strong> ${claim.invoiceNumber || 'N/A'}</div>
-              <div><strong>Supplier:</strong> ${order.supplierNameSnapshot}</div>
-              ${accountCode ? `<div><strong>Account Code:</strong> ${accountCode}</div>` : ''}
+              <div><strong>Claim Date:</strong> ${escapeHtml(formatShortUkDate(claim.claimDate))}</div>
+              <div><strong>Invoice Number:</strong> ${escapeHtml(claim.invoiceNumber || 'N/A')}</div>
+              <div><strong>Supplier:</strong> ${escapeHtml(order.supplierNameSnapshot)}</div>
+              ${accountCode ? `<div><strong>Account Code:</strong> ${escapeHtml(accountCode)}</div>` : ''}
             </td>
           </tr>
         </table>
@@ -548,7 +559,7 @@ export const generateCreditNoteEmailContent = (
         Dear Supplier Accounts Team,
       </p>
       <p style="margin-bottom: 16px; font-size: 14px; color: #374151;">
-        Please accept this formal Credit Note claim regarding discrepancies identified during our delivery cross-check for Order <strong>#${orderReference(order.id)}</strong> ${claim.invoiceNumber ? `(Invoice #${claim.invoiceNumber})` : ''}.
+        Please accept this formal Credit Note claim regarding discrepancies identified during our delivery cross-check for Order <strong>#${escapeHtml(orderReference(order.id))}</strong> ${claim.invoiceNumber ? `(Invoice #${escapeHtml(claim.invoiceNumber)})` : ''}.
       </p>
 
       <!-- Claim Table -->
@@ -580,7 +591,7 @@ export const generateCreditNoteEmailContent = (
       ${claim.notes ? `
         <div style="background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-bottom: 24px; font-size: 13px;">
           <strong style="color: #374151;">Branch Manager Notes:</strong>
-          <p style="margin: 4px 0 0 0; color: #4b5563; italic;">"${claim.notes}"</p>
+          <p style="margin: 4px 0 0 0; color: #4b5563; italic;">"${escapeHtml(claim.notes)}"</p>
         </div>
       ` : ''}
 
@@ -590,7 +601,7 @@ export const generateCreditNoteEmailContent = (
 
       <!-- Footer -->
       <div style="margin-top: 32px; font-size: 11px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 12px; text-align: center;">
-        <p style="margin: 0;">Hare & Tortoise Branch Ordering & Delivery Verification System</p>
+        <p style="margin: 0;">Hare &amp; Tortoise Branch Ordering &amp; Delivery Verification System</p>
       </div>
     </div>
   `;

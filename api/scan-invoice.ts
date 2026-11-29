@@ -14,6 +14,7 @@ import {
 import {activeProfile,verifySession} from '../server/verified-identity.ts';
 import {checkUserActionPermission} from '../server/order-authorization.ts';
 import {hasBranchScope} from '../shared/order-scope.ts';
+import {isEmailOriginAllowed} from '../server/email-service.ts';
 
 /**
  * Lightweight, zero-dependency text extraction from PDF stream buffers.
@@ -90,16 +91,16 @@ export function redactSecrets(str?: string): string {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const requestId = (req.headers['x-request-id'] as string) || `scan_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   res.setHeader('X-Request-Id', requestId);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Origin');
 
   // CORS configuration
   const origin = req.headers.origin;
-  if (origin) {
+  if (typeof origin === 'string' && isEmailOriginAllowed(origin, process.env, req.headers.host)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
+  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
     'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization, X-Request-Id'
@@ -186,8 +187,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
     });
 
-    const knownSuppliersListText = Array.isArray(knownSuppliers) && knownSuppliers.length > 0
-      ? `\nKNOWN SUPPLIERS REGISTERED IN THIS RESTAURANT SYSTEM:\n${knownSuppliers.map((s: any) => typeof s === 'string' ? `- "${s}"` : `- "${s.name}"`).join('\n')}\n`
+    const safeKnownSuppliers = Array.isArray(knownSuppliers)
+      ? knownSuppliers
+          .slice(0, 200)
+          .map((s: any) => (typeof s === 'string' ? s : String(s?.name || '')).replace(/[\r\n"]/g, ' ').trim().slice(0, 120))
+          .filter(Boolean)
+      : [];
+    const knownSuppliersListText = safeKnownSuppliers.length > 0
+      ? `\nKNOWN SUPPLIERS REGISTERED IN THIS RESTAURANT SYSTEM:\n${safeKnownSuppliers.map(name => `- "${name}"`).join('\n')}\n`
       : '';
 
     const prompt = `You are a high-accuracy OCR and supplier document extraction specialist for a restaurant inventory and price monitoring system.
@@ -281,9 +288,10 @@ Return STRICTLY a JSON object with this exact structure:
     }
 
     // Timeout-bounded execution (50 seconds for overall multimodal/PDF document parsing)
-    const timeoutPromise = new Promise<never>((_, rejectTimeout) =>
-      setTimeout(() => rejectTimeout(new Error('OCR provider request timed out after 50 seconds')), 50000)
-    );
+    let overallTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, rejectTimeout) => {
+      overallTimer = setTimeout(() => rejectTimeout(new Error('OCR provider request timed out after 50 seconds')), 50000);
+    });
 
     const runGemini = async () => {
       const candidateModels = ['gemini-3.1-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
@@ -291,6 +299,7 @@ Return STRICTLY a JSON object with this exact structure:
 
       for (const model of candidateModels) {
         for (let attempt = 1; attempt <= 2; attempt++) {
+          let attemptTimer: ReturnType<typeof setTimeout> | undefined;
           try {
             // Per-attempt timeout of 15 seconds to ensure fast fallback if a model endpoint is sluggish
             const attemptPromise = ai.models.generateContent({
@@ -306,9 +315,9 @@ Return STRICTLY a JSON object with this exact structure:
                 responseMimeType: 'application/json',
               },
             });
-            const attemptTimeout = new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`Timeout with model ${model}`)), 15000)
-            );
+            const attemptTimeout = new Promise<never>((_, reject) => {
+              attemptTimer = setTimeout(() => reject(new Error(`Timeout with model ${model}`)), 15000);
+            });
             return await Promise.race([attemptPromise, attemptTimeout]);
           } catch (mErr: any) {
             lastError = mErr;
@@ -320,6 +329,8 @@ Return STRICTLY a JSON object with this exact structure:
             if (attempt < 2) {
               await new Promise(r => setTimeout(r, 600));
             }
+          } finally {
+            if (attemptTimer) clearTimeout(attemptTimer);
           }
         }
       }
@@ -329,6 +340,7 @@ Return STRICTLY a JSON object with this exact structure:
     let result: any = null;
     try {
       const response = await Promise.race([runGemini(), timeoutPromise]);
+      if (overallTimer) clearTimeout(overallTimer);
       let rawText = (response?.text || '').trim();
       if (rawText.startsWith('```')) {
         rawText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
@@ -348,6 +360,7 @@ Return STRICTLY a JSON object with this exact structure:
         result = JSON.parse(rawText || '{}');
       }
     } catch (geminiErr: any) {
+      if (overallTimer) clearTimeout(overallTimer);
       console.warn('Gemini extraction unavailable:', geminiErr?.message);
       // Smart Heuristic Fallback for text-based PDFs
       if (extractedPdfText.length >= 20) {

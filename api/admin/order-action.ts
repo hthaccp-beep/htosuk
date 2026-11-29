@@ -30,8 +30,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
         return;
       }
       if(current.status!=='PLACED')throw new OrderAuthorizationError(409,'Only placed orders can be cancelled.');
-      validateOrderUpdate(user,current,{...current,status:'CANCELLED'});
+      validateOrderUpdate(user,current,{...current,status:'CANCELLED'},false,rolesDoc.data()?.map);
       transaction.update(orderRef,{status:'CANCELLED',cancelledAt:new Date().toISOString(),cancelledByUserId:identity.uid});
+      const cancelEvent=createAuditLogEntry({userId:identity.uid,userEmail:user.username||'',userName:user.displayName||'',entityType:'ORDER',entityId:current.id,branchId:current.branchId,action:'ORDER_CANCELLED',details:{}});
+      transaction.create(db.collection('_audit_logs').doc(cancelEvent.id),JSON.parse(JSON.stringify(cancelEvent)));
     });
     return res.status(200).json({success:true});
   }catch(error){return res.status(error instanceof OrderAuthorizationError?error.status:503).json({error:error instanceof OrderAuthorizationError?error.message:'The order could not be updated. Try again later.'});}

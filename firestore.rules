@@ -108,7 +108,7 @@ service cloud.firestore {
                                doc != 'email' &&
                                doc != 'smtp' &&
                                (!('smtpPass' in request.resource.data) || request.resource.data.smtpPass == '');
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && doc != 'email' && doc != 'smtp';
     }
 
     // Price Monitoring & Invoices
@@ -128,17 +128,19 @@ service cloud.firestore {
 
     match /new_item_notices/{doc} {
       allow read: if canAction('view_prices') && supplierAuthorized(resource.data.supplierId);
-      allow create: if isActiveUser() &&
+      allow create: if (canAction('scan_invoices') || canAction('manage_new_items')) &&
+                       supplierAuthorized(request.resource.data.supplierId) &&
                        request.resource.data.uploadedByUserId == request.auth.uid &&
                        request.resource.data.status == 'PENDING' &&
                        request.resource.data.id == doc;
-      allow update: if isActiveUser() &&
-                       (isAdmin() || isManager()) &&
+      allow update: if canAction('manage_new_items') &&
+                       supplierAuthorized(resource.data.supplierId) &&
                        resource.data.status == 'PENDING' &&
                        (request.resource.data.status in ['ADDED', 'LINKED', 'REJECTED', 'PENDING']) &&
                        request.resource.data.id == resource.data.id &&
                        request.resource.data.supplierId == resource.data.supplierId &&
                        request.resource.data.uploadedByUserId == resource.data.uploadedByUserId &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
                        (!('reviewedByUserId' in request.resource.data) || request.resource.data.reviewedByUserId == request.auth.uid);
       allow delete: if isAdmin() && resource.data.status == 'PENDING';
     }
@@ -239,7 +241,7 @@ service cloud.firestore {
       // Authors lose access when their assignment is revoked, just like other branch users.
       allow read: if canAction('view_prices') && (isAdmin() ||
                      isOutgoingOrderAuthorized(resource.data) ||
-                     (canAction('view_received_orders') && isLinkedSupplier(resource.data.supplierId)));
+                     (resource.data.status != 'DRAFT' && canAction('view_received_orders') && isLinkedSupplier(resource.data.supplierId)));
 
       // Update: Immutable identity protected, workflow states enforced, supplier restricted
       allow update: if isActiveUser() &&

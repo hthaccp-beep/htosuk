@@ -21,7 +21,7 @@ export function MenuProductPicker({onChoose,onClose,excluded=[],initialSupplier=
     try {
       const result = await api({action:'menu-products',supplierId:id,cursor:more ? cursor : null});
       if (current !== generation.current) return;
-      setProducts(p => more ? [...p,...result.products] : result.products);setCursor(result.cursor);
+      setProducts(p => more ? [...new Map([...p,...result.products].map((x:MenuProduct)=>[x.id,x])).values()] : result.products);setCursor(result.cursor);
     } catch(e) {if(current===generation.current)setError((e as Error).message);}
     finally {if(current===generation.current)setLoading(false);}
   }
@@ -33,7 +33,7 @@ export function MenuProductPicker({onChoose,onClose,excluded=[],initialSupplier=
     {ingredientName&&<p className="m-help">Ingredient: <strong>{ingredientName}</strong></p>}
     {supplierCursor&&<Button variant="secondary" busy={loading} onClick={async()=>{setLoading(true);try{await loadMoreSuppliers();}catch(e){setError((e as Error).message);}finally{setLoading(false);}}}>Load more suppliers</Button>}<div className="m-picker-tools"><Field label="Supplier"><select aria-label="Supplier" value={supplierId} onChange={e=>setSupplier(e.target.value)}><option value="">Select a supplier</option>{allowed.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       <Field label="Search loaded products"><div className="m-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Product name or code" disabled={!supplierId}/></div></Field></div>
-    {error&&<div role="alert" className="h-notice error">{error} <Button variant="quiet" onClick={()=>void load(supplierId)}>Retry</Button></div>}
+    {error&&<div role="alert" className="h-notice error">{error} {supplierId&&<Button variant="quiet" onClick={()=>void load(supplierId)}>Retry</Button>}</div>}
     {!supplierId ? <Empty title="Choose the supplier first">Products come from your existing HTOS catalogue.</Empty> : <>
       <p className="m-help">{products.length} products loaded. {cursor ? 'Load more to search the rest of this supplier’s catalogue.' : 'All available products from this supplier are loaded.'}</p>
       <div className="m-product-results">{matches.map(p=><div className="m-product-result" key={p.id}><div><strong>{p.name}</strong><small>{p.itemCode || 'No product code'} · {p.packSize || 'Pack size not recorded'}</small></div><Button variant="quiet" aria-label={`Specifications for ${p.name}`} onClick={()=>setSpecProduct(choice(p))}><FileText size={17}/><span>Specs</span></Button><Button variant="secondary" disabled={excluded.includes(p.id)} onClick={()=>onChoose(choice(p))}>{excluded.includes(p.id)?'Selected':'Select'}<ArrowRight size={15}/></Button></div>)}</div>
@@ -50,9 +50,9 @@ export function ProductSpecifications({product,onClose,onChanged}: {product:Prod
   const [files,setFiles] = useState<Specification[]>([]),[cursor,setCursor] = useState<string|null>(null),[loading,setLoading] = useState(true),[loadError,setLoadError] = useState('');
   const [selected,setSelected] = useState<File|null>(null),[date,setDate] = useState(''),[note,setNote] = useState('');
   const request = useRef({id:crypto.randomUUID(),payload:''});
-  const input = useRef<HTMLInputElement>(null);
-  const load = async(more=false) => {setLoading(true);setLoadError('');try{const result=await api({action:'menu-spec-list',productId:product.productId,cursor:more?cursor:null});setFiles(f=>more?[...f,...result.specifications]:result.specifications);setCursor(result.cursor);}catch(e){setLoadError((e as Error).message);}finally{setLoading(false);}};
-  useEffect(()=>{void load();},[product.productId]);
+  const input = useRef<HTMLInputElement>(null), generation = useRef(0);
+  const load = async(more=false) => {const current=++generation.current;setLoading(true);setLoadError('');try{const result=await api({action:'menu-spec-list',productId:product.productId,cursor:more?cursor:null});if(current!==generation.current)return;setFiles(f=>more?[...new Map([...f,...result.specifications].map((x:Specification)=>[x.id,x])).values()]:result.specifications);setCursor(result.cursor);}catch(e){if(current===generation.current)setLoadError((e as Error).message);}finally{if(current===generation.current)setLoading(false);}};
+  useEffect(()=>{void load();return()=>{generation.current++;};},[product.productId]);
   const upload = () => action.run(async()=>{
     if(!selected)throw new Error('Choose a specification file first.');
     if(!SPEC_EXTENSIONS.includes(selected.name.split('.').pop()?.toLowerCase() as any)||selected.size>SPEC_MAX_BYTES||!selected.size)throw new Error('Choose PDF, Excel, Word, CSV, TXT, JPG or PNG, up to 2 MB.');

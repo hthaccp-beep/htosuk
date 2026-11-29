@@ -12,12 +12,22 @@ export async function recordAdminEvent(req:any,entityType:AuditLogEntry['entityT
  await db.collection('_audit_logs').doc(event.id).create(JSON.parse(JSON.stringify(event)));
 }
 
+const sanitizeAuditToken=(value:unknown,fallback:string)=>{
+ const cleaned=typeof value==='string'?value.trim().replace(/[^a-zA-Z0-9_-]/g,'').slice(0,64):'';
+ return cleaned||fallback;
+};
+
 export function auditSuccessfulResponse(req:any,res:any,type:AuditLogEntry['entityType']){
  const send=res.json.bind(res);
+ let audited=false;
  res.json=(body:any)=>{
-  if(req.method!=='POST'||res.statusCode<200||res.statusCode>=300||body?.error)return send(body);
-  const id=body?.user?.id||body?.uid||body?.id||req.body?.data?.id||req.body?.branchId||'workspace';
-  return recordAdminEvent(req,type,String(id),`${type}_${req.body?.action||'UPDATE'}`)
-   .then(()=>send(body)).catch(()=>send({...body,auditWarning:'The change succeeded, but its audit event could not be recorded.'}));
+  if(audited||req.method!=='POST'||res.statusCode<200||res.statusCode>=300||body?.error)return send(body);
+  audited=true;
+  const rawId=body?.user?.id||body?.uid||body?.id||req.body?.data?.id||req.body?.branchId||'workspace';
+  const entityId=sanitizeAuditToken(String(rawId),'workspace');
+  const actionToken=sanitizeAuditToken(req.body?.action,'UPDATE').toUpperCase();
+  return recordAdminEvent(req,type,entityId,`${type}_${actionToken}`)
+   .then(()=>send(body))
+   .catch(()=>send(body&&typeof body==='object'&&!Array.isArray(body)?{...body,auditWarning:'The change succeeded, but its audit event could not be recorded.'}:body));
  };
 }

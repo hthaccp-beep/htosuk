@@ -45,16 +45,26 @@ if (process.env.SMTP_SECURE && !['true', 'false'].includes(process.env.SMTP_SECU
 
 
 
-async function verifyActiveUser(authHeader: string | undefined): Promise<boolean> {
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+import { checkUserActionPermission } from './server/order-authorization.ts';
+import { isEmailOriginAllowed } from './server/email-service.ts';
+
+async function verifyPriceCsvAccess(authHeader: string | undefined): Promise<{ ok: boolean; status: number }> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return { ok: false, status: 401 };
   const token = authHeader.split('Bearer ')[1];
   try {
     const { auth, db } = getAdmin();
     const decoded = await auth.verifyIdToken(token, true); // Revocation check!
-    const userDoc = await db.collection('users').doc(decoded.uid).get();
-    return userDoc.exists && userDoc.data()?.active === true;
+    const [userDoc, rolesDoc] = await Promise.all([
+      db.collection('users').doc(decoded.uid).get(),
+      db.collection('settings').doc('role_permissions').get(),
+    ]);
+    if (!userDoc.exists || userDoc.data()?.active !== true) return { ok: false, status: 403 };
+    const user = { ...userDoc.data(), id: decoded.uid } as any;
+    const roles = rolesDoc.data()?.map;
+    if (!checkUserActionPermission(user, 'view_prices', roles)) return { ok: false, status: 403 };
+    return { ok: true, status: 200 };
   } catch (_) {
-    return false;
+    return { ok: false, status: 401 };
   }
 }
 
@@ -88,14 +98,21 @@ async function startServer() {
   app.all('/api/auth/sync-profile', express.json({ limit: '16kb' }), vercelAdapter(authSyncHandler));
   app.all('/api/admin/price-change', express.json({ limit: '4mb' }), vercelAdapter(priceChangeApiHandler));
 
-  app.use(cors());
+  app.use(cors({
+    origin: (origin, callback) => {
+      if (!origin || isEmailOriginAllowed(origin, process.env)) return callback(null, true);
+      return callback(null, false);
+    },
+  }));
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // CSV Download Route
   app.get('/api/download-csv', async (req, res) => {
-    if (!(await verifyActiveUser(req.headers.authorization))) {
-      res.status(401).json({ error: 'Sign in to download catalogue files.' });
+    res.setHeader('Cache-Control', 'no-store');
+    const access = await verifyPriceCsvAccess(req.headers.authorization);
+    if (!access.ok) {
+      res.status(access.status).json({ error: access.status === 403 ? 'Price access is required to download catalogue files.' : 'Sign in to download catalogue files.' });
       return;
     }
     const csvPath = path.join(process.cwd(), 'HARE_AND_TORTOISE_GROUP_PRICE_02-2026_UPDATED.csv');

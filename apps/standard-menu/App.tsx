@@ -14,15 +14,21 @@ export function MenuShell({session,onSignOut,preview=false,initialRecipe}: {sess
 }
 export function StandardMenuApp(){
   const [session,setSession]=useState<MenuSessionState|null>(null),[ready,setReady]=useState(false),[accountPresent,setPresent]=useState(false),[error,setError]=useState('');
-  const [email,setEmail]=useState(''),[password,setPassword]=useState('');const action=useAction();const generation=useRef(0);
+  const [email,setEmail]=useState(''),[password,setPassword]=useState('');const action=useAction();const generation=useRef(0),loadingMoreRef=useRef(false),cursorRef=useRef<string|null>(null);
+  cursorRef.current=session?.supplierCursor||null;
   async function bootstrap(cursor:string|null=null){
     const result=await api('/api/admin/workspace',{action:'menu-bootstrap',cursor});
     return result;
   }
   const loadMoreSuppliers=async()=>{
-    // The functional update preserves any already-loaded suppliers without touching open recipe edits.
-    const result=await bootstrap(session?.supplierCursor||null);
-    setSession(s=>s?{...s,suppliers:[...new Map([...s.suppliers,...result.suppliers].map(x=>[x.id,x])).values()],supplierCursor:result.cursor}:s);
+    if(loadingMoreRef.current||!cursorRef.current)return;
+    const current=generation.current;loadingMoreRef.current=true;
+    try{
+      // The functional update preserves any already-loaded suppliers without touching open recipe edits.
+      const result=await bootstrap(cursorRef.current);
+      if(current!==generation.current)return;
+      setSession(s=>s?{...s,suppliers:[...new Map([...s.suppliers,...result.suppliers].map(x=>[x.id,x])).values()],supplierCursor:result.cursor}:s);
+    }finally{loadingMoreRef.current=false;}
   };
   useEffect(()=>{
     if(!auth){setError(configurationError||'Standard Menu is not connected to HTOS yet.');setReady(true);return;}
