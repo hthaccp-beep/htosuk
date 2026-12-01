@@ -94,6 +94,7 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
 
   // V3.11.0: Invoice & Price Monitoring Permissions
   { id: 'scan_invoices', label: 'Upload invoices & report deliveries', description: 'Staff upload page and delivery summaries. Does not grant Accounts review access.', group: 'Operations' },
+  { id: 'approve_invoice_credits', label: 'Approve supplier claims & credit notes', description: 'Manager sign-off: approve or send back claims and credit notes that someone else prepared. Requires View Prices. GM and owner always have it.', group: 'Operations' },
   { id: 'review_invoices', label: 'Accounts invoice review', description: 'Show invoice checks, claims, credit notes and approval controls. Requires View Prices. Leave off for upload-only staff.', group: 'Operations' },
   { id: 'view_price_changes', label: 'View Price Changes', description: 'View detected price discrepancies and review queues', group: 'Operations' },
   { id: 'approve_price_changes', label: 'Approve Price Changes', description: 'Approve new prices and update official catalog prices', group: 'Administration' },

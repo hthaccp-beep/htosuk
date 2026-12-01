@@ -84,6 +84,7 @@ const MANAGER_FORBIDDEN_PERMISSIONS = new Set([
   'admin_access',
   'manage_data',
   'review_invoices',
+  'approve_invoice_credits',
   'manage_users',
   'manage_email_config',
   'view_audit_logs',

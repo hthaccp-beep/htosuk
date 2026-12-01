@@ -489,6 +489,7 @@ export interface PriceMonitoringSettings {
 
 export type Permission = 
   | 'review_invoices'
+  | 'approve_invoice_credits'
   | 'view_menu_recipes'
   | 'edit_menu_recipes'
   | 'approve_menu_recipes'

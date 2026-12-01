@@ -1,4 +1,4 @@
-import {canReviewInvoices} from './shared/invoice-case';
+import {canApproveInvoiceCredits,canReviewInvoices} from './shared/invoice-case';
 import {readProtectedRecords} from './utils/secureRead';
 import {supplierRemoval,categoryRemoval} from './shared/catalogue-removal.ts';
 import {savedListOrder,planListMove,nextListPosition,canArrangeSuppliers} from './shared/list-order.ts';
@@ -148,6 +148,9 @@ const mergeOrders = (live: OrderRecord[], incoming: OrderRecord[], archived: Ord
   live.forEach(o => map.set(o.id, o));
   return Array.from(map.values());
 };
+
+/** Managers named to approve supplier claims and credit notes (GM and owner always). */
+export const canApproveCredits=(user: User | null): boolean => !!user && canApproveInvoiceCredits(user, useAppStore.getState().rolePermissions) && can(user, 'view_prices');
 
 // Check user permissions for a given operational or administrative action
 export const can = (user: User | null, action: Permission): boolean => {

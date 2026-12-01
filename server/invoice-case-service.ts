@@ -6,14 +6,15 @@ import {createHash} from 'node:crypto';
 import {FieldPath} from 'firebase-admin/firestore';
 import {emptyInvoiceCase,canReviewInvoices,invoiceScope,filterInvoiceCases,type InvoiceCase,type InvoiceDocument} from '../shared/invoice-case.ts';
 import {outgoingOrderPartitions} from '../shared/order-scope.ts';
-import {applyInvoiceCommand,assertInvoiceAccess,staffCase,InvoiceCaseError} from './invoice-case-validation.ts';
+import {applyInvoiceCommand,assertInvoiceAccess,assertApproverAccess,isInvoiceAccounts,isInvoiceApprover,staffCase,InvoiceCaseError} from './invoice-case-validation.ts';
+import {pendingApprovals} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 
 const clean=(v:any)=>JSON.parse(JSON.stringify(v));
 const id=(v:any)=>typeof v==='string'&&/^[\w-]{1,128}$/.test(v)?v:(()=>{throw new InvoiceCaseError('Invalid record reference.');})();
 const referenceKey=(supplier:string,reference:string)=>createHash('sha256').update(supplier+'|'+reference.trim().toUpperCase()).digest('hex');
-const access=(u:any,p:any,r:InvoiceCase)=>{if(canReviewInvoices(u,p)&&checkUserActionPermission(u,'view_prices',p))assertInvoiceAccess(u,p,r,true);else assertInvoiceAccess(u,p,r);};
-const view=(u:any,p:any,r:InvoiceCase)=>canReviewInvoices(u,p)&&checkUserActionPermission(u,'view_prices',p)?r:staffCase(r);
+const access=(u:any,p:any,r:InvoiceCase)=>{if(isInvoiceAccounts(u,p))assertInvoiceAccess(u,p,r,true);else if(isInvoiceApprover(u,p))assertApproverAccess(u,p,r);else assertInvoiceAccess(u,p,r);};
+const view=(u:any,p:any,r:InvoiceCase)=>isInvoiceAccounts(u,p)||isInvoiceApprover(u,p)?r:staffCase(r);
 
 export function validateInvoiceDocument(input:any){
  if(!input||!['INVOICE','DELIVERY','EVIDENCE','CREDIT','LATER_INVOICE','LATER_DELIVERY'].includes(input.kind)||typeof input.name!=='string'||!input.name.trim()||input.name.length>180)throw new InvoiceCaseError('Choose an invoice, delivery note, photo or credit note.');
@@ -55,6 +56,19 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   }
   return {summaries};
  }
+ if(body.action==='invoice-case-approvals'){
+  if(!isInvoiceApprover(user,roles))throw new InvoiceCaseError('Approver permission is required.',403);
+  const partitions=outgoingOrderPartitions(user);
+  if(partitions.length>40)throw new InvoiceCaseError('Too many branch and supplier combinations to list approvals.');
+  const rows=new Map<string,InvoiceCase>();
+  // Only the two statuses that can hold a draft claim or draft credit note; bounded per partition.
+  for(const p of partitions)for(const status of ['CLAIM_DRAFT','CREDIT_REVIEW']){
+   let q=db.collection('_invoice_cases');if(p.branchId)q=q.where('branchId','==',p.branchId);if(p.supplierId)q=q.where('supplierId','==',p.supplierId);
+   const page=await q.where('status','==',status).orderBy(FieldPath.documentId()).limit(100).get();
+   for(const d of page.docs){const r=d.data() as InvoiceCase;if(invoiceScope(user,r)&&pendingApprovals(r).any)rows.set(r.id,r);}
+  }
+  return {records:[...rows.values()].sort((a,b)=>a.updatedAt.localeCompare(b.updatedAt))};
+ }
  if(body.action==='invoice-case-list'){
 
   if(!canReviewInvoices(user,roles)||!checkUserActionPermission(user,'view_prices',roles))throw new InvoiceCaseError('Accounts review permission is required.',403);
@@ -78,7 +92,7 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
  if(body.action==='invoice-case-document'){
   const snap=await ref.get();if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
   const record=snap.data() as InvoiceCase;access(user,roles,record);
-  const document=record.documents.find(d=>d.id===body.documentId);if(!document||(document.kind==='CREDIT'&&(!canReviewInvoices(user,roles)||!checkUserActionPermission(user,'view_prices',roles))))throw new InvoiceCaseError('Document not available.',404);
+  const document=record.documents.find(d=>d.id===body.documentId);if(!document||(document.kind==='CREDIT'&&!isInvoiceAccounts(user,roles)&&!isInvoiceApprover(user,roles)))throw new InvoiceCaseError('Document not available.',404);
   const docRef=db.collection('_invoice_case_documents').doc(id(document.id)),manifest=await docRef.get();if(manifest.data()?.caseId!==caseId)throw new InvoiceCaseError('Document not available.',404);
   const chunks=await Promise.all(Array.from({length:manifest.data().parts},(_,i)=>docRef.collection('parts').doc(String(i)).get()));
   const base64=chunks.map((d:any)=>d.data()?.base64||'').join('');if(createHash('sha256').update(Buffer.from(base64,'base64')).digest('hex')!==document.sha256)throw new InvoiceCaseError('Document integrity check failed.',503);
