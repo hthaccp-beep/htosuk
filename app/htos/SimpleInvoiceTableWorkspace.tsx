@@ -1,10 +1,10 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {buildSimpleInvoiceTable,computeClaimSummaryMetrics,computeTableTotalsCheck,formatInvoiceWorkspaceTitle,formatSupplierItemCode,formatSupplierOptionLabel,summarizeInvoiceChecklist,type ChecklistJumpTarget,type SimpleIssueTheme,type SimpleOrderedRow,type SimpleTableMark} from '../../shared/simple-invoice-table';
-import {caseStatusLabels,invoiceApprovalProblems,outstandingClaim,receiptStatusLabels,type InvoiceCase} from '../../shared/invoice-case';
+import {canApproveInvoiceCredits,caseStatusLabels,claimPreparedBy,creditRecordedBy,invoiceApprovalProblems,outstandingClaim,receiptStatusLabels,type CreditNote,type InvoiceCase} from '../../shared/invoice-case';
 import {invoiceExtractionDraft} from '../../shared/invoice-extraction';
 import {invoiceRecordStatus} from '../../shared/invoice-review-status';
 import {canReportLaterDelivery} from '../../shared/later-delivery';
-import {useAppStore} from '../../store';
+import {can,useAppStore} from '../../store';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {CaseDocuments,DocumentUpload,InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard} from './InvoiceCaseCommon';
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
@@ -72,6 +72,12 @@ export function SimpleInvoiceTableWorkspace({
  preview?:boolean;
 }){
  const products=useAppStore(s=>s.products);
+ const me=useAppStore(s=>s.currentUser),rolePermissions=useAppStore(s=>s.rolePermissions);
+ const isOwner=me?.role==='CREATOR';
+ const approver=!!me&&canApproveInvoiceCredits(me,rolePermissions)&&can(me,'view_prices');
+ // Claims and credit notes are signed off by someone else; only the owner may approve their own.
+ const canApproveClaim=(rec:InvoiceCase)=>approver&&(isOwner||claimPreparedBy(rec)!==me?.id);
+ const canApproveCredit=(rec:InvoiceCase,n:CreditNote)=>approver&&(isOwner||creditRecordedBy(rec,n)!==me?.id);
  const request=useCheckWorkflow();
  const {record,setRecord,error:caseError,busy,command,run}=useInvoiceCase(caseId);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
@@ -527,7 +533,7 @@ export function SimpleInvoiceTableWorkspace({
     latest=prep.record;
     expectedVer=latest.version;
    }
-   if(latest.claim?.state==='DRAFT'){
+   if(latest.claim?.state==='DRAFT'&&canApproveClaim(latest)){
     const appr=await run({
      action:'invoice-case-command',
      command:{kind:'approve-claim',expectedVersion:expectedVer,requestId:crypto.randomUUID()},
@@ -537,7 +543,7 @@ export function SimpleInvoiceTableWorkspace({
    }
    syncFromRecord(latest,false);
    const claimTotal=(latest.claim?.lines.reduce((s,l)=>s+l.netPence,0)??0)/100;
-   setNotice(`Claim prepared & approved (${money(claimTotal)} net). Review supplier email below.`);
+   setNotice(latest.claim?.state==='APPROVED'?`Claim prepared & approved (${money(claimTotal)} net). Review supplier email below.`:`Claim prepared (${money(claimTotal)} net) and sent to a manager for approval.`);
   }catch(e:any){
    setLocalError(e?.message||'Could not prepare credit claim.');
   }
@@ -626,7 +632,7 @@ export function SimpleInvoiceTableWorkspace({
    if(!recRes?.record)return;
    const recorded=recRes.record as InvoiceCase;
    const draftCredit=recorded.credits.find(c=>c.status==='DRAFT');
-   if(draftCredit){
+   if(draftCredit&&canApproveCredit(recorded,draftCredit)){
     const appRes=await run({
      action:'invoice-case-command',
      command:{kind:'approve-credit',requestId:crypto.randomUUID(),expectedVersion:recorded.version,creditId:draftCredit.id},
@@ -638,7 +644,7 @@ export function SimpleInvoiceTableWorkspace({
     }
    }
    syncFromRecord(recorded,false);
-   setNotice(`Credit note ${creditRef.trim()} recorded.`);
+   setNotice(`Credit note ${creditRef.trim()} recorded and sent to a manager for approval.`);
   }catch(e:any){
    setLocalError(e?.message||'Could not record credit note.');
   }
@@ -1421,7 +1427,7 @@ export function SimpleInvoiceTableWorkspace({
           </div>
           <div className="ic-simple-card-foot">
            <Button busy={busy} disabled={record.status==='APPROVED'||uploadPending||claimableRows.length===0} onClick={()=>void handlePrepareAndApproveClaim()}>
-            1. Prepare &amp; approve claim ({money(estimatedFollowPence/100)})
+            {isOwner?<>1. Prepare &amp; approve claim</>:<>1. Prepare claim &amp; send for approval</>} ({money(estimatedFollowPence/100)})
            </Button>
           </div>
          </>
@@ -1435,8 +1441,9 @@ export function SimpleInvoiceTableWorkspace({
           <ul style={{margin:0,paddingLeft:18,fontSize:12,color:'var(--muted,#728078)'}}>
            {claim.lines.map(l=><li key={l.lineId}>{record.lines.find(i=>i.id===l.lineId)?.name}: {money(l.netPence/100)} — {l.reason}</li>)}
           </ul>
-          {claim.state==='DRAFT'&&(
-           <Button busy={busy} disabled={dirty} onClick={()=>void act('approve-claim')}>Approve claim</Button>
+          {claim.state==='DRAFT'&&(canApproveClaim(record)
+           ?<Button busy={busy} disabled={dirty} onClick={()=>void act('approve-claim')}>Approve claim</Button>
+           :<p className="ic-step-note" role="status">Waiting for a manager to approve this claim. The supplier email can be sent once it is approved.</p>
           )}
           <InvoiceClaimEmail
            record={record}
@@ -1471,7 +1478,7 @@ export function SimpleInvoiceTableWorkspace({
              <Tag tone={n.status==='APPROVED'?'green':'amber'}>{n.status==='APPROVED'?'Credit approved':'Awaiting credit approval'}</Tag>
             </div>
             <CaseDocuments record={record} ids={[n.documentId]}/>
-            {n.status==='DRAFT'&&<Button busy={busy} onClick={()=>void act('approve-credit',{creditId:n.id})}>Approve this credit note</Button>}
+            {n.status==='DRAFT'&&(canApproveCredit(record,n)?<Button busy={busy} onClick={()=>void act('approve-credit',{creditId:n.id})}>Approve this credit note</Button>:<p className="ic-step-note" role="status">Waiting for a manager to approve this credit note.</p>)}
            </article>
           ))}
 

@@ -98,6 +98,14 @@ function makeCreditedSample():InvoiceCase {
  return r;
 }
 
+/** A claim prepared by Accounts that a manager still needs to approve. */
+function makeClaimAwaitingApproval():InvoiceCase {
+ const r=sampleReviewed('DEMO-ORDER-APPROVE');r.invoiceReference='DEMO-INV-APPROVE';
+ r.claim={id:'sample-claim-008',revision:1,state:'DRAFT',preparedBy:'sample-accounts',preparedAt:r.createdAt,recipient:'',subject:'Credit request — DEMO-INV-APPROVE',message:'',
+  lines:[{lineId:r.lines[0].id,quantity:2,netPence:3800,creditedPence:0,replacementPence:0,reason:'Two bags missing and £1 above the agreed price.'},{lineId:r.lines[2].id,quantity:1,netPence:2000,creditedPence:0,replacementPence:0,reason:'One case damaged.'}]};
+ r.status='CLAIM_DRAFT';return r;
+}
+
 export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[];isStaff:()=>boolean;roles:Record<string,string[]>}){
  const rep=replacementCases();
  const later=replacementDraft(rep);
@@ -107,6 +115,7 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
   makeUnreadExtractionCase(),
   itemReviewSample(),
   makeCreditedSample(),
+  makeClaimAwaitingApproval(),
   sampleOutOfStock(),
   sampleReceivedPriceDifference(),
   ...Object.values(rep),
@@ -139,6 +148,9 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
    if(action==='invoice-case-receipt-summaries'){
     const ids:string[]=Array.isArray(body.orderIds)?body.orderIds:[];
     return {summaries:ids.map(id=>invoiceReceiptSummary(id,cases.get(id)))};
+   }
+   if(action==='invoice-case-approvals'){
+    return {records:structuredClone([...cases.values()].filter(c=>c.claim?.state==='DRAFT'||c.credits.some(n=>n.status==='DRAFT')))};
    }
    if(action==='invoice-case-list'){
     const list=[...cases.values()].filter(c=>c.status!=='DRAFT').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));

@@ -115,7 +115,7 @@ test('offline full flow: locked missing/damage report, separate and combined rep
   assert.match(invoiceItemReview(get())[0].followUp.join(' '),/Accounts to approve/);
   await assert.rejects(()=>command('approve-invoice'),/outstanding|pending/);
   const creditId=get().credits.at(-1).id;
-  await assert.rejects(()=>command('approve-credit',{creditId},sampleStaff.id),/access/);
+  await assert.rejects(()=>command('approve-credit',{creditId},sampleStaff.id),/approver/);
   await command('approve-credit',{creditId});
   assert.equal(outstandingClaim(get()),remaining);balances.push(remaining);
   assert.equal(get().approvedAt,undefined);

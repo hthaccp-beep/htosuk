@@ -1,7 +1,7 @@
 import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
 import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
-import {canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
+import {canApproveInvoiceCredits,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 
 export class InvoiceCaseError extends Error {readonly status:number;constructor(message:string,status=400){super(message);this.status=status;}}
@@ -13,6 +13,13 @@ const unique=(values:string[])=>new Set(values).size===values.length;
 export function assertInvoiceAccess(user:any,roles:any,record:InvoiceCase,accounts=false){
  if(!user?.active||!invoiceScope(user,record)||!(accounts?canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles):checkUserActionPermission(user,'scan_invoices',roles)))throw new InvoiceCaseError('You do not have access to this invoice workflow.',403);
 }
+export const approvalCommands=['approve-claim','approve-credit','return-claim','return-credit'];
+/** Approvers (named managers, GM, owner) see in-scope cases with prices and may only approve or send back. */
+export function isInvoiceApprover(user:any,roles:any){return canApproveInvoiceCredits(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
+export function assertApproverAccess(user:any,roles:any,record:InvoiceCase){
+ if(!user?.active||!invoiceScope(user,record)||!isInvoiceApprover(user,roles))throw new InvoiceCaseError('Only an approver can approve or send back claims and credit notes.',403);
+}
+const notOwnWork=(user:any,doneBy:string|undefined,what:string)=>{if(doneBy&&doneBy===(user.id||user.uid)&&user.role!=='CREATOR')fail(`Another approver must approve the ${what} you prepared.`);};
 /** Accounts may scan any in-scope document; staff with scan_invoices may only scan originals in their own submitted report. Returns true for Accounts. */
 export function isInvoiceAccounts(user:any,roles:any){return canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
 export function assertInvoiceScanAccess(user:any,roles:any,record:InvoiceCase,documentId:string){
@@ -49,7 +56,7 @@ export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):Rec
 export type CaseCommand={kind:string;requestId:string;expectedVersion:number;[key:string]:any};
 export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user:any,roles:any,at:string):InvoiceCase {
  const staff=['save-receipt','submit-receipt'].includes(command.kind);
- assertInvoiceAccess(user,roles,current,!staff);
+ if(approvalCommands.includes(command.kind))assertApproverAccess(user,roles,current);else assertInvoiceAccess(user,roles,current,!staff);
  if(!/^[a-zA-Z0-9_-]{8,100}$/.test(command.requestId||''))fail('A unique request ID is required.');
  if(current.requests.includes(command.requestId))return current;
  if(command.expectedVersion!==current.version)throw new InvoiceCaseError('This record changed. Reload it before saving; your edits are still on screen.',409);
@@ -111,10 +118,13 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   if(!r.invoiceReference||!r.invoiceDate||!r.documents.some(d=>d.id===r.invoiceDocumentId&&d.kind==='INVOICE')||!r.matchingVerified||!r.totalsVerified||r.invoiceNetPence==null||r.invoiceVatPence==null||r.invoiceGrossPence==null||r.invoiceNetPence+r.invoiceVatPence!==r.invoiceGrossPence)fail('Confirm the invoice, matching and totals before preparing a claim.');
   const lines=r.lines.filter(l=>l.reviewed&&l.resolution==='CLAIM');
   if(!lines.length)fail('Select reviewed items for the claim.');
-  r.claim={id:c.requestId,revision:(r.claim?.revision||0)+1,state:'DRAFT',recipient:'',subject:`Credit request — ${r.invoiceReference}`,message:'',lines:lines.map(l=>{const d=lineDiscrepancy(r,l);if(!d.known||!d.totalPence)fail('Claim quantities and prices must be known, with a positive difference.');return {lineId:l.id,quantity:d.quantity,netPence:d.totalPence,creditedPence:0,replacementPence:0,reason:l.reason};})};
+  r.claim={id:c.requestId,revision:(r.claim?.revision||0)+1,preparedBy:by,preparedAt:at,state:'DRAFT',recipient:'',subject:`Credit request — ${r.invoiceReference}`,message:'',lines:lines.map(l=>{const d=lineDiscrepancy(r,l);if(!d.known||!d.totalPence)fail('Claim quantities and prices must be known, with a positive difference.');return {lineId:l.id,quantity:d.quantity,netPence:d.totalPence,creditedPence:0,replacementPence:0,reason:l.reason};})};
   r.claim.message=`Please review invoice ${r.invoiceReference}.\n\n`+r.claim.lines.map(l=>`${r.lines.find(i=>i.id===l.lineId)!.name}: £${(l.netPence/100).toFixed(2)} net — ${l.reason}`).join('\n');r.status='CLAIM_DRAFT';
  }else if(c.kind==='approve-claim'){
-  if(r.claim?.state!=='DRAFT')fail('Prepare the current claim first.');r.claim.state='APPROVED';r.claim.approvedBy=by;r.claim.approvedAt=at;
+  if(r.claim?.state!=='DRAFT')fail('Prepare the current claim first.');notOwnWork(user,claimPreparedBy(current),'claim');r.claim.state='APPROVED';r.claim.approvedBy=by;r.claim.approvedAt=at;
+ }else if(c.kind==='return-claim'){
+  if(r.claim?.state!=='DRAFT')fail('Only a claim awaiting approval can be sent back.');
+  detail='Approver sent the claim back to Accounts: '+required(c.reason,'why the claim is being sent back');delete r.claim;r.status='REVIEW';
  }else if(c.kind==='approve-email'){
   if(r.claim?.state!=='APPROVED')fail('Approve the claim first.');
   if(!text(c.recipient)||!/^\S+@\S+\.\S+$/.test(c.recipient))fail('Confirm the supplier email address.');
@@ -131,11 +141,15 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   const vatPence=number(c.vatPence,'credit VAT',true),grossPence=number(c.grossPence,'credit gross total',true);
   if(lines.reduce((s:number,l:any)=>s+l.netPence,0)+vatPence!==grossPence)fail('Credit net plus VAT must equal gross.');
   if(c.verified!==true)fail('Check credit products, quantities, prices and VAT against the original document.');
-  r.credits.push({id:c.requestId,reference,documentId:c.documentId,invoiceReference:r.invoiceReference,supplierId:r.supplierId,lines,vatPence,grossPence,verified:true,status:'DRAFT'});r.status='CREDIT_REVIEW';
+  r.credits.push({id:c.requestId,reference,documentId:c.documentId,invoiceReference:r.invoiceReference,supplierId:r.supplierId,lines,vatPence,grossPence,verified:true,status:'DRAFT',recordedBy:by,recordedAt:at});r.status='CREDIT_REVIEW';
  }else if(c.kind==='approve-credit'){
-  const credit=r.credits.find(n=>n.id===c.creditId);if(!credit||credit.status!=='DRAFT')fail('Select a credit note awaiting approval.');
+  const credit=r.credits.find(n=>n.id===c.creditId);if(!credit||credit.status!=='DRAFT')fail('Select a credit note awaiting approval.');notOwnWork(user,creditRecordedBy(current,current.credits.find(n=>n.id===c.creditId)!),'credit note');
   for(const l of credit.lines){const item=r.claim!.lines.find(i=>i.lineId===l.lineId)!;if(l.netPence>item.netPence-item.creditedPence-item.replacementPence)fail('The outstanding balance changed.');item.creditedPence+=l.netPence;}
   credit.status='APPROVED';credit.approvedBy=by;credit.approvedAt=at;r.status=outstandingClaim(r)>0?'WAITING_CREDIT':'CREDIT_APPROVED';
+ }else if(c.kind==='return-credit'){
+  const credit=r.credits.find(n=>n.id===c.creditId);if(!credit||credit.status!=='DRAFT')fail('Select a credit note awaiting approval.');
+  detail=`Approver sent credit note ${credit.reference} back to Accounts: `+required(c.reason,'why the credit note is being sent back');
+  r.credits=r.credits.filter(n=>n.id!==credit.id);r.status=outstandingClaim(r)>0?'WAITING_CREDIT':'CREDIT_APPROVED';
  }else if(c.kind==='approve-invoice'){
   const problems=invoiceApprovalProblems(r);if(problems.length)fail(problems.join(' '));r.status='APPROVED';r.approvedAt=at;r.approvedBy=by;
  }else fail('This workflow action is not available.');

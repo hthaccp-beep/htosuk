@@ -393,3 +393,13 @@
 .ic-staff-scan{display:grid;gap:8px}
 .ic-staff-scan-status{margin:0;font-weight:600;color:#264673}
 @media(max-width:640px){.ic-result-list li{flex-direction:column;align-items:stretch}}
+
+/* Stage B: manager approvals */
+.ic-approvals{margin-bottom:18px}
+.ic-approval-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ic-approval-row{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line,#e4e8df);border-left:4px solid #9a662a;border-radius:10px;background:#fff;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.ic-approval-tags{display:flex;gap:6px;flex-wrap:wrap}
+.ic-approval-detail{display:grid;gap:10px;padding:12px 4px 4px}
+.ic-approval-item{display:grid;gap:8px;padding:12px;border:1px solid var(--line,#e4e8df);border-radius:10px;background:#fbfcfa}
+.ic-approval-item h3{margin:0;font-size:15px}
+.ic-approval-item ul{margin:0;padding-left:18px}

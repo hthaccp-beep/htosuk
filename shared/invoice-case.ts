@@ -15,12 +15,28 @@ export interface ReceiptReport {statuses:ReceiptStatus[];issues:ReceiptIssue[];d
 export interface InvoiceCaseLine {id:string;orderId:string;productId:string;name:string;code:string;unit:string;ordered:number;expectedPrice?:number;received?:number;invoiceQuantity?:number;invoicePrice?:number;vatRate?:number;reviewed:boolean;resolution:'PENDING'|'CLAIM'|'ACCEPT'|'HOLD';reason:string}
 export interface CaseClaimLine {lineId:string;quantity:number;netPence:number;creditedPence:number;replacementPence:number;reason:string}
 export interface InvoiceEmailApproval {fingerprint:string;from:string;fromName:string;replyTo:string;to:string[];cc:string[];subject:string;message:string;attachments:{id:string;name:string;mime:string;size:number;sha256:string}[];approvedAt:string;approvedBy:string;attemptId?:string;startedAt?:string;finishedAt?:string;accepted?:string[];rejected?:string[];confirmation?:{at:string;by:string;notes:string}}
-export interface InvoiceClaim {id:string;revision:number;lines:CaseClaimLine[];recipient:string;subject:string;message:string;approvedBy?:string;approvedAt?:string;emailApprovedBy?:string;emailApprovedAt?:string;state:'DRAFT'|'APPROVED'|'SENDING'|'SENT'|'UNCERTAIN';sentAt?:string;messageId?:string;delivery?:InvoiceEmailApproval}
-export interface CreditNote {id:string;reference:string;documentId:string;invoiceReference:string;supplierId:string;lines:{lineId:string;netPence:number}[];vatPence:number;grossPence:number;verified:boolean;status:'DRAFT'|'APPROVED';approvedAt?:string;approvedBy?:string}
+export interface InvoiceClaim {id:string;revision:number;preparedBy?:string;preparedAt?:string;lines:CaseClaimLine[];recipient:string;subject:string;message:string;approvedBy?:string;approvedAt?:string;emailApprovedBy?:string;emailApprovedAt?:string;state:'DRAFT'|'APPROVED'|'SENDING'|'SENT'|'UNCERTAIN';sentAt?:string;messageId?:string;delivery?:InvoiceEmailApproval}
+export interface CreditNote {id:string;reference:string;documentId:string;invoiceReference:string;supplierId:string;lines:{lineId:string;netPence:number}[];vatPence:number;grossPence:number;verified:boolean;status:'DRAFT'|'APPROVED';approvedAt?:string;approvedBy?:string;recordedBy?:string;recordedAt?:string}
 export interface InvoiceCase {laterReceipts?:LaterReceipt[];laterDeliveryIds?:string[];id:string;version:number;orderIds:string[];branchId:string;branchName:string;supplierId:string;supplierName:string;createdAt:string;updatedAt:string;status:CaseStatus;documents:InvoiceDocument[];receipt:ReceiptReport;lines:InvoiceCaseLine[];invoiceReference:string;invoiceDate:string;invoiceDocumentId:string;invoiceNetPence?:number;invoiceVatPence?:number;invoiceGrossPence?:number;adjustmentPence:number;totalsVerified:boolean;matchingVerified:boolean;notes:string;holdReason:string;holdOwner:string;holdUntil:string;extraction:{state:'IDLE'|'PENDING'|'RUNNING'|'READY'|'NEEDS_REVIEW'|'FAILED';warnings:string[];draft?:unknown;unitReviews?:InvoiceUnitReview[];blankReviews?:InvoiceBlankReview[];extraReviews?:InvoiceExtraReview[]};claim?:InvoiceClaim;credits:CreditNote[];replacements:{lineId:string;quantity:number;netPence:number;documentId:string;notes:string;at:string;by:string}[];audit:{at:string;by:string;action:string;details:string}[];requests:string[];approvedAt?:string;approvedBy?:string}
 export const caseStatusLabels:Record<CaseStatus,string>={DRAFT:'Staff draft',CHECKING:'Checking invoice',REVIEW:'Needs Accounts review',HOLD:'On hold',CLAIM_DRAFT:'Claim being prepared',WAITING_CREDIT:'Waiting for credit note',CREDIT_REVIEW:'Credit note awaiting approval',CREDIT_APPROVED:'Credit approved · invoice pending',APPROVED:'Invoice approved'};
 export const receiptStatusLabels:Record<ReceiptStatus,string>={RECEIVED:'Received — no issues noticed',MISSING:'Missing items',DAMAGED:'Damaged items',INCORRECT:'Incorrect items',OTHER:'Other issue',OUT_OF_STOCK:'Out of stock — supplier confirmed'};
 export const returnLabels:Record<ReturnOutcome,string>={DRIVER:'Rejected — taken away by driver',COLLECTION:'Rejected — awaiting collection',KEPT:'Kept on site'};
+/** Managers or approvers named by the owner sign off supplier claims and credit notes. GM and owner always can. */
+export function canApproveInvoiceCredits(user:OrderScopeUser|null|undefined,roles?:Record<string,string[]>):boolean {
+ if(!user?.active)return false;if(user.role==='CREATOR'||user.role==='GM')return true;
+ const custom=user.permissionMode==='CUSTOM'||(user.permissionMode!=='INHERITED'&&!!user.customPermissions?.length);
+ return (custom?user.customPermissions:roles?.[user.role])?.includes('approve_invoice_credits')===true;
+}
+const lastAuditBy=(record:Pick<InvoiceCase,'audit'>,action:string)=>[...record.audit].reverse().find(a=>a.action===action)?.by;
+/** Who prepared the current draft claim (older drafts fall back to the audit log). */
+export function claimPreparedBy(record:InvoiceCase){return record.claim?.preparedBy||lastAuditBy(record,'prepare-claim');}
+export function creditRecordedBy(record:InvoiceCase,credit:CreditNote){return credit.recordedBy||lastAuditBy(record,'record-credit');}
+/** What is waiting for an approver on this case, if anything. */
+export function pendingApprovals(record:InvoiceCase){
+ const claim=record.claim?.state==='DRAFT'?{netPence:record.claim.lines.reduce((s,l)=>s+l.netPence,0),preparedBy:claimPreparedBy(record)}:null;
+ const credits=record.credits.filter(c=>c.status==='DRAFT').map(c=>({id:c.id,reference:c.reference,grossPence:c.grossPence,recordedBy:creditRecordedBy(record,c)}));
+ return {claim,credits,any:!!claim||credits.length>0};
+}
 export function canReviewInvoices(user:OrderScopeUser|null|undefined,roles?:Record<string,string[]>):boolean {
  if(!user?.active)return false;if(user.role==='CREATOR')return true;
  const custom=user.permissionMode==='CUSTOM'||(user.permissionMode!=='INHERITED'&&!!user.customPermissions?.length);
