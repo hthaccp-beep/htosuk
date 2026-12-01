@@ -1,3 +1,4 @@
+import { isTrustedOrigin, trustedOrigins } from './cors-policy.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 
@@ -186,44 +187,11 @@ export function readBranchEmailAccount(value: unknown, branchId: string, encoded
 }
 
 export function branchEmailAllowedOrigins(env: Record<string, string | undefined>): Set<string> {
-  const origins = new Set(['https://ordersystem2027.vercel.app']);
-  if (env.NODE_ENV !== 'production' && !env.VERCEL_ENV) {
-    origins.add('http://localhost:3000');
-    origins.add('http://localhost:5173');
-  }
-  for (const candidate of [env.APP_ORIGIN, env.VERCEL_URL ? `https://${env.VERCEL_URL}` : undefined]) {
-    if (!candidate) continue;
-    try {
-      const url = new URL(candidate);
-      if (url.protocol === 'https:' && url.origin === candidate) {
-        origins.add(url.origin);
-      }
-    } catch (_) { /* Invalid configured origins are not permitted. */ }
-  }
-  return origins;
+  return trustedOrigins(env);
 }
 
 export function isOriginAllowed(origin: string, env: Record<string, string | undefined>, hostHeader?: string | string[]): boolean {
-  if (branchEmailAllowedOrigins(env).has(origin)) return true;
-  try {
-    const parsed = new URL(origin);
-    const host = typeof hostHeader === 'string' ? hostHeader.trim() : undefined;
-    if (host && (parsed.host === host || parsed.origin === `https://${host}` || parsed.origin === `http://${host}`)) {
-      return true;
-    }
-    if (parsed.protocol === 'https:') {
-      const hostname = parsed.hostname.toLowerCase();
-      if (
-        hostname.endsWith('.run.app') ||
-        hostname.endsWith('.googleusercontent.com') ||
-        hostname.endsWith('.web.app') ||
-        hostname.endsWith('.firebaseapp.com')
-      ) {
-        return true;
-      }
-    }
-  } catch (_) {}
-  return false;
+  return isTrustedOrigin(origin, env, hostHeader);
 }
 
 export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDependencies) {

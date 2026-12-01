@@ -1,3 +1,4 @@
+import { isTrustedOrigin } from './cors-policy.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {hasBranchScope, hasIncomingBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
 import {createHash} from 'node:crypto';
@@ -208,44 +209,10 @@ export function orderEmailRouting(branch: Document, supplier: Document, account:
   return {...route,routeKey:createHash('sha256').update(JSON.stringify(route)).digest('hex'),ready:true};
 }
 
-function allowedOrigins(env: EmailDependencies['env']): Set<string> {
-  const origins = new Set(['https://ordersystem2027.vercel.app']);
-  for (const input of [env.APP_ORIGIN, env.VERCEL_URL && `https://${env.VERCEL_URL}`]) {
-    if (!input) continue;
-    try {
-      const url = new URL(input);
-      if (url.protocol === 'https:' && url.origin === input) origins.add(url.origin);
-    } catch { /* Invalid configuration never broadens access. */ }
-  }
-  if (env.NODE_ENV !== 'production' && !env.VERCEL_ENV) {
-    origins.add('http://localhost:3000');
-    origins.add('http://localhost:5173');
-  }
-  return origins;
-}
+
 
 export function isEmailOriginAllowed(origin: string, env: EmailDependencies['env'], hostHeader?: string | string[]): boolean {
-  if (allowedOrigins(env).has(origin)) return true;
-  try {
-    const parsed = new URL(origin);
-    const host = typeof hostHeader === 'string' ? hostHeader.trim() : undefined;
-    if (host && (parsed.host === host || parsed.origin === `https://${host}` || parsed.origin === `http://${host}`)) {
-      return true;
-    }
-    const hostname = parsed.hostname.toLowerCase();
-    if (
-      hostname.endsWith('.run.app') ||
-      hostname.endsWith('.vercel.app') ||
-      hostname.endsWith('.vercel.sh') ||
-      hostname.endsWith('.googleusercontent.com') ||
-      hostname.endsWith('.web.app') ||
-      hostname.endsWith('.firebaseapp.com') ||
-      (env.NODE_ENV !== 'production' && !env.VERCEL_ENV && (hostname === 'localhost' || hostname === '127.0.0.1'))
-    ) {
-      return true;
-    }
-  } catch (_) {}
-  return false;
+  return isTrustedOrigin(origin, env, hostHeader);
 }
 
 export function createEmailHandler(deps: EmailDependencies) {

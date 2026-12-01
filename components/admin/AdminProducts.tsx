@@ -1,4 +1,5 @@
 import {useEditorClose} from '../useEditorClose';
+import { NEW_PRODUCT_PRICE_PENDING_MESSAGE } from '../../shared/new-product-pricing';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useAppStore, can } from '../../store';
@@ -144,7 +145,8 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
         await api('/api/admin/workspace',{action:'product-bulk',requestId:crypto.randomUUID(),supplierId:existing.supplierId,rows:[{id:p.id,expected:productFingerprint(existing),values:p}]});
         if(p.casePrice!==existing.casePrice||p.packPrice!==existing.packPrice)alert('Details saved. Price changes await approval in Catalogue → Price approvals.');
       } else {
-        await addProduct(p);
+        const saved = await addProduct(p);
+        if (saved?.pendingApproval) alert(NEW_PRODUCT_PRICE_PENDING_MESSAGE);
       }
       setEditingProduct(null);resetSelection();
     } catch (err: any) {
