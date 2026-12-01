@@ -58,3 +58,26 @@ test('existing report data endpoint rejects staff without Accounts and price per
   assert.ok(memory.reads.every(p=>!p.startsWith('_invoice_cases')));
  }
 });
+
+test('monthly windows cover the whole calendar month, including February and December',()=>{
+ assert.deepEqual(creditReportPeriod('2026-11-17','monthly'),{from:'2026-11-01',to:'2026-11-30'});
+ assert.deepEqual(creditReportPeriod('2028-02-10','monthly'),{from:'2028-02-01',to:'2028-02-29'});
+ assert.deepEqual(creditReportPeriod('2026-12-31','monthly'),{from:'2026-12-01',to:'2026-12-31'});
+});
+test('follow-up shows days waiting, period totals and an Accounts to-do list, oldest first',()=>{
+ const r=fixture();
+ const month=creditReportPeriod('2026-11-17','monthly')!;
+ const out=creditNoteReport([r],month,'2026-11-20');
+ assert.equal(out.followUps[0].ageDays,50);
+ assert.deepEqual(out.summary,{creditCount:1,creditNetPence:1800,creditNetComplete:true,claimsSent:0,claimsSentNetPence:0});
+ assert.equal(out.todo[0].status,'Credit note waiting for manager approval');assert.equal(out.todo[0].ageDays,3);
+ const october=creditNoteReport([r],creditReportPeriod('2026-10-05','monthly')!,'2026-11-20');
+ assert.equal(october.summary.claimsSent,1);assert.equal(october.summary.claimsSentNetPence,3600);
+ const hold=sampleReviewed('hold-sample');hold.status='HOLD';hold.holdReason='Waiting for delivery note';hold.holdOwner='Sam';hold.holdUntil='2026-11-18';hold.updatedAt='2026-11-10T09:00:00Z';
+ const unchecked=sampleReviewed('unchecked-sample');unchecked.status='REVIEW';delete (unchecked as any).claim;unchecked.receipt.submittedAt='2026-11-19T09:00:00Z';
+ const todo=creditNoteReport([unchecked,hold],month,'2026-11-20').todo;
+ assert.deepEqual(todo.map(t=>t.status),['On hold','Invoice not checked yet']);
+ assert.equal(todo[0].overdue,true);assert.match(todo[0].note!,/Waiting for delivery note · Person: Sam · Follow up by 2026-11-18/);
+ assert.equal(todo[1].ageDays,1);
+ const draft=fixture();draft.claim!.state='DRAFT';assert.equal(creditNoteReport([draft],month,'2026-11-20').followUps[0].status,'Waiting for manager approval');
+});

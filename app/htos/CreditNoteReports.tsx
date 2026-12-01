@@ -33,19 +33,19 @@ export function CreditNoteReports({branches,suppliers,loadPage=loadCreditPage,in
   }
   function exportReport(){
     if(!report||!period||current?.more||error)return;
-    const row=(section:string,r:CreditReportRow)=>[section,r.date,r.branch,r.supplier,r.invoice,r.reference,r.items.join('; '),r.netPence==null?'Not confirmed':(r.netPence/100).toFixed(2),r.status,r.approvedAt||''];
+    const row=(section:string,r:CreditReportRow)=>[section,r.date,r.branch,r.supplier,r.invoice,r.reference,r.items.join('; '),r.netPence==null?'Not confirmed':(r.netPence/100).toFixed(2),r.status,r.approvedAt||'',r.ageDays==null?'':String(r.ageDays),r.note||''];
     csv(`HTOS-credit-notes-${period.from}-${period.to}.csv`,[
       ['Credit notes uploaded (Europe/London)',period.from,period.to],
       ['Outstanding follow-ups are current balances, across all dates. Amounts are net GBP.'],
-      ['Section','Uploaded / claim sent','Branch','Supplier','Invoice','Credit / claim reference','Items','Net GBP','Status','Approved at'],
-      ...report.notes.map(r=>row('Credit notes in period',r)),...report.undated.map(r=>row('Upload date unknown',r)),...report.followUps.map(r=>row('Current follow-up (all dates)',r)),
+      ['Section','Uploaded / claim sent','Branch','Supplier','Invoice','Credit / claim reference','Items','Net GBP','Status','Approved at','Days waiting','Note'],
+      ...report.notes.map(r=>row('Credit notes in period',r)),...report.undated.map(r=>row('Upload date unknown',r)),...report.followUps.map(r=>row('Current follow-up (all dates)',r)),...report.todo.map(r=>row('Accounts to-do (all dates)',r)),
     ]);
   }
   return <section className="cr-report" aria-label="Credit note reports">
-    <h1>Credit notes</h1><p>Daily or weekly credit notes, with outstanding claims below. Saved invoice-workflow records only.</p>
+    <h1>Credit notes & follow-up</h1><p>Daily, weekly or monthly credit notes, then everything Accounts still has to chase, oldest first. Saved invoice-workflow records only.</p>
     <div className="cr-filters">
-      <Field label="Report"><select value={mode} onChange={e=>setMode(e.target.value as CreditPeriod)}><option value="daily">Daily</option><option value="weekly">Weekly</option></select></Field>
-      <Field label={mode==='daily'?'Day':'Any day in the week'}><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
+      <Field label="Report"><select value={mode} onChange={e=>setMode(e.target.value as CreditPeriod)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></Field>
+      <Field label={mode==='daily'?'Day':mode==='weekly'?'Any day in the week':'Any day in the month'}><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></Field>
       <Field label="Branch"><select value={branch} onChange={e=>{setBranch(e.target.value);setError('');}}><option value="">All authorised branches</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
       <Field label="Supplier"><select value={supplier} onChange={e=>{setSupplier(e.target.value);setError('');}}><option value="">All authorised suppliers</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       <Button busy={busy} disabled={!period} onClick={()=>void load()}>{current?'Refresh report':'Load report'}</Button>
@@ -56,22 +56,31 @@ export function CreditNoteReports({branches,suppliers,loadPage=loadCreditPage,in
     {busy&&<p role="status">Loading saved invoice records…</p>}
     {current&&report&&period&&<>
       <div className="cr-result-bar"><p role="status">{day(period.from)}{period.to!==period.from?' – '+day(period.to):''} · {report.notes.length} credit document{report.notes.length===1?'':'s'}{current.more?' · Partial report — more records to load':''}</p><Button variant="secondary" disabled={busy||current.more||!!error} onClick={exportReport}>Export CSV</Button></div>
+      <div className="cr-summary" aria-label="Period summary">
+        <div><span>Credit notes in period</span><strong>{report.summary.creditCount}</strong><small>{report.summary.creditNetComplete?money(report.summary.creditNetPence/100):'At least '+money(report.summary.creditNetPence/100)} net</small></div>
+        <div><span>Claims sent in period</span><strong>{report.summary.claimsSent}</strong><small>{money(report.summary.claimsSentNetPence/100)} net claimed</small></div>
+        <div><span>Claims still open</span><strong>{report.followUps.length}</strong><small>{money(report.followUps.reduce((s,r)=>s+(r.netPence||0),0)/100)} net outstanding</small></div>
+        <div className={report.todo.some(r=>r.overdue)?'is-warn':''}><span>Accounts to-do</span><strong>{report.todo.length}</strong><small>{report.todo.filter(r=>r.overdue).length?`${report.todo.filter(r=>r.overdue).length} past follow-up date`:'holds, checks and approvals'}</small></div>
+      </div>
       {current.more&&<p className="h-notice">This report is incomplete. Load more records before relying on the results. <Button variant="secondary" busy={busy} onClick={()=>void load(true)}>Load more records</Button></p>}
       <Panel title="Credit notes uploaded" subtitle="Grouped by upload date in UK time, not invoice date. Amounts exclude VAT."><CreditRows rows={report.notes} empty="No credit notes uploaded in this period."/></Panel>
       {!!report.undated.length&&<Panel title="Upload date needs checking" subtitle="These documents cannot be assigned to a daily or weekly report."><CreditRows rows={report.undated}/></Panel>}
       <Panel title="Outstanding follow-ups" subtitle="Current unsettled claims across all dates, including older claims. Approved credits and confirmed replacements reduce the balance; pending notes do not."><CreditRows rows={report.followUps} followUp empty="No outstanding claims in the loaded records."/></Panel>
+      <Panel title="Accounts to-do" subtitle="Invoices not checked yet, invoices on hold and credit notes waiting for a manager, oldest first."><CreditRows rows={report.todo} todo empty="Nothing waiting. Well done."/></Panel>
       <p className="cr-footnote">Read-only report. Credit approval and invoice approval are separate. Legacy order claims are not included.</p>
     </>}
   </section>;
 }
-function CreditRows({rows,followUp=false,empty='No records.'}:{rows:CreditReportRow[];followUp?:boolean;empty?:string}){
+function CreditRows({rows,followUp=false,todo=false,empty='No records.'}:{rows:CreditReportRow[];followUp?:boolean;todo?:boolean;empty?:string}){
+  const age=followUp||todo;
   if(!rows.length)return <p className="cr-empty">{empty}</p>;
-  return <div className="h-table-wrap"><table className="h-table cr-table"><thead><tr><th>{followUp?'Claim sent':'Uploaded'}</th><th>Branch / supplier</th><th>Invoice / credit</th><th>Items</th><th>{followUp?'Outstanding (net)':'Credit (net)'}</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}>
-    <td data-label={followUp?'Claim sent':'Uploaded'}>{r.date?day(r.date):'Date not confirmed'}</td>
+  return <div className="h-table-wrap"><table className="h-table cr-table"><thead><tr><th>{todo?'Waiting since':followUp?'Claim sent':'Uploaded'}</th>{age&&<th>Days waiting</th>}<th>Branch / supplier</th><th>Invoice / credit</th><th>{todo?'Details':'Items'}</th><th>{todo?'Amount (net)':followUp?'Outstanding (net)':'Credit (net)'}</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}>
+    <td data-label={todo?'Waiting since':followUp?'Claim sent':'Uploaded'}>{r.date?day(r.date):'Date not confirmed'}</td>
+    {age&&<td data-label="Days waiting" className={r.overdue||(r.ageDays??0)>=14?'cr-old':''}>{r.ageDays==null?'–':r.ageDays}</td>}
     <td data-label="Branch / supplier"><strong>{r.branch}</strong><small>{r.supplier}</small></td>
     <td data-label="Invoice / credit"><strong>{r.invoice}</strong><small>{r.reference}</small></td>
-    <td data-label="Items">{r.items.join(', ')||'Items to confirm'}</td>
-    <td data-label={followUp?'Outstanding (net)':'Credit (net)'}>{r.netPence==null?'Not confirmed':money(r.netPence/100)}</td>
+    <td data-label="Items">{todo?(r.note||r.items.join(', ')||'–'):(r.items.join(', ')||'Items to confirm')}</td>
+    <td data-label={followUp?'Outstanding (net)':'Credit (net)'}>{r.netPence==null?(todo?'–':'Not confirmed'):money(r.netPence/100)}</td>
     <td data-label="Status"><span className={`h-tag ${r.status==='Credit approved'?'success':'warning'}`}>{r.status}</span>{r.approvedAt&&<small>Approved {day(r.approvedAt)}</small>}</td>
   </tr>)}</tbody></table></div>;
 }
