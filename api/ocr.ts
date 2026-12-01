@@ -11,6 +11,7 @@ import {
   type AuthenticatedUser,
 } from '../server/ocr-security.ts';
 import {activeProfile,verifySession} from '../server/verified-identity.ts';
+import {enforceSharedScanLimit} from '../server/ocr-scan-limit.ts';
 import {checkUserActionPermission} from '../server/order-authorization.ts';
 import {hasBranchScope} from '../shared/order-scope.ts';
 import {isEmailOriginAllowed} from '../server/email-service.ts';
@@ -164,6 +165,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // 5. Decoded Payload & Magic Byte Validation
     const { buffer, mimeType } = validateOcrPayload(req.body);
+
+    // 5b. Shared limit across all server instances (each scan is a paid Gemini call)
+    const limited = await enforceSharedScanLimit(adminDb, currentUid, requestId);
+    if (limited) return res.status(limited.status).json(limited.body);
 
     // 6. Gemini API Key Configuration
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY || process.env.API_KEY;
