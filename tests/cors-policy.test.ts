@@ -63,3 +63,11 @@ test('no API source file hand-rolls its own platform-domain allowlist any more',
     assert.doesNotMatch(source, /Access-Control-Allow-Origin', '\*'/, file);
   }
 });
+
+test('every page is served with a Permissions-Policy that keeps the camera for invoice photos only', () => {
+  const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const all = config.headers.find((h: any) => h.source === '/(.*)');
+  const policy = all.headers.find((h: any) => h.key === 'Permissions-Policy')?.value || '';
+  assert.match(policy, /camera=\(self\)/);
+  for (const blocked of ['microphone=()', 'geolocation=()', 'payment=()']) assert.ok(policy.includes(blocked), blocked);
+});
