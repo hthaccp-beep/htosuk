@@ -11,7 +11,7 @@ export const OCR_SCAN_LIMITS = { perUserPerMinute: 15, globalPerMinute: 120 } as
 
 export type ScanReservation = { ok: true } | { ok: false; scope: 'user' | 'global' };
 
-export async function reserveOcrScan(db: any, uid: string, now = Date.now(), limits = OCR_SCAN_LIMITS): Promise<ScanReservation> {
+export async function reserveOcrScan(db: any, uid: string, now = Date.now(), limits: { perUserPerMinute: number; globalPerMinute: number } = OCR_SCAN_LIMITS): Promise<ScanReservation> {
   const refs = [
     { scope: 'user' as const, ref: db.collection('_ocr_scan_limits').doc(`user_${uid}`), limit: limits.perUserPerMinute },
     { scope: 'global' as const, ref: db.collection('_ocr_scan_limits').doc('global'), limit: limits.globalPerMinute },

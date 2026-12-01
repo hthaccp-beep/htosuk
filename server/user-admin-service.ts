@@ -1,3 +1,4 @@
+import { applyCorsOrigin } from './cors-policy.ts';
 import {menuAccessChangeError} from './menu-access-guard.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 /**
@@ -415,13 +416,8 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
     res.setHeader('Content-Type', 'application/json');
 
     // CORS preflight handling
-    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-    if (origin) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-    } else {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    }
+    // Only trusted origins get CORS access; the browser blocks every other site.
+    applyCorsOrigin(res, req.headers.origin, process.env, req.headers.host);
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
