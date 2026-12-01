@@ -227,6 +227,10 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
    if(action==='invoice-case-preparation-status'){
     return {prepared:true,canPrepare:false};
    }
+   if(action==='invoice-case-preparation-start'||action==='invoice-case-preparation-complete'){
+    // Synthetic preview: the cropped scan is accepted as already saved.
+    return {preparationId:'synthetic-preparation',ready:true,received:[]};
+   }
    if(action==='invoice-case-email-preview'){
     const current=ensureCase(caseId);
     return {

@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {attachInvoiceExtraction} from '../shared/invoice-extraction.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
-import {assertInvoiceAccess,InvoiceCaseError} from './invoice-case-validation.ts';
+import {assertInvoiceScanAccess,InvoiceCaseError} from './invoice-case-validation.ts';
 import type {InvoiceReaderResult,ReaderDocument} from './invoice-reader.ts';
 
 export interface InvoiceReadGate {
@@ -23,7 +23,8 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
  return db.runTransaction(async(tx:any)=>{
   const [snapshot,profile,roles]=await Promise.all([tx.get(ref),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
   if(!snapshot.exists)throw new InvoiceCaseError('Invoice record not found.',404);
-  const record=snapshot.data() as InvoiceCase;assertInvoiceAccess({...profile.data(),id:uid},roles.data()?.map||{},record,true);
+  const record=snapshot.data() as InvoiceCase,accounts=assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},record,body.documentId);
+  if(body.action==='invoice-case-reading-recover'&&!accounts)throw new InvoiceCaseError('Only Accounts can recover a saved reading.',403);
   const document=record.documents.find(d=>d.id===body.documentId&&['INVOICE','DELIVERY'].includes(d.kind));
   if(!document)throw new InvoiceCaseError('Original document not found.');
   const jobRef=db.collection('_invoice_read_jobs').doc(invoiceReadJobId(record.id,document.sha256)),job=(await tx.get(jobRef)).data();
@@ -53,7 +54,7 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
  const started=await db.runTransaction(async(tx:any)=>{
   const [snapshot,profile,roles]=await Promise.all([tx.get(ref),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
   if(!snapshot.exists)throw new InvoiceCaseError('Invoice record not found.',404);
-  const record=snapshot.data() as InvoiceCase;assertInvoiceAccess({...profile.data(),id:uid},roles.data()?.map||{},record,true);
+  const record=snapshot.data() as InvoiceCase;assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},record,body.documentIds[0]);
   if(record.version!==body.expectedVersion)throw new InvoiceCaseError('This review changed. Reload before reading.',409);
   if(!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED'))throw new InvoiceCaseError('The original invoice figures are locked or the delivery report is not submitted.');
   const document=record.documents.find(d=>d.id===body.documentIds[0]&&['INVOICE','DELIVERY'].includes(d.kind));
@@ -78,14 +79,15 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
   result=await gate.read([{id:started.document.id,name:started.document.name,mime:started.document.mime,sha256:started.document.sha256,base64}],started.jobId);
   return await db.runTransaction(async(tx:any)=>{
    const [snapshot,profile,roles]=await Promise.all([tx.get(ref),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
-   const current=snapshot.data() as InvoiceCase;assertInvoiceAccess({...profile.data(),id:uid},roles.data()?.map||{},current,true);
+   const current=snapshot.data() as InvoiceCase,accounts=assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},current,started.document.id);
    if(current.version!==started.record.version)throw new InvoiceCaseError('The review changed while AI was reading. Its result is retained for recovery; no figures were overwritten.',409);
    const at=new Date().toISOString(),next=attachInvoiceExtraction(current,started.document.id,result!.draft);
    next.version++;next.updatedAt=at;next.audit.push({at,by:uid,action:'read-invoice-draft',details:'AI extraction retained as an unapproved draft.'});
    if(JSON.stringify(next).length>650000)throw new InvoiceCaseError('This review is too large for an AI draft.');
    tx.set(ref.collection('revisions').doc(String(current.version)),clean(current));tx.set(ref,clean(next));
    tx.set(started.jobRef,{caseId:current.id,documentId:started.document.id,state:'COMPLETE',result:clean(result),completedAt:at});
-   return {record:next};
+   // Staff started the reading from their delivery report: they never receive Accounts figures.
+   return accounts?{record:next}:{reading:{state:'COMPLETE'}};
   });
  }catch(error){
   if(error instanceof InvoiceReadingPending){
