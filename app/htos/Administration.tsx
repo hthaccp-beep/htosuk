@@ -19,7 +19,7 @@ const Suppliers=lazy(()=>import('../../components/admin/AdminSuppliers').then(m=
 const Categories=lazy(()=>import('../../components/admin/AdminCategories').then(m=>({default:m.AdminCategories})));
 const Products=lazy(()=>import('../../components/admin/AdminProducts').then(m=>({default:m.AdminProducts})));
 const Approvals=lazy(()=>import('./Catalogue').then(m=>({default:m.PriceDesk})));
-const Prices=lazy(()=>import('../../pages/PriceManagement/PriceSettingsView').then(m=>({default:m.PriceSettingsView})));
+const Prices=lazy(()=>import('./PriceSettings').then(m=>({default:m.PriceSettingsView})));
 const Audit=lazy(()=>import('../../components/admin/AdminAuditLogs').then(m=>({default:m.AdminAuditLogs})));
 
 export const adminSections:{id:string;label:string;group:string;permission:Permission}[]=[
