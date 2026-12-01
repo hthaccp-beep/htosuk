@@ -5,7 +5,7 @@ import {canSaveInvoiceScan,defaultScanOptions,wholePageCorners,type ScanOptions}
 import './invoice-scan.css';
 
 const cornerNames=['Top left','Top right','Bottom right','Bottom left'];
-export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample photo',disabled=false,onConfirmed,onDirty}:{sampleFile?:()=>Promise<File>;sourceLabel?:string;disabled?:boolean;onConfirmed:(photo:PreparedPhoto)=>void|boolean|Promise<void|boolean>;onDirty?:(dirty:boolean)=>void}){
+export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample photo',disabled=false,onConfirmed,onDirty,autoStart=false,saveLabel='Save checked scan',saveNote='Saving does not start AI reading or approve the invoice.',savedNote='Scan saved. AI reading is a separate step.'}:{sampleFile?:()=>Promise<File>;sourceLabel?:string;disabled?:boolean;onConfirmed:(photo:PreparedPhoto)=>void|boolean|Promise<void|boolean>;onDirty?:(dirty:boolean)=>void;autoStart?:boolean;saveLabel?:string;saveNote?:string;savedNote?:string}){
  const running=useRef(false),loading=useRef(false),svg=useRef<SVGSVGElement>(null),drag=useRef<number|null>(null);
  const [loadingOriginal,setLoadingOriginal]=useState(false),[file,setFile]=useState<File|null>(null),[photo,setPhoto]=useState<PreparedPhoto|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [options,setOptions]=useState<ScanOptions>({...defaultScanOptions}),[changed,setChanged]=useState(false),[confirmed,setConfirmed]=useState(false),[checked,setChecked]=useState(false),[readability,setReadability]=useState(''),[selected,setSelected]=useState(0),[sectionLines,setSectionLines]=useState(false),[view,setView]=useState<'photo'|'scan'>('scan');
@@ -23,6 +23,11 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
  const points=options.corners||wholePageCorners();
  const allowSave=canSaveInvoiceScan({busy:busy||loadingOriginal,disabled,changed,confirmed,readable:readability==='yes',checked,hasPreview:!!photo});
  const load=async()=>{if(!sampleFile||loading.current||running.current)return;loading.current=true;setLoadingOriginal(true);setError('');try{await prepare(await sampleFile());}catch(e){setError((e as Error).message);}finally{loading.current=false;setLoadingOriginal(false);}};
+ const autoStarted=useRef(false);
+ // Staff upload: crop and enhance start straight away, without another button.
+ useEffect(()=>{if(autoStart&&sampleFile&&!autoStarted.current&&!disabled){autoStarted.current=true;void load();}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[autoStart,disabled]);
  return <section className="ic-section ic-scan" aria-label="Document scan preview">
   <div className="ic-scan-heading"><div><h3>Preview your document</h3><p>Prepared automatically. Check that the whole page is clear. Your original stays unchanged.</p></div>
    {sampleFile?<Button busy={busy||loadingOriginal} disabled={disabled||confirmed||!!photo} onClick={load}>{sourceLabel}</Button>:<label className="h-field"><span>Choose photo · JPEG or PNG, up to 3 MB</span><input type="file" accept="image/jpeg,image/png" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void prepare(f);}}/></label>}
@@ -72,7 +77,7 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
    </div>
    <div className="ic-scan-save"><Button busy={busy} disabled={!allowSave} onClick={async()=>{
     if(!allowSave||running.current)return;running.current=true;setBusy(true);setError('');try{const result=await onConfirmed({...photo,plan:{...photo.plan,confirmed:true}});if(result!==false)setConfirmed(true);else setError('The scan was not saved. Check the message above before trying again.');}catch(e){setError((e as Error).message);}finally{running.current=false;setBusy(false);}
-   }}>Save checked scan</Button><span>{confirmed?'Scan saved. AI reading is a separate step.':'Saving does not start AI reading or approve the invoice.'}</span></div>
+   }}>{saveLabel}</Button><span>{confirmed?savedNote:saveNote}</span></div>
    {confirmed&&<p role="status">The original and prepared scan are kept separately. Accounts must still check the extracted details.</p>}
   </>}
  </section>;

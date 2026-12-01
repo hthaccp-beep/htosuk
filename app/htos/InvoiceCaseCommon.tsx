@@ -30,9 +30,9 @@ export const filePayload=async(file:File)=>{
  validateInvoiceUploadFile(file);
  const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('The file could not be read. Please select it again.'));reader.readAsDataURL(file);});return {name:file.name,mime:file.type,base64};
 };
-export function DocumentUpload({record,run,kind,onUploaded,lineId,label,compact=false,onPendingChange}:{record:InvoiceCase;run:(body:any)=>Promise<any>;kind:DocumentKind;onUploaded?:(id:string)=>void;lineId?:string;label:string;compact?:boolean;onPendingChange?:UploadPendingChange}){
+export function DocumentUpload({record,run,kind,onUploaded,onUploadedFile,lineId,label,compact=false,onPendingChange}:{record:InvoiceCase;run:(body:any)=>Promise<any>;kind:DocumentKind;onUploaded?:(id:string)=>void;onUploadedFile?:(file:File,id:string)=>void;lineId?:string;label:string;compact?:boolean;onPendingChange?:UploadPendingChange}){
  const uploaded=record.documents.filter(d=>d.kind===kind&&(!lineId||d.lineId===lineId));
- return <div className="ic-upload-field"><InvoiceUploadPreview label={label} evidence={kind==='EVIDENCE'} onPendingChange={onPendingChange} upload={async file=>{const payload=await filePayload(file),result=await run({action:'invoice-case-upload',expectedVersion:record.version,kind,lineId,...payload});if(!result?.documentId)return false;onUploaded?.(result.documentId);return true;}}/>
+ return <div className="ic-upload-field"><InvoiceUploadPreview label={label} evidence={kind==='EVIDENCE'} onPendingChange={onPendingChange} upload={async file=>{const payload=await filePayload(file),result=await run({action:'invoice-case-upload',expectedVersion:record.version,kind,lineId,...payload});if(!result?.documentId)return false;onUploaded?.(result.documentId);onUploadedFile?.(file,result.documentId);return true;}}/>
  {!!uploaded.length&&<p role="status" className="ic-upload-saved">{uploaded.length} {uploaded.length===1?'document':'documents'} uploaded and saved · {uploaded.map(d=>d.name).join(', ')}{['INVOICE','DELIVERY'].includes(kind)&&!record.receipt.submittedAt?' · Submit the delivery report when ready.':''}</p>}</div>;
 }
 export function CaseDocuments({record,ids,inline=false}:{record:InvoiceCase;ids?:string[];inline?:boolean}){

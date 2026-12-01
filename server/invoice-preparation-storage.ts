@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {preparationPartLength,preparationRevision,type PreparationManifest} from '../shared/invoice-preparation.ts';
 import {validatePreparedInvoiceJob,sectionDigest,type PreparedInvoiceJob,type PreparedInvoiceSection} from './invoice-section-jobs.ts';
-import {assertInvoiceAccess,InvoiceCaseError} from './invoice-case-validation.ts';
+import {assertInvoiceScanAccess,InvoiceCaseError} from './invoice-case-validation.ts';
 import {invoiceReadJobId} from './invoice-case-reader.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
 
@@ -61,7 +61,7 @@ export async function invoicePreparationAction(db:any,uid:string,body:any){
  const authorise=async(tx:any)=>{
   const [snap,profile,roles,source]=await Promise.all([tx.get(caseRef),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions')),tx.get(docRef)]);
   if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
-  const record=snap.data() as InvoiceCase;assertInvoiceAccess({...profile.data(),id:uid},roles.data()?.map||{},record,true);
+  const record=snap.data() as InvoiceCase;assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},record,documentId);
   const document=record.documents.find(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind));
   if(!document||source.data()?.caseId!==caseId||source.data()?.document?.sha256!==document.sha256)fail('Original document not available.');
   if(!statusOnly&&(record.version!==body.expectedVersion||!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED')))throw new InvoiceCaseError('This review changed or is locked. Save/reload before preparing.',409);

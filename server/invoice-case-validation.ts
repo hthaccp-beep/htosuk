@@ -13,6 +13,13 @@ const unique=(values:string[])=>new Set(values).size===values.length;
 export function assertInvoiceAccess(user:any,roles:any,record:InvoiceCase,accounts=false){
  if(!user?.active||!invoiceScope(user,record)||!(accounts?canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles):checkUserActionPermission(user,'scan_invoices',roles)))throw new InvoiceCaseError('You do not have access to this invoice workflow.',403);
 }
+/** Accounts may scan any in-scope document; staff with scan_invoices may only scan originals in their own submitted report. Returns true for Accounts. */
+export function isInvoiceAccounts(user:any,roles:any){return canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
+export function assertInvoiceScanAccess(user:any,roles:any,record:InvoiceCase,documentId:string){
+ const accounts=isInvoiceAccounts(user,roles);assertInvoiceAccess(user,roles,record,accounts);
+ if(!accounts&&!record.receipt.documentIds.includes(documentId))throw new InvoiceCaseError('Only documents in your delivery report can be scanned.',403);
+ return accounts;
+}
 export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):ReceiptReport {
  if(!input||!Array.isArray(input.statuses)||!Array.isArray(input.issues)||input.issues.length>200)fail('Check the delivery report.');
  const statuses=input.statuses;

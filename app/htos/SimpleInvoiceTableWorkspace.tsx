@@ -9,6 +9,8 @@ import {useCheckWorkflow} from './CheckWorkflow';
 import {CaseDocuments,DocumentUpload,InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard} from './InvoiceCaseCommon';
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
 import {InvoiceReadingPanel} from './InvoiceReadingPanel';
+import {InvoiceAutoRead} from './InvoiceAutoRead';
+import {invoiceIssueList} from '../../shared/invoice-issue-list';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
 import {Button,Heading,Tag,day,money} from './ui';
@@ -76,7 +78,10 @@ export function SimpleInvoiceTableWorkspace({
 
  const [activeTab,setActiveTab]=useState<WorkspaceTab>('CHECK');
  const [tableFilter,setTableFilter]=useState<'ALL'|'ACTION'>('ALL');
- const [showDocPane,setShowDocPane]=useState(false);
+ // The scan sits beside the result on wide screens so Accounts can compare without extra clicks.
+ const [showDocPane,setShowDocPane]=useState(()=>typeof window!=='undefined'&&!!window.matchMedia?.('(min-width: 1101px)').matches);
+ const [showDetails,setShowDetails]=useState(false);
+ const [autoReading,setAutoReading]=useState(false);
  const [selectedDocId,setSelectedDocId]=useState('');
  const [docPreview,setDocPreview]=useState<{id:string;url:string;name:string;mime:string}|null>(null);
  const [docLoading,setDocLoading]=useState(false);
@@ -126,7 +131,7 @@ export function SimpleInvoiceTableWorkspace({
  const [creditDirty,setCreditDirty]=useState(false);
 
  const hasUnsaved=uploadPending||readingDirty||dirty||creditDirty||emailDirty||!!resumeReason||(hold&&!!(holdReason||holdOwner));
- useInvoiceDraftGuard(hasUnsaved,busy||uploadBusy);
+ useInvoiceDraftGuard(hasUnsaved,busy||uploadBusy||autoReading);
 
  const syncFromRecord=(rec:InvoiceCase,clearEdits=false)=>{
   const ext=invoiceExtractionDraft(rec)?.extracted;
@@ -330,6 +335,7 @@ export function SimpleInvoiceTableWorkspace({
   ? effectiveUnmatched.filter(u=>u.mark==='FOLLOW'||!u.savedDecision)
   : effectiveUnmatched;
 
+ const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched);
  const primaryDoc=record.documents.find(d=>d.id===activeDocId)||record.documents[0];
  const titleInfo=formatInvoiceWorkspaceTitle(record);
  const pendingExtraCount=effectiveUnmatched.filter(u=>!u.savedDecision).length;
@@ -354,6 +360,7 @@ export function SimpleInvoiceTableWorkspace({
    return;
   }
   setActiveTab('CHECK');
+  if(target!=='SIGNOFF')setShowDetails(true);
   if(target==='READING'){
    setReadingOpen(true);
    window.setTimeout(()=>document.getElementById('ic-reading-section')?.scrollIntoView({behavior:'smooth',block:'start'}),40);
@@ -825,6 +832,67 @@ export function SimpleInvoiceTableWorkspace({
 
     {activeTab==='CHECK'&&(
      <div id="ic-panel-check" role="tabpanel" aria-labelledby="ic-tab-check" className="ic-simple-tabpanel">
+      <section id="ic-result-card" className="h-panel ic-simple-card ic-result-card" aria-label="AI check result">
+       <div className="h-panel-head ic-simple-card-head">
+        <div>
+         <h2>Check result</h2>
+         <InvoiceAutoRead
+          record={record}
+          locked={locked}
+          blocked={hasUnsaved||busy}
+          request={request}
+          onReadingChange={setAutoReading}
+          onOpenScan={()=>jumpToTarget('READING')}
+          fillFromDraft={async()=>{const result=await act('use-extraction');if(result)setNotice('Invoice number, date, totals and prices filled in from the AI reading. Please check them against the scan.');}}
+          onRecord={next=>{setRecord(next);syncFromRecord(next,true);setNotice('AI reading finished. Check the result below.');}}
+         />
+        </div>
+       </div>
+       <div className="ic-simple-card-body">
+        {issueList.allMatched?(
+         <p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>
+        ):(
+         <>
+          <p className="ic-result-summary">
+           {issueList.openCount>0
+            ?<><strong>{issueList.openCount} {issueList.openCount===1?'problem':'problems'} to follow up</strong>{issueList.estimatePence>0&&<> · estimated claim <strong>{money(issueList.estimatePence/100)}</strong></>}</>
+            :<strong>All problems accepted</strong>}
+           {issueList.acceptedCount>0&&issueList.openCount>0&&<> · {issueList.acceptedCount} accepted</>}
+          </p>
+          <ul className="ic-result-list">
+           {issueList.items.map(item=>(
+            <li key={item.id} className={item.mark==='DONE'?'is-accepted':'is-open'}>
+             <div className="ic-result-text">
+              <strong>{item.name}</strong>
+              {item.problems.map(problem=><span key={problem}>{problem}</span>)}
+             </div>
+             <div className="ic-simple-mark" role="group" aria-label={`Decision for ${item.name}`}>
+              {(['DONE','FOLLOW'] as const).map(choice=>(
+               <button
+                key={choice}
+                type="button"
+                className={choice==='DONE'?'done':'follow'}
+                disabled={locked}
+                aria-pressed={item.mark===choice}
+                onClick={()=>{setDirty(true);setEdits(prev=>({...prev,[item.id]:{...prev[item.id],mark:choice}}));}}>
+                {choice==='DONE'?'Accept':'Follow up'}
+               </button>
+              ))}
+             </div>
+            </li>
+           ))}
+          </ul>
+          <p className="ic-step-note">Accept means the difference is fine. Follow up keeps it open, and money differences go into the supplier claim.</p>
+         </>
+        )}
+        <button type="button" className="ic-simple-text-toggle" aria-expanded={showDetails} aria-controls="ic-full-details" onClick={()=>setShowDetails(v=>!v)}>
+         {showDetails?'Hide full details':'Show full details (invoice totals, scan review and full item table)'}
+         {showDetails?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
+        </button>
+       </div>
+      </section>
+
+      {showDetails&&<div id="ic-full-details" className="ic-full-details">
       <section id="ic-totals-card" className="h-panel ic-simple-card">
        <div className="h-panel-head ic-simple-card-head">
         <div>
@@ -1199,6 +1267,7 @@ export function SimpleInvoiceTableWorkspace({
         </div>
        )}
       </section>
+      </div>}
 
       <section id="ic-signoff-card" aria-label="Confirm and finish invoice review" className="h-panel ic-simple-card">
        <div className="h-panel-head ic-simple-card-head">
@@ -1272,7 +1341,7 @@ export function SimpleInvoiceTableWorkspace({
         {record.status!=='APPROVED'&&(
          <div className="ic-clean-finish-bar">
           <div className="ic-clean-finish-left">
-           <Button variant="secondary" busy={busy} disabled={locked} onClick={()=>void handleSaveReview()}>Save draft</Button>
+           <Button variant="secondary" busy={busy} disabled={locked||autoReading} onClick={()=>void handleSaveReview()}>Save draft</Button>
            <Button variant="quiet" busy={busy} disabled={dirty} onClick={()=>setHold(v=>!v)}>Hold</Button>
           </div>
           <div className="ic-clean-finish-right">
@@ -1281,7 +1350,7 @@ export function SimpleInvoiceTableWorkspace({
              Prepare claim ({money(estimatedFollowPence/100)}) →
             </Button>
            )}
-           <Button busy={busy} disabled={uploadPending||readingDirty||creditDirty||emailDirty||(!dirty&&approvalProblems.length>0)} onClick={()=>void handleApproveInvoice()}>
+           <Button busy={busy} disabled={autoReading||uploadPending||readingDirty||creditDirty||emailDirty||(!dirty&&approvalProblems.length>0)} onClick={()=>void handleApproveInvoice()}>
             Approve invoice
            </Button>
           </div>

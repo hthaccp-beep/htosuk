@@ -23,7 +23,7 @@ function png(){
 }
 async function setup(warnedBlank=false){
  const {record,bundle}=sectionSample(false,warnedBlank);record.documents=[];
- let memory=invoiceMemoryStore([['_invoice_cases/'+record.id,record],['users/'+sampleOwner.id,sampleOwner],['users/'+sampleStaff.id,sampleStaff],['settings/role_permissions',{map:{}}],['_invoice_read_jobs/budget-offline',{approved:true,capPence:500,allocatedPence:0}]]);
+ let memory=invoiceMemoryStore([['_invoice_cases/'+record.id,record],['users/'+sampleOwner.id,sampleOwner],['users/'+sampleStaff.id,sampleStaff],['users/sample-no-scan',{...sampleStaff,id:'sample-no-scan',customPermissions:[]}],['settings/role_permissions',{map:{}}],['_invoice_read_jobs/budget-offline',{approved:true,capPence:500,allocatedPence:0}]]);
  const calls:string[]=[],reader=async(s:any)=>{calls.push(s.id);return {data:bundle.results.find(r=>r.id===s.id)!.data,chargePence:1,usage:{inputTokens:10,outputTokens:10,estimatedUsd:.0001}};};
  const call=(body:any,uid=sampleOwner.id,enabled=true)=>invoiceCaseAction(memory.db,uid,{caseId:record.id,...body},enabled,storedInvoiceReader(memory.db,'offline',reader));
  const bytes=png(),base64=bytes.toString('base64'),hash=createHash('sha256').update(bytes).digest('hex');
@@ -98,7 +98,8 @@ test('interrupted upload resumes only unsaved immutable parts; incomplete prepar
 });
 test('preparation access, version, feature gate, original binding and image hashes fail closed',async()=>{
  const f=await setup(),body={action:'invoice-case-preparation-start',...f.identity,manifest:preparationManifest(f.plan)};
- await assert.rejects(()=>f.call(body,sampleStaff.id),/access/);
+ await assert.rejects(()=>f.call(body,sampleStaff.id),/delivery report/);
+ await assert.rejects(()=>f.call(body,'sample-no-scan'),/access/);
  await assert.rejects(()=>f.call(body,sampleOwner.id,false),/release approval/);
  await assert.rejects(()=>f.call({...body,expectedVersion:0}),/changed/);
  await assert.rejects(()=>f.call({...body,manifest:{...body.manifest,documentHash:'a'.repeat(64)}}),/another original/);
@@ -134,4 +135,30 @@ test('corrupt sealed pixels stop before AI and retain the reserved allowance',as
  f.get().data.set(part,{base64:'AAAA'});
  await assert.rejects(()=>f.call({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]}),/stopped/);
  assert.equal(f.calls.length,0);assert.equal(f.get().data.get('_invoice_read_jobs/budget-offline').allocatedPence,60);
+});
+test('staff crop and read their own submitted invoice straight after upload, without seeing figures',async()=>{
+ const f=await setup(),mem=f.get(),key='_invoice_cases/'+f.record.id;
+ const asStaff=(body:any)=>f.call(body,sampleStaff.id);
+ await assert.rejects(()=>asStaff({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]}),/delivery report/);
+ mem.data.get(key).receipt.documentIds=[f.identity.documentId];
+ const {saveScanAndRead}=await import('../shared/invoice-auto-read.ts');
+ const steps:string[]=[];
+ const outcome=await saveScanAndRead(asStaff,f.identity,f.plan,m=>steps.push(m));
+ assert.equal(outcome.state,'COMPLETE');assert.equal(outcome.record,undefined);
+ assert.equal(f.calls.length,f.plan.sections.length);
+ assert.ok(steps.some(m=>m.includes('parts done')));
+ assert.equal(mem.data.get(key).extraction.draft.rows.length,5);
+ const status=await asStaff({action:'invoice-case-reading-status',...f.identity});assert.equal(status.canRead,false);
+ await assert.rejects(()=>asStaff({action:'invoice-case-reading-recover',...f.identity}),/Accounts/);
+ await assert.rejects(()=>asStaff({action:'invoice-case-read',...f.identity,expectedVersion:mem.data.get(key).version,documentIds:[f.identity.documentId]}),/already been submitted/);
+ assert.equal(f.calls.length,f.plan.sections.length);
+});
+test('Accounts auto-read continues a paused reading and stops when the server reports no progress',async()=>{
+ const {readInvoiceToEnd}=await import('../shared/invoice-auto-read.ts');
+ let n=0;const seen:any[]=[];
+ const done=await readInvoiceToEnd(async b=>{seen.push(b);n++;return n<3?{reading:{state:'PAUSED',completed:n,total:3}}:{record:{id:'r'}};},{caseId:'c',documentId:'d',expectedVersion:4});
+ assert.equal(done.state,'COMPLETE');assert.equal(seen.length,3);assert.deepEqual(seen[0].documentIds,['d']);assert.equal(seen[0].expectedVersion,4);
+ let m=0;const stuck=await readInvoiceToEnd(async()=>{m++;return {reading:{state:'PAUSED',completed:1,total:3}};},{caseId:'c',documentId:'d',expectedVersion:1});
+ assert.equal(stuck.state,'PAUSED');assert.equal(m,2);
+ const stopped=await readInvoiceToEnd(async()=>null,{caseId:'c',documentId:'d',expectedVersion:1});assert.equal(stopped.state,'STOPPED');
 });
