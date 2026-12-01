@@ -36,12 +36,12 @@ test('assigns distinct colour themes (price yellow, detail blue, qty red, matche
  assert.equal(rice.priceDiffers,true);
  assert.equal(rice.defaultMark,'FOLLOW');
 
- // Line 1 has wording diff (detail blue).
+ // Line 1 differs only in supplier wording: shown in details, not a problem by itself.
  const noodles=table.ordered[1];
- assert.equal(noodles.issueTheme,'detail');
- assert.equal(noodles.detailMismatch,true);
+ assert.equal(noodles.issueTheme,'matched');
+ assert.equal(noodles.detailMismatch,false);
  assert.equal(noodles.nameDiffers,true);
- assert.ok(noodles.statusLabel.includes('ID / Name'));
+ assert.ok(!noodles.statusLabel.includes('ID / Name'));
 
  // Line 2 has damage reported by staff (qty red).
  const soy=table.ordered[2];

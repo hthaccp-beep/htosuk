@@ -1,5 +1,6 @@
 import {confirmedBlankReview,isBlankRowCandidate} from './invoice-blank-review.ts';
 import type {InvoiceCase} from './invoice-case.ts';
+import {rememberedFor,sameWording} from './invoice-supplier-memory.ts';
 
 /** Document facts only. Null means unreadable/not printed, never zero. */
 export interface ExtractedInvoiceRow {
@@ -107,8 +108,11 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
    const confirmed=confirmedBlankReview(record,documentId,source);
    return {source,candidateIds:[],mayUseFigures:false,unitReviewRequired:false,blankReviewRequired:!confirmed,blankConfirmed:!!confirmed,warnings:confirmed?['Accounts confirmed this original row is blank and not charged. Delivery and out-of-stock status are unchanged.']:[...source.uncertain,'Check the original: confirm this row is blank and not charged, or keep it on hold.']};
   }
-  const candidates=record.lines.filter(l=>(source.code?!!l.code&&norm(l.code)===norm(source.code):norm(l.name)===norm(source.description))&&(!source.orderReference||norm(l.orderId)===norm(source.orderReference)));
-  const exact=candidates.filter(l=>!!source.unit&&unit(l.unit)===unit(source.unit)),line=exact.length===1?exact[0]:undefined;
+  // Same code, same wording once supplier formatting is ignored, or wording Accounts confirmed before for this supplier.
+  const sameOrder=(l:InvoiceCase['lines'][number])=>!source.orderReference||norm(l.orderId)===norm(source.orderReference);
+  const remembered=record.lines.filter(l=>sameOrder(l)&&!!rememberedFor(record,source,l));
+  const candidates=remembered.length?remembered:record.lines.filter(l=>(source.code?!!l.code&&norm(l.code)===norm(source.code):norm(l.name)===norm(source.description)||sameWording(l.name,source.description))&&sameOrder(l));
+  const exact=remembered.length?remembered:candidates.filter(l=>!!source.unit&&unit(l.unit)===unit(source.unit)),line=exact.length===1?exact[0]:undefined;
   const notes=[...source.uncertain];
   if(!line)notes.push(candidates.length?'Ambiguous product or unit/pack mismatch; no conversion assumed.':'No exact product match; select the correct order item.');
   if(source.quantity===null)notes.push('Quantity unreadable or absent.');
@@ -138,7 +142,8 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
 export function attachInvoiceExtraction(record:InvoiceCase,documentId:string,input:unknown):InvoiceCase {
  if(!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED'))throw new Error('This review is not open for automatic invoice reading.');
  const draft=matchInvoiceExtraction(record,documentId,input);
- return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft}};
+ const memory=(record.extraction as {supplierMemory?:unknown}).supplierMemory;
+ return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft,...(Array.isArray(memory)&&memory.length?{supplierMemory:memory as never}:{})}};
 }
 
 export function invoiceExtractionDraft(record:InvoiceCase):InvoiceExtractionDraft|null {

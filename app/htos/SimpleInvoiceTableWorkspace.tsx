@@ -10,10 +10,13 @@ import {CaseDocuments,DocumentUpload,InvoiceField as Field,useInvoiceCase,useInv
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
 import {InvoiceReadingPanel} from './InvoiceReadingPanel';
 import {InvoiceAutoRead} from './InvoiceAutoRead';
-import {invoiceIssueList} from '../../shared/invoice-issue-list';
+import {invoiceIssueList,type InvoiceIssueItem} from '../../shared/invoice-issue-list';
+import {supplierMemory} from '../../shared/invoice-supplier-memory';
+import {defaultInvoiceCheckSettings,sanitiseInvoiceCheckSettings,type InvoiceCheckSettings} from '../../shared/invoice-check-settings';
+import {InvoiceCheckResult} from './InvoiceCheckResult';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
-import {Button,Heading,Tag,day,money} from './ui';
+import {Button,Heading,Tag,api,day,money} from './ui';
 import {Check,ChevronDown,ChevronUp,Copy,FileText,PanelRightClose,PanelRightOpen,X} from 'lucide-react';
 import './invoice-cases.css';
 
@@ -58,6 +61,17 @@ function rowVisual(r:SimpleOrderedRow & {status:string;mark:SimpleTableMark}){
   matched:{rowClass:'ic-simple-row-matched',statusColor:'#286246'},
  };
  return themeMap[r.issueTheme];
+}
+
+/** Invoice net, the billed lines and the order in one line, each compared with the invoice. */
+function TotalsLine({invoiceNetPence,linesPence,orderPence}:{invoiceNetPence?:number;linesPence?:number;orderPence?:number}){
+ if(invoiceNetPence==null&&linesPence==null)return null;
+ const tone=(value?:number)=>value==null||invoiceNetPence==null?'unknown':value===invoiceNetPence?'ok':'bad';
+ return <dl className="ic-totals-line" aria-label="Totals check">
+  <div><dt>Invoice net</dt><dd>{invoiceNetPence!=null?money(invoiceNetPence/100):'not read'}</dd></div>
+  <div className={`is-${tone(linesPence)}`}><dt>Lines add up to</dt><dd><span className="ic-dot" aria-hidden="true"/>{linesPence!=null?money(linesPence/100):'—'}</dd></div>
+  <div className={`is-${orderPence==null?'unknown':tone(orderPence)==='ok'?'ok':'warn'}`}><dt>Order value</dt><dd><span className="ic-dot" aria-hidden="true"/>{orderPence!=null?money(orderPence/100):'—'}</dd></div>
+ </dl>;
 }
 
 export function SimpleInvoiceTableWorkspace({
@@ -226,7 +240,16 @@ export function SimpleInvoiceTableWorkspace({
   }
  },[]);
 
- const model=useMemo(()=>record?buildSimpleInvoiceTable(record,products):null,[record,products]);
+ const [checkSettings,setCheckSettings]=useState<InvoiceCheckSettings>(defaultInvoiceCheckSettings);
+ const [proposedPrices,setProposedPrices]=useState<Record<string,boolean>>({});
+ useEffect(()=>{
+  let active=true;
+  request({action:'invoice-case-check-settings'}).then(r=>{if(active&&r?.settings)setCheckSettings(sanitiseInvoiceCheckSettings(r.settings));}).catch(()=>{/* Defaults apply; the check still works. */});
+  return()=>{active=false;};
+ },[request]);
+ const [duplicate,setDuplicate]=useState<{caseId:string;reference:string}|null>(null);
+ const autoApproveTried=useRef('');
+ const model=useMemo(()=>record?buildSimpleInvoiceTable(record,products,checkSettings):null,[record,products,checkSettings]);
 
  const effectiveOrdered=useMemo(()=>{
   if(!model)return [];
@@ -310,6 +333,43 @@ export function SimpleInvoiceTableWorkspace({
    : null,
   [record,effectiveOrdered],
  );
+
+ // Early duplicate warning for the invoice number on screen (saving still blocks a true duplicate).
+ const refForCheck=invoiceRef.trim();
+ useEffect(()=>{
+  if(!record?.id||!refForCheck||record.status==='APPROVED'){setDuplicate(null);return;}
+  let active=true;
+  const timer=window.setTimeout(()=>{
+   request({action:'invoice-case-reference-check',caseId:record.id,reference:refForCheck}).then(r=>{if(active)setDuplicate(r?.duplicate||null);}).catch(()=>{if(active)setDuplicate(null);});
+  },400);
+  return()=>{active=false;window.clearTimeout(timer);};
+ },[record?.id,record?.status,refForCheck,request]);
+
+ // Owner setting: approve on opening when every item, price, quantity and total matches. Tried once per invoice.
+ const autoEligible=!!record&&!!model&&checkSettings.autoApprove&&!preview&&!busy&&!autoReading&&!uploadPending
+  &&record.status!=='APPROVED'&&!record.claim&&!record.credits.length&&!record.laterReceipts?.some(r=>r.status==='PENDING')
+  &&!!invoiceExtractionDraft(record)&&record.receipt.issues.length===0&&!record.receipt.statuses.includes('OTHER')
+  &&effectiveUnmatched.length===0&&invoiceIssueList(effectiveOrdered,effectiveUnmatched).allMatched
+  &&effectiveOrdered.every(r=>r.receiveBilledQty===r.orderQty&&r.receiveQty===r.orderQty&&r.orderPrice!=null&&r.receivePrice!=null&&!r.priceDiffers&&!r.needsMatchConfirm)
+  &&totalsCheck.allOrderedBilledKnown&&totalsCheck.linesPlusAdjustmentMatchesNet&&totalsCheck.netPlusVatMatchesGross
+  &&!!invoiceRef.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate.trim())&&!duplicate;
+ useEffect(()=>{
+  if(!autoEligible||!record||autoApproveTried.current===record.id)return;
+  autoApproveTried.current=record.id;
+  void (async()=>{
+   try{
+    const saved=await run({action:'invoice-case-command',command:{...buildSavePayload(record,{matchingVerified:true,totalsVerified:true,acceptAll:true}),kind:'save-review',expectedVersion:record.version,requestId:crypto.randomUUID()}});
+    if(!saved?.record)return;
+    const approved=await run({action:'invoice-case-command',command:{kind:'approve-invoice',auto:true,expectedVersion:saved.record.version,requestId:crypto.randomUUID()}});
+    if(approved?.record){syncFromRecord(approved.record,true);setNotice('Everything matched the order, so this invoice was approved automatically (owner setting).');}
+    else syncFromRecord(saved.record,false);
+   }catch(e:any){
+    setLocalError('Automatic approval did not finish: '+(e?.message||'please check and approve by hand.'));
+   }
+  })();
+  // buildSavePayload reads the current screen; the guard above runs this once per invoice.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[autoEligible,record?.id]);
 
  if(!record||!model||!claimSummary){
   return <>
@@ -401,6 +461,41 @@ export function SimpleInvoiceTableWorkspace({
   });
  };
 
+ /** One tap per first-time supplier wording. Local Accept/Follow choices and typed figures stay on screen. */
+ const confirmMatches=async(pairs:{item:InvoiceIssueItem;lineId:string}[])=>{
+  if(locked||!pairs.length)return;
+  setLocalError('');
+  let version=record.version,done=0;
+  for(const {item,lineId} of pairs){
+   if(!item.confirm)continue;
+   const result=await run({action:'invoice-case-command',command:{kind:'confirm-supplier-match',page:item.confirm.page,row:item.confirm.row,lineId,expectedVersion:version,requestId:crypto.randomUUID()}});
+   if(!result?.record)break;
+   version=result.record.version;done++;
+  }
+  if(done)setNotice(done===1?'Matched and remembered for this supplier.':`${done} items matched and remembered for this supplier.`);
+ };
+
+ const forgetWording=async(key:string)=>{
+  const result=await command('forget-supplier-match',{key});
+  if(result?.record)setNotice('That supplier wording will no longer be matched automatically.');
+ };
+
+ /** Accepting a price rise can propose the new agreed price; Price desk approval still applies. */
+ const proposeAgreedPrice=async(item:InvoiceIssueItem)=>{
+  const line=record.lines.find(l=>l.id===item.lineId);
+  if(!line||!item.priceRise)return;
+  setLocalError('');
+  const field=line.id.endsWith(':pack')?'newPackPrice':'newCasePrice';
+  const noticeId=('pcn_inv_'+record.id+'_'+line.productId+'_'+field).replace(/[^\w-]/g,'_').slice(0,200);
+  try{
+   await api('/api/admin/price-change',{action:'PROPOSE_NOTICE',noticeId,supplierId:record.supplierId,source:'INVOICE_SCAN',reason:`Invoice ${invoiceRef.trim()||record.invoiceReference||record.id}: billed ${money(item.priceRise.billed)}, agreed ${money(item.priceRise.agreed)}`,effectiveDate:invoiceDate.trim()||undefined,items:[{productId:line.productId,[field]:item.priceRise.billed}]});
+   setProposedPrices(p=>({...p,[item.id]:true}));
+   setNotice(`${line.name}: new price ${money(item.priceRise.billed)} sent to Price desk for approval.`);
+  }catch(e:any){
+   setLocalError(e?.message||'Could not send the new price for approval.');
+  }
+ };
+
  const copyRefToClipboard=async()=>{
   const value=invoiceRef.trim()||record.invoiceReference;
   if(!value)return;
@@ -428,7 +523,7 @@ export function SimpleInvoiceTableWorkspace({
   return null;
  };
 
- const buildSavePayload=(current:InvoiceCase)=>{
+ const buildSavePayload=(current:InvoiceCase,overrides:{matchingVerified?:boolean;totalsVerified?:boolean;acceptAll?:boolean}={})=>{
   const docId=invoiceDocId||current.invoiceDocumentId||current.documents.find(d=>d.kind==='INVOICE')?.id||'';
   if(!docId)throw new Error('Choose the original invoice document before saving.');
   if(!invoiceRef.trim())throw new Error('Enter the supplier invoice reference.');
@@ -439,7 +534,7 @@ export function SimpleInvoiceTableWorkspace({
    const row=effectiveOrdered.find(r=>r.lineId===orig.id);
    const billedQty=row?.receiveBilledQty??row?.receiveQty??orig.ordered;
    const billedPrice=row?.receivePrice??orig.expectedPrice;
-   const mark=row?.mark??'FOLLOW';
+   const mark=overrides.acceptAll?'DONE':row?.mark??'FOLLOW';
    const claimable=mark==='FOLLOW'&&(row?.creditEstimatePence??0)>0;
    const resolution=mark==='DONE'?'ACCEPT':row?.status==='Hold'?'HOLD':claimable?'CLAIM':'ACCEPT';
    const reasonText=(
@@ -472,8 +567,8 @@ export function SimpleInvoiceTableWorkspace({
    invoiceVatPence:vatPence,
    invoiceGrossPence:grossPence,
    adjustmentPence,
-   matchingVerified,
-   totalsVerified,
+   matchingVerified:overrides.matchingVerified??matchingVerified,
+   totalsVerified:overrides.totalsVerified??totalsVerified,
    notes:combinedNotes,
   };
  };
@@ -855,42 +950,27 @@ export function SimpleInvoiceTableWorkspace({
         </div>
        </div>
        <div className="ic-simple-card-body">
-        {issueList.allMatched?(
-         <p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>
-        ):(
-         <>
-          <p className="ic-result-summary">
-           {issueList.openCount>0
-            ?<><strong>{issueList.openCount} {issueList.openCount===1?'problem':'problems'} to follow up</strong>{issueList.estimatePence>0&&<> · estimated claim <strong>{money(issueList.estimatePence/100)}</strong></>}</>
-            :<strong>All problems accepted</strong>}
-           {issueList.acceptedCount>0&&issueList.openCount>0&&<> · {issueList.acceptedCount} accepted</>}
-          </p>
-          <ul className="ic-result-list">
-           {issueList.items.map(item=>(
-            <li key={item.id} className={item.mark==='DONE'?'is-accepted':'is-open'}>
-             <div className="ic-result-text">
-              <strong>{item.name}</strong>
-              {item.problems.map(problem=><span key={problem}>{problem}</span>)}
-             </div>
-             <div className="ic-simple-mark" role="group" aria-label={`Decision for ${item.name}`}>
-              {(['DONE','FOLLOW'] as const).map(choice=>(
-               <button
-                key={choice}
-                type="button"
-                className={choice==='DONE'?'done':'follow'}
-                disabled={locked}
-                aria-pressed={item.mark===choice}
-                onClick={()=>{setDirty(true);setEdits(prev=>({...prev,[item.id]:{...prev[item.id],mark:choice}}));}}>
-                {choice==='DONE'?'Accept':'Follow up'}
-               </button>
-              ))}
-             </div>
-            </li>
-           ))}
-          </ul>
-          <p className="ic-step-note">Accept means the difference is fine. Follow up keeps it open, and money differences go into the supplier claim.</p>
-         </>
-        )}
+        {issueList.allMatched&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
+        {duplicate&&<p role="alert" className="h-notice error">Invoice {duplicate.reference} from this supplier is already recorded on order {duplicate.caseId}. Check it is not a duplicate before going further.</p>}
+        <TotalsLine
+         invoiceNetPence={netPence}
+         linesPence={totalsCheck.allOrderedBilledKnown?totalsCheck.orderedLineBilledSumPence+totalsCheck.unmatchedExtraSumPence+adjustmentPence:undefined}
+         orderPence={record.lines.every(l=>l.expectedPrice!=null)?record.lines.reduce((s,l)=>s+Math.round(l.ordered*(l.expectedPrice||0)*100),0):undefined}
+        />
+        {checkSettings.autoApprove&&!locked&&!issueList.allMatched&&<p className="ic-step-note">Automatic approval is on, but this invoice has differences, so it needs your check.</p>}
+        <InvoiceCheckResult
+         list={issueList}
+         locked={locked}
+         busy={busy}
+         lines={record.lines.map(l=>({id:l.id,name:l.name,unit:l.unit}))}
+         memory={supplierMemory(record)}
+         proposed={proposedPrices}
+         onMark={(ids,mark)=>{setDirty(true);setEdits(prev=>{const next={...prev};for(const id of ids)next[id]={...next[id],mark};return next;});}}
+         onConfirm={pairs=>void confirmMatches(pairs)}
+         onProposePrice={item=>void proposeAgreedPrice(item)}
+         onForget={key=>void forgetWording(key)}
+         onOpenScan={()=>jumpToTarget('READING')}
+        />
         <button type="button" className="ic-simple-text-toggle" aria-expanded={showDetails} aria-controls="ic-full-details" onClick={()=>setShowDetails(v=>!v)}>
          {showDetails?'Hide full details':'Show full details (invoice totals, scan review and full item table)'}
          {showDetails?<ChevronUp size={14}/>:<ChevronDown size={14}/>}

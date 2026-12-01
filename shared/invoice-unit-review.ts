@@ -1,5 +1,6 @@
 import type {InvoiceCase} from './invoice-case.ts';
 import {invoiceExtractionDraft,matchInvoiceExtraction,type ExtractedInvoiceRow} from './invoice-extraction.ts';
+import {forgetWording,invoiceUnitKey,rememberWording,sameUnit,supplierMemory} from './invoice-supplier-memory.ts';
 
 export interface InvoiceUnitReview {documentHash:string;page:number;row:number;lineId:string;quantity:number;unitPrice:number;unit:string;reason:string;by:string;at:string;manualProductMatch?:boolean}
 export interface InvoiceExtraReview {documentId:string;documentHash:string;page:number;row:number;source:string;decision:'LEAVE_UNMATCHED'|'SUPPLIER_ITEM';supplierProductId?:string;reason:string;by:string;at:string}
@@ -78,4 +79,31 @@ export function confirmInvoiceRowUnits(record:InvoiceCase,input:any,by:string,at
  const confirmation:InvoiceUnitReview={documentHash:saved.documentHash,page:input.page,row:input.row,lineId:line.id,quantity,unitPrice,unit:line.unit,reason,by,at,...(manualProductMatch?{manualProductMatch:true}:{})};
  return {...record,matchingVerified:false,totalsVerified:false,extraction:{...record.extraction,unitReviews:[...currentUnitReviews(record).filter(r=>r.page!==input.page||r.row!==input.row),confirmation]},
   lines:record.lines.map(l=>l.id===line.id?{...l,invoiceQuantity:quantity,invoicePrice:unitPrice,reviewed:false,resolution:'PENDING',reason:''}:l)};
+}
+
+/**
+ * One-tap Accounts confirmation: "this printed row is that ordered item, in the unit we ordered".
+ * Uses the printed quantity and price as they are (no conversion) and remembers the wording for this supplier.
+ */
+export function confirmSupplierMatch(record:InvoiceCase,input:any,by:string,at:string):InvoiceCase {
+ const saved=invoiceExtractionDraft(record);
+ if(!saved)throw new Error('Read the current original document first.');
+ const draft=matchInvoiceExtraction(record,saved.documentId,saved.extracted);
+ const row=draft.rows.find(r=>r.source.page===input?.page&&r.source.row===input?.row);
+ const line=record.lines.find(l=>l.id===input?.lineId);
+ if(!row||!line)throw new Error('Choose the invoice row and the ordered item it matches.');
+ if(row.lineId&&row.lineId!==line.id&&!row.unitReviewRequired)throw new Error('This invoice row is already matched to another item.');
+ const {quantity,unitPrice,netAmount}=row.source;
+ if(quantity===null||unitPrice===null||netAmount===null)throw new Error('The quantity, price or line amount is not readable. Check this row in scan review.');
+ if(row.source.weightQuantity!=null||row.source.priceUnit&&invoiceUnitKey(row.source.priceUnit)!==invoiceUnitKey(row.source.unit))throw new Error('This row is priced by weight or a different unit. Check it in scan review.');
+ if(row.source.unit&&invoiceUnitKey(row.source.unit)&&!sameUnit(row.source.unit,line.unit)&&input.sameUnit!==true)throw new Error(`The invoice unit (${row.source.unit}) is different from the order unit (${line.unit}). Check it in scan review.`);
+ const next=row.unitReviewRequired
+  ?confirmInvoiceRowUnits(record,{page:row.source.page,row:row.source.row,lineId:line.id,quantity,unitPrice,productConfirmed:true,reason:`Accounts confirmed "${row.source.description.slice(0,120)}" is ${line.name.slice(0,120)}, invoiced in the ordered unit (${line.unit}).`},by,at)
+  :record;
+ return {...next,extraction:{...next.extraction,supplierMemory:rememberWording(supplierMemory(record),row.source,line,by,at)}};
+}
+
+export function forgetSupplierMatch(record:InvoiceCase,input:any):InvoiceCase {
+ if(typeof input?.key!=='string'||!supplierMemory(record).some(e=>e.key===input.key))throw new Error('That remembered wording was not found.');
+ return {...record,extraction:{...record.extraction,supplierMemory:forgetWording(supplierMemory(record),input.key)}};
 }

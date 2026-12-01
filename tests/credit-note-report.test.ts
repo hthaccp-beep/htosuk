@@ -70,7 +70,8 @@ test('follow-up shows days waiting, period totals and an Accounts to-do list, ol
  const out=creditNoteReport([r],month,'2026-11-20');
  assert.equal(out.followUps[0].ageDays,50);
  assert.deepEqual(out.summary,{creditCount:1,creditNetPence:1800,creditNetComplete:true,claimsSent:0,claimsSentNetPence:0});
- assert.equal(out.todo[0].status,'Credit note waiting for manager approval');assert.equal(out.todo[0].ageDays,3);
+ const approval=out.todo.find(t=>t.status==='Credit note waiting for manager approval')!;assert.equal(approval.ageDays,3);
+ assert.equal(out.todo[0].status,'Chase supplier: no credit note yet');
  const october=creditNoteReport([r],creditReportPeriod('2026-10-05','monthly')!,'2026-11-20');
  assert.equal(october.summary.claimsSent,1);assert.equal(october.summary.claimsSentNetPence,3600);
  const hold=sampleReviewed('hold-sample');hold.status='HOLD';hold.holdReason='Waiting for delivery note';hold.holdOwner='Sam';hold.holdUntil='2026-11-18';hold.updatedAt='2026-11-10T09:00:00Z';
@@ -80,4 +81,21 @@ test('follow-up shows days waiting, period totals and an Accounts to-do list, ol
  assert.equal(todo[0].overdue,true);assert.match(todo[0].note!,/Waiting for delivery note · Person: Sam · Follow up by 2026-11-18/);
  assert.equal(todo[1].ageDays,1);
  const draft=fixture();draft.claim!.state='DRAFT';assert.equal(creditNoteReport([draft],month,'2026-11-20').followUps[0].status,'Waiting for manager approval');
+});
+test('a sent claim with no credit after 7 days becomes a chase reminder; the scorecard rates each supplier',()=>{
+ const r=fixture();
+ r.credits=[{...r.credits[0],status:'APPROVED',approvedAt:'2026-11-17T12:00:00Z',lines:[{lineId:r.lines[0].id,netPence:1000}]}];
+ r.invoiceDate='2026-11-10';
+ const fresh=sampleReviewed('credit-report-clean');fresh.invoiceDate='2026-11-12';delete (fresh as any).claim;fresh.credits=[];fresh.receipt.issues=[];
+ fresh.lines=fresh.lines.map(l=>({...l,received:l.ordered,invoiceQuantity:l.ordered,invoicePrice:l.expectedPrice,resolution:'ACCEPT' as const}));
+ const out=creditNoteReport([r,fresh],{from:'2026-11-01',to:'2026-11-30'},'2026-11-20');
+ const chase=out.todo.find(t=>t.id.endsWith(':chase'))!;
+ assert.equal(chase.status,'Chase supplier: no credit note yet');assert.equal(chase.overdue,true);assert.equal(chase.ageDays,50);assert.equal(chase.netPence,3600);
+ // Not yet a week: no reminder.
+ const recent=fixture();recent.claim!.sentAt='2026-11-18T10:00:00Z';
+ assert.ok(!creditNoteReport([recent],period,'2026-11-20').todo.some(t=>t.id.endsWith(':chase')));
+ assert.equal(out.scorecard.length,1);
+ const s=out.scorecard[0];
+ assert.equal(s.supplier,r.supplierName);assert.equal(s.invoices,2);assert.equal(s.withProblems,1);assert.equal(s.problemPercent,50);
+ assert.equal(s.creditedPence,1000);assert.equal(s.avgDaysToCredit,47);assert.equal(s.claimedPence,0);
 });
