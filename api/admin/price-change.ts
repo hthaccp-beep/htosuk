@@ -17,7 +17,7 @@ export async function priceChangeApiHandler(req:Request,res:Response):Promise<vo
    const [profile,roleDoc,noticeDoc]=await Promise.all([tx.get(adminDb.collection('users').doc(uid)),tx.get(adminDb.collection('settings').doc('role_permissions')),tx.get(adminDb.collection('price_change_notices').doc(noticeId))]);
    const user={...profile.data(),id:uid} as any,roles=roleDoc.data()?.map;
    const proposing=body.action==='PROPOSE_NOTICE';
-   const allowed=proposing?(checkUserActionPermission(user,'manage_products',roles)||checkUserActionPermission(user,'scan_invoices',roles)):checkUserActionPermission(user,'approve_price_changes',roles);
+   const allowed=proposing?(checkUserActionPermission(user,'manage_products',roles)||checkUserActionPermission(user,'manage_new_items',roles)||checkUserActionPermission(user,'scan_invoices',roles)):checkUserActionPermission(user,'approve_price_changes',roles);
    if(!allowed||!hasSupplierScope(user,body.supplierId))throw new PriceOperationError(403,'You cannot change this supplier’s prices.');
    const notice=noticeDoc.exists?{...noticeDoc.data(),id:noticeId} as any:null;
    if(proposing&&(!Array.isArray(body.items)||body.items.length!==1))throw new PriceOperationError(400,'Submit one reviewed product per proposal.');

@@ -77,7 +77,10 @@ service cloud.firestore {
     // 1. Master Data (Read: Active Users | Write: Active Admins & Managers)
     match /products/{doc} {
       allow read: if canAction('view_prices') && supplierAuthorized(resource.data.supplierId);
-      allow create: if (canAction('manage_products') || canAction('manage_new_items')) && supplierAuthorized(request.resource.data.supplierId);
+      // Only the workspace owner sets a new product's price directly; everyone else
+      // proposes it through the server so it goes through price approval.
+      allow create: if (canAction('manage_products') || canAction('manage_new_items')) && supplierAuthorized(request.resource.data.supplierId) &&
+                       (hasActiveRole('CREATOR') || !request.resource.data.keys().hasAny(['casePrice','packPrice']));
       allow delete: if canAction('manage_products') && supplierAuthorized(resource.data.supplierId);
       allow update: if canAction('manage_products') && supplierAuthorized(resource.data.supplierId) && request.resource.data.supplierId == resource.data.supplierId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['casePrice','packPrice']);
     }

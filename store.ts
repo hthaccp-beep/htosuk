@@ -13,6 +13,7 @@ import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, getDocs, query, 
 import { signOut } from 'firebase/auth';
 import { incomingOrderSupplierIds, historyOrderPartitions, orderScopeKey } from './shared/order-scope.ts';
 import {coalescePending} from './shared/pending-request.ts';
+import {newProductPricesNeedApproval,splitNewProductPrices} from './shared/new-product-pricing.ts';
 import { scopedOrderQuery } from './utils/orderQueries.ts';
 
 let supplierOrderSaving=false;
@@ -93,7 +94,7 @@ export interface AppState {
   
   updateProduct: (product: Product) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
-  addProduct: (product: Product) => Promise<void>;
+  addProduct: (product: Product) => Promise<{ pendingApproval: boolean }>;
 
   updateUser: (user: User) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
@@ -526,7 +527,22 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         displayOrder = maxOrder + 1000;
     }
     const finalProduct = { ...product, displayOrder };
-    await setDoc(doc(db, 'products', finalProduct.id), sanitizePersistencePayload(finalProduct));
+    if (!newProductPricesNeedApproval(store.currentUser)) {
+      await setDoc(doc(db, 'products', finalProduct.id), sanitizePersistencePayload(finalProduct));
+      return { pendingApproval: false };
+    }
+    // Non-owners: save without a price, then propose the price for approval.
+    const { product: unpriced, proposal } = splitNewProductPrices(finalProduct);
+    await setDoc(doc(db, 'products', finalProduct.id), sanitizePersistencePayload(unpriced as Product));
+    if (!proposal) return { pendingApproval: false };
+    const token = await auth?.currentUser?.getIdToken();
+    const response = token ? await fetch('/api/admin/price-change', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'PROPOSE_NOTICE', supplierId: finalProduct.supplierId, noticeId: `pcn_new_${finalProduct.id}`, reason: 'New product price', items: [{ productId: finalProduct.id, ...proposal }] }),
+    }).catch(() => null) : null;
+    if (!response?.ok) throw Object.assign(new Error('The product was added without a price, but its price could not be sent for approval. Propose the price from Catalogue → Price approvals.'), { code: 'PRICE_PROPOSAL_FAILED' });
+    return { pendingApproval: true };
   },
 
   updateProduct: async (product) => {
@@ -1019,7 +1035,12 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     }
 
     if (resolution === 'ADDED' && productData) {
-      await store.addProduct(productData as Product);
+      // The product is saved before its price proposal; record the notice either way so it is not added twice.
+      let proposalError: unknown = null;
+      await store.addProduct(productData as Product).catch(error => {
+        if (error?.code !== 'PRICE_PROPOSAL_FAILED') throw error;
+        proposalError = error;
+      });
       await updateDoc(doc(db, 'new_item_notices', noticeId), {
         status: 'ADDED',
         createdProductId: productData.id,
@@ -1028,6 +1049,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         reviewedAt: new Date().toISOString(),
         notes: notes || '',
       });
+      if (proposalError) throw proposalError;
     } else if (resolution === 'LINKED' && linkedProductId) {
       if (productData) {
         const existing = store.products.find(p => p.id === linkedProductId);
