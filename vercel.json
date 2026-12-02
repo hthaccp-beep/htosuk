@@ -31,6 +31,7 @@
       "destination": "/index.html"
     }
   ],
+  "crons": [{"path": "/api/admin/workspace?job=kitchen-reminders", "schedule": "0 19 * * *"}],
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",

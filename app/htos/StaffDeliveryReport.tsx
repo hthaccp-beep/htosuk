@@ -1,6 +1,7 @@
 import {StaffReportSummary} from './StaffUploadSummary';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
+import {DeliveryTemperatures} from './DeliveryTemperatures';
 import React,{useEffect,useState} from 'react';
 import {InvoicePhotoPreparation} from './InvoicePhotoPreparation';
 import {useCheckWorkflow} from './CheckWorkflow';
@@ -104,6 +105,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      </section>)}
     </section>
    </fieldset></details>
+   <DeliveryTemperatures orderId={order.id}/>
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanBusy&&'⏳ '}{scanStatus}</p>}
