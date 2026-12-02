@@ -4,7 +4,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
-  processKinds, documentCategories, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
+  processKinds, documentCategories, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage,
 } from '../shared/kitchen-safety.ts';
@@ -170,9 +170,9 @@ function finishRecord(ctx:Ctx, record:KitchenRecord, branchName:string, actionTi
   }
   if (record.exception) {
     if (record.immediateAction.length<3) throw new KitchenError('Something needs attention. Describe what you did straight away before saving.');
-    const action:CorrectiveAction = {id:`a_${record.id}`,branchId:record.branchId,branchName,recordId:record.id,title:actionTitle,status:'OPEN',month:londonDate(ctx.now).slice(0,7),
+    const action:CorrectiveAction = {id:`a_${record.id}`,branchId:record.branchId,branchName,recordId:record.id,title:actionTitle,status:'OPEN',stage:'OPEN',month:londonDate(ctx.now).slice(0,7),
       openedAt:ctx.now,openedBy:ctx.uid,openedByName:ctx.name,closedAt:'',version:1,
-      events:[{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'OPENED',text:record.immediateAction}]};
+      events:[{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'OPENED',text:record.immediateAction,stage:'OPEN'}]};
     record.actionId = action.id;
     ctx.tx.create(ctx.db.doc(`${C.actions}/${action.id}`), clean(action));
   }
@@ -201,8 +201,10 @@ async function saveRecord(ctx:Ctx, body:any) {
     if (!eq || eq.branchId!==branchId || !eq.active || eq.kind==='PROBE') throw new KitchenError('Choose active equipment at this branch.',404);
     const correction = await correctionTarget(ctx,input,branchId,'TEMPERATURE');
     const value = reading(input.reading);
+    // What was measured (air, food or setpoint). Optional so checks saved offline by an older screen still upload.
+    const readingType = input.readingType==null||input.readingType===''?undefined:oneOf(input.readingType,readingTypes,'reading type');
     const record = baseRecord(ctx,id,'TEMPERATURE',branchId,branchName,at,input,correction);
-    Object.assign(record,{equipment:{id:equipmentId,name:eq.name,kind:eq.kind,draftMin:eq.draftMin,draftMax:eq.draftMax},reading:value});
+    Object.assign(record,{equipment:{id:equipmentId,name:eq.name,kind:eq.kind,draftMin:eq.draftMin,draftMax:eq.draftMax},reading:value,...(readingType?{readingType}:{})});
     if (outsideDraft(value,eq.draftMin,eq.draftMax)) record.exceptionReasons.push(`${value}°C is outside the draft limit (awaiting HACCP approval).`);
     if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
     record.exception = record.exceptionReasons.length>0;
@@ -237,7 +239,7 @@ async function saveRecord(ctx:Ctx, body:any) {
 // ---------- cooking, reheating, cooling and probe calibration ----------
 async function processLimits(ctx:Ctx):Promise<ProcessLimits> {
   const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/process_limits`))).data();
-  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
+  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,hotHoldMin:d?.hotHoldMin??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,riceMaxPh:d?.riceMaxPh??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
 }
 async function probeFor(ctx:Ctx, value:unknown, branchId:string, required:boolean) {
   if (!value) { if (required) throw new KitchenError('Choose the probe being checked.'); return {probeId:'',probeName:''}; }
@@ -271,10 +273,14 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
     if (batch.version!==p.expectedVersion) throw new KitchenError('Someone else added a reading to this batch. Reopen it; nothing has been saved.',409);
     const elapsed = Math.round((Date.parse(at)-Date.parse(batch.startedAt))/60000);
     if (elapsed<0) throw new KitchenError('This reading is earlier than the start of cooling.');
+    const last = batch.steps[batch.steps.length-1];
+    if (last && Date.parse(at)<=Date.parse(last.at)) throw new KitchenError('Each cooling reading must be later than the one before it.');
     const overTime = limits.coolingMaxMinutes!=null && elapsed>limits.coolingMaxMinutes;
     const overTemp = outsideDraft(value,null,limits.coolingTargetMax);
     if (step==='FINAL' && overTemp) record.exceptionReasons.push(`${value}°C at the end of cooling is above the draft target (awaiting HACCP approval).`);
     if (overTime && overTemp) record.exceptionReasons.push(`Still ${value}°C after ${elapsed} minutes, longer than the draft cooling time (awaiting HACCP approval).`);
+    // Food that is cooling should not get warmer. This needs no approved limit, so it always flags.
+    if (last && value>last.reading) record.exceptionReasons.push(`Temperature went up from ${last.reading}°C to ${value}°C since the last reading.`);
     if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
     record.exception = record.exceptionReasons.length>0;
     record.process = {kind,product:batch.product,batch:batch.batch,method:batch.method,probeId,probeName,reading:value,reading2:null,step,coolingId,elapsedMinutes:elapsed,
@@ -287,6 +293,23 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
   }
   const correction = await correctionTarget(ctx,input,branchId,'PROCESS');
   record.correctsRecordId = correction.correctsRecordId; record.correctionReason = correction.correctionReason;
+  if (kind==='RICE_PH') {
+    const ph = typeof p.reading==='number'?p.reading:Number(p.reading===''||p.reading==null?NaN:p.reading);
+    if (!Number.isFinite(ph) || ph<0 || ph>14) throw new KitchenError('pH must be a number between 0 and 14.');
+    const temp = reading(p.reading2,'Rice temperature');
+    const acidifiedAt = p.acidifiedAt?observedAt(p.acidifiedAt,ctx.now):'';
+    if (!acidifiedAt) throw new KitchenError('Enter the time the rice was acidified.');
+    if (Date.parse(acidifiedAt)>Date.parse(at)) throw new KitchenError('The pH reading cannot be before the rice was acidified.');
+    const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
+    const max = limits.riceMaxPh;
+    const phValue = Math.round(ph*100)/100;
+    if (max!=null && phValue>max) record.exceptionReasons.push(`pH ${phValue} is above the draft maximum of ${max} (awaiting HACCP approval).`);
+    record.process = {kind,product:'Sushi rice',batch:text(p.batch,'Batch',60,true),method:text(p.method,'pH strips or meter used',120,true),probeId,probeName,reading:phValue,reading2:temp,
+      session:oneOf(p.session,sessions,'session (AM or PM)'),acidifiedAt,calibrationRef:text(p.calibrationRef,'Meter calibration reference',120),draftMin:null,draftMax:max,draftMaxMinutes:null,draftTolerance:null};
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`Sushi rice ${record.process.batch}: needs follow-up`)};
+  }
   const value = reading(p.reading, kind==='PROBE_CALIBRATION'?'Iced water reading':'Core temperature');
   if (kind==='PROBE_CALIBRATION') {
     const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,true);
@@ -294,11 +317,15 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
     const tol = limits.probeTolerance;
     if (tol!=null && Math.abs(value)>tol) record.exceptionReasons.push(`Iced water read ${value}°C, outside the draft tolerance of ±${tol}°C (awaiting HACCP approval).`);
     if (tol!=null && boil!=null && Math.abs(boil-100)>tol) record.exceptionReasons.push(`Boiling water read ${boil}°C, outside the draft tolerance of ±${tol}°C (awaiting HACCP approval).`);
-    record.process = {kind,product:'',batch:'',method:'',probeId,probeName,reading:value,reading2:boil,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:tol};
+    // Optional so probe checks queued offline by an older screen still upload.
+    const outcome = p.outcome==null||p.outcome===''?undefined:oneOf(p.outcome,probeOutcomes,'probe outcome');
+    if (outcome==='HELD') record.exceptionReasons.push('Probe held for a manager to check.');
+    if (outcome==='REMOVED') record.exceptionReasons.push('Probe removed from use.');
+    record.process = {kind,product:'',batch:'',method:text(p.method,'Reference method',120),probeId,probeName,reading:value,reading2:boil,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:tol,...(outcome?{outcome}:{})};
   } else {
     const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
-    const min = kind==='COOKING'?limits.cookingMin:limits.reheatingMin;
-    if (outsideDraft(value,min,null)) record.exceptionReasons.push(`Core temperature ${value}°C is below the draft minimum (awaiting HACCP approval).`);
+    const min = kind==='COOKING'?limits.cookingMin:kind==='HOT_HOLDING'?limits.hotHoldMin:limits.reheatingMin;
+    if (outsideDraft(value,min,null)) record.exceptionReasons.push(`${kind==='HOT_HOLDING'?'Hot holding':'Core'} temperature ${value}°C is below the draft minimum (awaiting HACCP approval).`);
     record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:'',probeId,probeName,reading:value,reading2:null,draftMin:min,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
   }
   if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
@@ -350,8 +377,10 @@ async function saveProcessLimits(ctx:Ctx, body:any) {
   if (minutes!=null && !(Number.isInteger(minutes) && minutes>0 && minutes<=24*60)) throw new KitchenError('Cooling time must be whole minutes, up to 24 hours.');
   const tol = optionalNumber(body.probeTolerance,'Probe tolerance');
   if (tol!=null && (tol<0 || tol>10)) throw new KitchenError('Probe tolerance must be between 0 and 10°C.');
+  const ph = body.riceMaxPh==null||body.riceMaxPh===''?null:Number(body.riceMaxPh);
+  if (ph!=null && !(Number.isFinite(ph) && ph>0 && ph<14)) throw new KitchenError('Sushi rice draft pH maximum must be between 0 and 14.');
   const next:ProcessLimits = {cookingMin:optionalNumber(body.cookingMin,'Cooking draft minimum'),reheatingMin:optionalNumber(body.reheatingMin,'Reheating draft minimum'),
-    coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+    hotHoldMin:optionalNumber(body.hotHoldMin,'Hot holding draft minimum'),riceMaxPh:ph==null?null:Math.round(ph*100)/100,coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
   audit(ctx,'KS_PROCESS_LIMITS_UPDATED','process_limits','',{...next});
   ctx.tx.set(ctx.db.doc(`${C.settings}/process_limits`),clean({...next,updatedBy:ctx.uid}));
   return {processLimits:next};
@@ -525,7 +554,17 @@ async function deliveryRecord(ctx:Ctx, body:any) {
     seen.add(line.lineId);
     const storage = oneOf<Storage>(l.storage,storageLabels,'storage type');
     const value = reading(l.reading,`${line.name} temperature`);
-    return {lineId:line.lineId,name:line.name,storage,reading:value,exception:outsideDraft(value,null,storage==='CHILLED'?limits.chilledMax:limits.frozenMax)};
+    const reasons:string[] = [];
+    if (outsideDraft(value,null,storage==='CHILLED'?limits.chilledMax:limits.frozenMax)) reasons.push(`${value}°C is outside the draft ${storageLabels[storage].toLowerCase()} limit (awaiting HACCP approval)`);
+    // Receipt details are optional so readings queued offline by an older screen still upload.
+    const pick = <T extends string>(v:unknown, options:Record<T,string>, label:string):T|'' => v==null||v===''?'':oneOf(v,options,`${label} for “${line.name}”`);
+    const useBy = l.useBy==null||l.useBy===''?'':date(l.useBy);
+    const packaging = pick(l.packaging,packagingLabels,'packaging'), thawing = pick(l.thawing,thawingLabels,'thawing check'), decision = pick(l.decision,receiptDecisions,'decision');
+    if (packaging && packaging!=='INTACT') reasons.push(`packaging ${packagingLabels[packaging].toLowerCase()}`);
+    if (thawing==='SUSPECTED') reasons.push('signs of thawing or refreezing');
+    if (decision==='REJECTED'||decision==='HELD') reasons.push(receiptDecisions[decision].toLowerCase());
+    if (useBy && useBy<londonDate(at)) reasons.push(`use-by date ${useBy} has passed`);
+    return {lineId:line.lineId,name:line.name,storage,reading:value,exception:reasons.length>0,batch:text(l.batch,`Batch for “${line.name}”`,60),useBy,packaging,thawing,decision,reasons};
   });
   const tags:Array<{productId:string;storage:Storage}> = [];
   for (const r of readings) {
@@ -534,11 +573,11 @@ async function deliveryRecord(ctx:Ctx, body:any) {
   }
   const record = baseRecord(ctx,id,'DELIVERY_TEMPERATURE',branchId,branchName,at,body,correction);
   Object.assign(record,{orderId,delivery:{orderId,supplierName:String(order.supplierNameSnapshot||''),probeId,probeName:probe?.name||'',lines:readings,draftChilledMax:limits.chilledMax,draftFrozenMax:limits.frozenMax}});
-  record.exceptionReasons = readings.filter(r=>r.exception).map(r=>`${r.name}: ${r.reading}°C is outside the draft ${storageLabels[r.storage].toLowerCase()} limit (awaiting HACCP approval).`);
+  record.exceptionReasons = readings.filter(r=>r.exception).map(r=>`${r.name}: ${r.reasons!.join('; ')}.`);
   if (body.concern===true) record.exceptionReasons.push('Staff raised a concern.');
   record.exception = record.exceptionReasons.length>0;
   for (const tag of tags) ctx.tx.create(ctx.db.doc(`${C.storage}/${tag.productId}`),{storage:tag.storage,setAt:ctx.now,setBy:ctx.uid,setByName:ctx.name,source:id});
-  return {record:finishRecord(ctx,record,branchName,`Delivery from ${record.delivery!.supplierName||'supplier'}: temperature needs follow-up`)};
+  return {record:finishRecord(ctx,record,branchName,`Delivery from ${record.delivery!.supplierName||'supplier'}: needs follow-up`)};
 }
 
 // ---------- setup ----------
@@ -604,6 +643,9 @@ async function review(ctx:Ctx, body:any) {
   ctx.tx.create(ref,clean(result));
   return {review:result};
 }
+// Follow-up stages: Open → In progress / On hold → Awaiting review → Closed (or returned to In progress).
+// Only someone with review access closes, and never the person who sent it for review.
+const STAFF_STAGES:ActionStage[] = ['IN_PROGRESS','ON_HOLD','AWAITING_REVIEW'];
 async function actionUpdate(ctx:Ctx, body:any, close:boolean) {
   if (close) needs(ctx,'review_kitchen_records','Manager review access is required to close a corrective action.');
   else needs(ctx,'record_kitchen_checks');
@@ -613,10 +655,27 @@ async function actionUpdate(ctx:Ctx, body:any, close:boolean) {
   if (!action || !hasBranchScope(ctx.user,action.branchId)) throw new KitchenError('Corrective action not found.',404);
   if (action.version!==body.expectedVersion) throw new KitchenError('This corrective action changed elsewhere. Reopen it.',409);
   if (action.status!=='OPEN') throw new KitchenError('This corrective action is already closed.',409);
+  const current = actionStage(action);
   const note = text(body.text,close?'Outcome':'Note',1000,true);
-  const next:CorrectiveAction = {...action,id,version:action.version+1,events:[...action.events,{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:close?'CLOSED':'NOTE',text:note}],
-    ...(close?{status:'CLOSED',closedAt:ctx.now}:{})};
-  if (close) audit(ctx,'KS_ACTION_CLOSED',id,action.branchId,{recordId:action.recordId});
+  let next:CorrectiveAction;
+  if (close) {
+    if (current!=='AWAITING_REVIEW') throw new KitchenError('Send this action for review before it is closed.',409);
+    const sentBy = [...action.events].reverse().find(e=>e.stage==='AWAITING_REVIEW')?.by;
+    if (sentBy===ctx.uid) throw new KitchenError('Someone other than the person who sent it for review must close this action.',403);
+    next = {...action,id,version:action.version+1,stage:'CLOSED',status:'CLOSED',closedAt:ctx.now,events:[...action.events,{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'CLOSED',text:note,stage:'CLOSED'}]};
+    audit(ctx,'KS_ACTION_CLOSED',id,action.branchId,{recordId:action.recordId});
+  } else if (body.stage==='RETURNED') {
+    needs(ctx,'review_kitchen_records','Manager review access is required to return an action for more work.');
+    if (current!=='AWAITING_REVIEW') throw new KitchenError('Only an action awaiting review can be returned.',409);
+    next = {...action,id,version:action.version+1,stage:'IN_PROGRESS',events:[...action.events,{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'RETURNED',text:note,stage:'IN_PROGRESS'}]};
+    audit(ctx,'KS_ACTION_RETURNED',id,action.branchId,{recordId:action.recordId});
+  } else {
+    const stage = body.stage==null||body.stage===''?current:oneOf(body.stage,actionStages,'stage') as ActionStage;
+    if (stage!==current && !STAFF_STAGES.includes(stage)) throw new KitchenError('Choose In progress, On hold or Awaiting review.');
+    if (stage!==current && current==='AWAITING_REVIEW') throw new KitchenError('This action is waiting for review. A reviewer can close it or return it for more work.',409);
+    next = {...action,id,version:action.version+1,stage,events:[...action.events,stage===current?{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'NOTE',text:note}:{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'STAGE',text:note,stage}]};
+    if (stage!==current) audit(ctx,'KS_ACTION_STAGE',id,action.branchId,{from:current,to:stage});
+  }
   ctx.tx.set(ref,clean(next));
   return {action:next};
 }

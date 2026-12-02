@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Button,Empty,Field,Modal,Panel,Tag,csv,today,useAction} from './ui';
 import {ks,newRequestId,ukDateTime} from './kitchenApi';
 import {recordTitle} from './KitchenForms';
-import {ALLERGENS,AWAITING_HACCP,documentCategories,recordTypes,scorePercent,storageLabels,
+import {ALLERGENS,actionStage,actionStages,AWAITING_HACCP,documentCategories,recordTypes,scorePercent,storageLabels,
   type AllergenValue,type CorrectiveAction,type DayScore,type KitchenDocument,type KitchenRecord,type Review} from '../../shared/kitchen-safety';
 import type {Branch} from '../../types';
 
@@ -73,7 +73,7 @@ function printPack(pack:Pack){
  const w=window.open('','_blank');
  if(!w) throw new Error('Your browser blocked the printable pack. Allow pop-ups for HTOS and try again.');
  const rows=packRows(pack);
- const actions=pack.actions.map(a=>`<tr><td>${esc(ukDateTime(a.openedAt))}</td><td>${esc(a.title)}</td><td>${esc(a.status==='OPEN'?'Open':'Closed')}</td><td>${esc(a.events.map(e=>`${ukDateTime(e.at)} ${e.byName}: ${e.text}`).join(' | '))}</td></tr>`).join('');
+ const actions=pack.actions.map(a=>`<tr><td>${esc(ukDateTime(a.openedAt))}</td><td>${esc(a.title)}</td><td>${esc(actionStages[actionStage(a)])}</td><td>${esc(a.events.map(e=>`${ukDateTime(e.at)} ${e.byName}: ${e.text}`).join(' | '))}</td></tr>`).join('');
  w.document.write(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Kitchen Safety records ${esc(pack.branchName)} ${esc(pack.month)}</title>
 <style>body{font:11px/1.45 system-ui,sans-serif;color:#1d2419;margin:24px}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:24px 0 8px}p{margin:0 0 6px}
 .note{background:#fbf6e7;border:1px solid #eadcae;padding:8px 10px;border-radius:6px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cfd6c7;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef2e8}
@@ -103,7 +103,7 @@ export function InspectionPack({branchId}:{branchId:string}){
     {pack.truncated&&<div className="h-notice error">This month has more than 5,000 records. Only the first 5,000 are included.</div>}
     <div className="h-actions">
      <Button variant="secondary" onClick={()=>csv(file('records'),[RECORD_HEAD,...packRows(pack)])}>Records spreadsheet</Button>
-     <Button variant="secondary" onClick={()=>csv(file('actions'),[['Opened','Action','Status','Closed','History'],...pack.actions.map(a=>[ukDateTime(a.openedAt),a.title,a.status==='OPEN'?'Open':'Closed',a.closedAt?ukDateTime(a.closedAt):'',a.events.map(e=>`${ukDateTime(e.at)} ${e.byName}: ${e.text}`).join(' | ')])])}>Corrective actions spreadsheet</Button>
+     <Button variant="secondary" onClick={()=>csv(file('actions'),[['Opened','Action','Status','Closed','History'],...pack.actions.map(a=>[ukDateTime(a.openedAt),a.title,actionStages[actionStage(a)],a.closedAt?ukDateTime(a.closedAt):'',a.events.map(e=>`${ukDateTime(e.at)} ${e.byName}: ${e.text}`).join(' | ')])])}>Corrective actions spreadsheet</Button>
      <Button onClick={()=>{try{printPack(pack);}catch(e){load.setError(e instanceof Error?e.message:'Could not open the printable pack.');}}}>Printable pack</Button>
     </div>
     <p className="h-muted">The download is recorded in the audit log. {AWAITING_HACCP}: limits in this pack are drafts.</p>

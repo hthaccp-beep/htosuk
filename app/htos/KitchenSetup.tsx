@@ -6,6 +6,7 @@ import {useRoleName,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,answerTypes,checklistKinds,emptySchedule,equipmentKinds,frequencies,limitLabel,weekdayNames,
   type AnswerType,type Checklist,type ChecklistItem,type ChecklistKind,type DueWindow,type Equipment,type EquipmentKind,type Frequency,type Schedule} from '../../shared/kitchen-safety';
 import type {Branch} from '../../types';
+import {WORKBOOK_TEMPLATES,type WorkbookTemplate} from '../../shared/kitchen-templates';
 
 const draft = (v:number|null) => v==null?'':String(v);
 function RolePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
@@ -15,6 +16,8 @@ function RolePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
 }
 
 export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onChanged:()=>void}){
+ const [picking,setPicking]=useState(false);
+ const fromTemplate=(t:WorkbookTemplate):Checklist=>({...newChecklist(),name:t.name,kind:t.kind,items:t.items.map(i=>({...i,id:newItemId(),draftMin:null,draftMax:null}))});
  const [equipment,setEquipment]=useState<Equipment|null>(null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
  const user=useAppStore(s=>s.currentUser),roleName=useRoleName();
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
@@ -28,7 +31,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:strin
     <td>{e.checks.length?e.checks.map(c=>`${c.name} ${c.dueFrom?c.dueFrom+'–':'by '}${c.dueBy}`).join(', '):'Not scheduled'}{e.checks.length>0&&<small>{roleName(e.responsibleRole)}</small>}</td>
     <td className="number"><Button variant="quiet" onClick={()=>setEquipment(e)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No equipment yet.</p>}
   </Panel>
-  <Panel title="Checklists and routines" subtitle="Each save creates a new version. Records keep the version they were made with." action={<Button onClick={()=>setChecklist(newChecklist())}>Add checklist</Button>}>
+  <Panel title="Checklists and routines" subtitle="Each save creates a new version. Records keep the version they were made with." action={<div className="h-actions"><Button variant="secondary" onClick={()=>setPicking(true)}>Start from the H&amp;T workbook</Button><Button onClick={()=>setChecklist(newChecklist())}>Add checklist</Button></div>}>
    {setup.checklists.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Checklist</th><th>Schedule</th><th>Branches</th><th>Version</th><th/></tr></thead><tbody>{setup.checklists.map(c=><tr key={c.id}>
     <td><strong>{c.name}</strong><small>{checklistKinds[c.kind]} · {c.items.length} checks</small>{!c.active&&<Tag>Not in use</Tag>}</td>
     <td>{scheduleText(c.schedule)}{c.schedule.frequency!=='NONE'&&<small>{roleName(c.schedule.responsibleRole)}</small>}</td>
@@ -41,6 +44,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:strin
   <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>
   {equipment&&<EquipmentEditor value={equipment} onClose={()=>setEquipment(null)} onSaved={done}/>}
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}
+  {picking&&<TemplatePicker existing={setup.checklists.map(c=>c.name)} onClose={()=>setPicking(false)} onPick={t=>{setPicking(false);setChecklist(fromTemplate(t));}}/>}
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
  </div>;
 }
@@ -122,6 +126,17 @@ function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:Checklis
  </form></Modal>;
 }
 
+function TemplatePicker({existing,onClose,onPick}:{existing:string[];onClose:()=>void;onPick:(t:WorkbookTemplate)=>void}){
+ return <Modal title="Start from the H&T workbook" wide onClose={onClose}>
+  <p className="h-muted">These forms come from the H&amp;T HACCP workbook (HACCP Form2016.xlsx, printed September 2014). Picking one opens it in the editor so you can check the wording, choose branches and set a schedule before saving. Nothing is saved until you press Save. Every form stays “{AWAITING_HACCP}”.</p>
+  <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Form</th><th>How often (workbook)</th><th>Checks</th><th/></tr></thead><tbody>{WORKBOOK_TEMPLATES.map(t=><tr key={t.key}>
+   <td><strong>{t.name}</strong><small>{t.note}</small>{existing.includes(t.name)&&<Tag tone="amber">Already added</Tag>}</td><td>{t.frequency}</td><td>{t.items.length}</td>
+   <td className="number"><Button variant="secondary" onClick={()=>onPick(t)}>Use this form</Button></td></tr>)}</tbody></table></div>
+  <p className="h-muted">Fridge and bar fridge readings, hot food, cooling, sushi rice, deliveries and probe checks are recorded on the Record tab instead.</p>
+  <div className="h-dialog-foot"><Button onClick={onClose}>Close</Button></div>
+ </Modal>;
+}
+
 function VersionHistory({checklist,onClose}:{checklist:Checklist;onClose:()=>void}){
  const load=useAction(),[versions,setVersions]=useState<Checklist[]|null>(null);
  React.useEffect(()=>{void load.run(async()=>setVersions((await ks({action:'ks-checklist-versions',id:checklist.id})).versions),'');},[checklist.id]);
@@ -143,17 +158,20 @@ function DeliveryLimitsPanel({setup,global,onChanged}:{setup:KitchenSetupData;gl
 }
 function ProcessLimitsPanel({setup,global,onChanged}:{setup:KitchenSetupData;global:boolean;onChanged:()=>void}){
  const L=setup.processLimits,action=useAction();
+ const [hot,setHot]=useState(draft(L.hotHoldMin)),[ph,setPh]=useState(draft(L.riceMaxPh));
  const [cook,setCook]=useState(draft(L.cookingMin)),[reheat,setReheat]=useState(draft(L.reheatingMin)),[cool,setCool]=useState(draft(L.coolingTargetMax)),[minutes,setMinutes]=useState(draft(L.coolingMaxMinutes)),[tol,setTol]=useState(draft(L.probeTolerance));
- return <Panel title="Food temperature draft limits" subtitle={`Used to flag cooking, reheating, cooling and probe check readings at every branch. ${AWAITING_HACCP}.`}>
+ return <Panel title="Food temperature draft limits" subtitle={`Used to flag cooking, reheating, hot holding, cooling, sushi rice and probe check readings at every branch. ${AWAITING_HACCP}.`}>
   <div className="ks-pad"><div className="h-form-grid">
    <Field label="Cooking: draft core minimum (°C)" hint="Blank means readings are never flagged automatically."><input type="number" step="0.1" disabled={!global} value={cook} onChange={e=>setCook(e.target.value)}/></Field>
    <Field label="Reheating: draft core minimum (°C)"><input type="number" step="0.1" disabled={!global} value={reheat} onChange={e=>setReheat(e.target.value)}/></Field>
+   <Field label="Hot holding: draft minimum (°C)"><input type="number" step="0.1" disabled={!global} value={hot} onChange={e=>setHot(e.target.value)}/></Field>
    <Field label="Cooling: draft target (°C)"><input type="number" step="0.1" disabled={!global} value={cool} onChange={e=>setCool(e.target.value)}/></Field>
    <Field label="Cooling: draft time to reach target (minutes)"><input type="number" step="1" min="1" disabled={!global} value={minutes} onChange={e=>setMinutes(e.target.value)}/></Field>
    <Field label="Probe check: draft tolerance (± °C)" hint="Iced water should read 0°C and boiling water 100°C."><input type="number" step="0.1" min="0" disabled={!global} value={tol} onChange={e=>setTol(e.target.value)}/></Field>
+   <Field label="Sushi rice: draft pH maximum" hint="The workbook's 4.3 boundary still needs approval."><input type="number" step="0.01" min="0" max="14" disabled={!global} value={ph} onChange={e=>setPh(e.target.value)}/></Field>
   </div>
    {L.version>0&&<p className="h-muted">Last changed {ukDateTime(L.updatedAt)} by {L.updatedByName}.</p>}
-   {global?<Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-process-limits-save',expectedVersion:L.version,cookingMin:numberOrNull(cook),reheatingMin:numberOrNull(reheat),coolingTargetMax:numberOrNull(cool),coolingMaxMinutes:numberOrNull(minutes),probeTolerance:numberOrNull(tol)});onChanged();},'Draft limits saved.')}>Save draft limits</Button>:<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
+   {global?<Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-process-limits-save',expectedVersion:L.version,cookingMin:numberOrNull(cook),reheatingMin:numberOrNull(reheat),hotHoldMin:numberOrNull(hot),riceMaxPh:numberOrNull(ph),coolingTargetMax:numberOrNull(cool),coolingMaxMinutes:numberOrNull(minutes),probeTolerance:numberOrNull(tol)});onChanged();},'Draft limits saved.')}>Save draft limits</Button>:<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
    {action.feedback}</div>
  </Panel>;
 }

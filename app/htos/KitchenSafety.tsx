@@ -138,12 +138,14 @@ function RecordTab({branchId,setup,onRecord}:{branchId:string;setup:KitchenSetup
  const food=[
   {mode:{kind:'COOKING'} as ProcessMode,name:'Cooking',hint:L.cookingMin==null?'No draft minimum set':`Draft core minimum ${L.cookingMin}°C`},
   {mode:{kind:'REHEATING'} as ProcessMode,name:'Reheating',hint:L.reheatingMin==null?'No draft minimum set':`Draft core minimum ${L.reheatingMin}°C`},
+  {mode:{kind:'HOT_HOLDING'} as ProcessMode,name:'Hot holding',hint:L.hotHoldMin==null?'No draft minimum set':`Draft minimum ${L.hotHoldMin}°C`},
+  {mode:{kind:'RICE_PH'} as ProcessMode,name:'Sushi rice pH',hint:L.riceMaxPh==null?'pH and temperature · no draft maximum set':`pH and temperature · draft pH at most ${L.riceMaxPh}`},
   {mode:{kind:'COOLING',step:'START'} as ProcessMode,name:'Start cooling',hint:'Then add readings until it is cold',online:true},
   {mode:{kind:'PROBE_CALIBRATION'} as ProcessMode,name:'Probe check',hint:probes.length?(L.probeTolerance==null?'Iced and boiling water · no draft tolerance set':`Iced and boiling water · draft ±${L.probeTolerance}°C`):'Add a probe in Setup first',disabled:!probes.length},
  ];
  return <>
  <div className="ks-grid">
-  <Panel title="Food temperatures" subtitle="Cooking, reheating, cooling and probe checks.">
+  <Panel title="Food temperatures" subtitle="Cooking, reheating, hot holding, sushi rice, cooling and probe checks.">
    <ul className="ks-list">{food.map(f=><li key={f.name}><div><strong>{f.name}</strong><small>{f.hint}</small></div><Button disabled={f.disabled||(f.online&&setup.offline)} onClick={()=>onRecord({kind:'PROCESS',mode:f.mode})}>{f.mode.kind==='COOLING'?'Start':'Record'}</Button></li>)}</ul>
   </Panel>
   {setup.offline?<Panel title="Cooling in progress"><p className="ks-pad h-muted">Cooling needs a connection, so each reading is checked against the latest one.</p></Panel>:<Cooling branchId={branchId} onRecord={onRecord}/>}
@@ -177,7 +179,7 @@ function StopCooling({batch,onClose,onDone}:{batch:CoolingBatch;onClose:()=>void
 function Actions({branchId,permissions,onOpen}:{branchId:string;permissions:string[];onOpen:(id:string)=>void}){
  const [status,setStatus]=useState<'OPEN'|'CLOSED'>('OPEN'),[actions,setActions]=useState<CorrectiveAction[]|null>(null),load=useAction();
  useEffect(()=>{setActions(null);void load.run(async()=>setActions((await ks({action:'ks-actions',branchId,status})).actions),'');},[branchId,status]);
- return <Panel title="Corrective actions" subtitle="Opened automatically when a check needs follow-up. Only a manager with review access can close one." action={<select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value as 'OPEN'|'CLOSED')}><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select>}>
+ return <Panel title="Corrective actions" subtitle="Opened automatically when a check needs follow-up. Staff send it for review; a manager with review access, other than the sender, closes it." action={<select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value as 'OPEN'|'CLOSED')}><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select>}>
   <div className="ks-pad">{!actions?<>{load.feedback}{!load.error&&<p role="status">Loading…</p>}</>:!actions.length?<p className="h-muted">{status==='OPEN'?'No open corrective actions.':'No closed corrective actions yet.'}</p>
    :actions.map(a=><div key={a.id} className="ks-card"><ActionPanel action={a} canNote={permissions.includes('record_kitchen_checks')} canClose={permissions.includes('review_kitchen_records')} onChanged={()=>{}}/><Button variant="quiet" onClick={()=>onOpen(a.recordId)}>Open the original record</Button></div>)}</div>
  </Panel>;
