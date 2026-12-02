@@ -19,7 +19,7 @@ export default function HelpPanel({owner,page,onClose,send=request}:{owner:boole
     <section hidden={tab!=='report'}>
       {sent?<div className="h-help-sent" role="status"><h3>Report sent to the owner</h3><p>Reference: <strong>{sent.slice(0,8).toUpperCase()}</strong></p><p>Your business records have not changed. Any repair needs the owner’s approval before release.</p><Button onClick={reset}>Report another problem</Button></div>:<form onSubmit={event=>{event.preventDefault();void action.run(async()=>{const result=await send({action:'help-submit',id:id.current,report:{title,description,steps,expected,page,version:release.version,images,aiConsent:consent,reviewed}});setSent(result.id);},'');}}>
         <p>Tell us what went wrong. The owner can review your report and screenshots here.</p>
-        <div className="h-help-context">Page: {page==='/'?'Overview':page} · Version {release.version}</div>
+        <div className="h-help-context">Page: {page==='/'?'Choose a workspace':page==='/overview'?'Overview':page} · Version {release.version}</div>
         <fieldset disabled={busy} className="h-help-fields">
           <Field label="Short summary"><input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)} placeholder="For example: CSV preview will not open"/></Field>
           <Field label="What happened?"><textarea aria-label="What happened?" required maxLength={3000} rows={3} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Include any error message, without private details."/></Field>

@@ -26,6 +26,11 @@ import { useAppStore } from '../store';
 import { auth } from '../firebase-config';
 import {SEED_ROLES,DEFAULT_ROLE_PERMISSIONS} from '../constants';
 import { Workspace, Login } from '../app/htos/HtosApp';
+import {MenuApiProvider} from '../apps/standard-menu/menuApi';
+// Synthetic Menu & Recipes answers so the workspace menu can be previewed offline.
+const menuPreviewApi=async(body:Record<string,unknown>)=>body.action==='menu-bootstrap'?{account:{id:'preview',displayName:'Preview owner',permissions:['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens']},suppliers:[{id:'qa-s',name:'Synthetic supplier'}],cursor:null}
+ :body.action==='menu-list'?{recipes:[{id:'r4',code:'R4',name:'Test chicken katsu curry (rice)',category:'Mains',kind:'dish',version:2,status:'approved',updatedAt:'2026-12-01T10:00:00.000Z'},{id:'r9',code:'R9',name:'Test vegetable yaki udon',category:'Noodles',kind:'dish',version:1,status:'draft',updatedAt:'2026-11-30T10:00:00.000Z'},{id:'pk',code:'P-KATSU',name:'Test katsu curry sauce',category:'Sauces',kind:'preparation',version:1,status:'approved',updatedAt:'2026-11-29T10:00:00.000Z'}],cursor:null}
+ :Promise.reject(new Error('This operation is not enabled in the isolated preview.'));
 import '../app/htos/htos.css';
 const previewStore=useAppStore;
 // Start a fresh synthetic session, even after an earlier preview has timed out.
@@ -165,7 +170,7 @@ function PreviewRoot(){
   setTableDraft(true);
  };
  const search=new URLSearchParams(window.location.search);
- const workspaceNode=<HashRouter><Workspace/></HashRouter>;
+ const workspaceNode=<MenuApiProvider value={menuPreviewApi}><HashRouter><Workspace/></HashRouter></MenuApiProvider>;
  const content=search.has('priceDelete')
   ?<HashRouter><PriceDeletePreview/></HashRouter>
   :tableDraft

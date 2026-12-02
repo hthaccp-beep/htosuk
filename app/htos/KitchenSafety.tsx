@@ -9,11 +9,10 @@ import {KitchenSetup} from './KitchenSetup';
 import {Allergens,Documents,GroupDashboard,InspectionPack,Scores} from './KitchenInsights';
 import {checklistKinds,equipmentKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskStatus} from '../../shared/kitchen-safety';
+import {KITCHEN_SECTIONS} from './workspaces';
 import './kitchen-safety.css';
 
 type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord};
-const tabs:{id:string;label:string;permission?:string;online?:boolean}[] = [{id:'today',label:'Today'},{id:'record',label:'Record a check'},{id:'actions',label:'Corrective actions',online:true},{id:'records',label:'Records',online:true},
- {id:'scores',label:'Scores',online:true},{id:'documents',label:'Documents',online:true},{id:'allergens',label:'Allergens',online:true},{id:'pack',label:'Inspection pack',permission:'review_kitchen_records',online:true},{id:'setup',label:'Setup',permission:'manage_kitchen_safety',online:true}];
 const tone:Record<TaskStatus,string> = {DONE:'green',DONE_LATE:'amber',UPCOMING:'',DUE:'amber',OVERDUE:'red',MISSED:'red',FUTURE:''};
 
 export default function KitchenSafety(){
@@ -35,7 +34,7 @@ export default function KitchenSafety(){
  const can=(p:string)=>!!setup?.permissions.includes(p);
  const branchPicker=branches.length>1&&<select aria-label="Branch" value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
  return <>
-  <Heading eyebrow="KITCHEN SAFETY" title="Kitchen Safety" scope={branchPicker}>Daily checks, temperatures and follow-up for {branches.find(b=>b.id===branchId)?.name||'your branch'}. Preview: not yet approved for live HACCP use.</Heading>
+  <Heading eyebrow="HTOS KITCHEN SAFETY" title={tab==='all'?'All branches':KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'Kitchen Safety'} scope={branchPicker}>Daily checks, temperatures and follow-up for {branches.find(b=>b.id===branchId)?.name||'your branch'}. Preview: not yet approved for live HACCP use.</Heading>
   <SafetyNote/>
   <OfflineQueueBanner/>
   {branches.length>1&&(tab==='all'||!branchId)&&<div className="h-actions ks-switch"><Button variant={tab==='all'?'':'secondary'} onClick={()=>go({tab:tab==='all'?'today':'all'})}>{tab==='all'?'Back to one branch':'See all branches'}</Button></div>}
@@ -46,11 +45,12 @@ export default function KitchenSafety(){
    :<>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {branches.length>1&&!setup.offline&&<div className="h-actions ks-switch"><Button variant="quiet" onClick={()=>go({tab:'all'})}>See all branches</Button></div>}
-    <nav className="h-tabs" aria-label="Kitchen Safety sections">{tabs.filter(t=>(!t.permission||can(t.permission))&&(!setup.offline||!t.online)).map(t=><button key={t.id} type="button" aria-current={t.id===tab?'page':undefined} className={t.id===tab?'active':''} onClick={()=>go({tab:t.id})}>{t.label}</button>)}</nav>
+    {/* Sections are listed in the Kitchen Safety workspace menu. */}
+    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Today and Record a check work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail}/>}
     {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording}/>}
-    {tab==='actions'&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
-    {tab==='records'&&<Records key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
+    {tab==='actions'&&!setup.offline&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
+    {tab==='records'&&!setup.offline&&<Records key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
     {!setup.offline&&<>
     {tab==='scores'&&<Scores branchId={branchId}/>}
     {tab==='documents'&&<Documents branchId={branchId} branches={branches} canManage={can('manage_kitchen_safety')}/>}
