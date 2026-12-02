@@ -10,7 +10,7 @@ import {
 
 // Kitchen Safety records live in server-only collections (Firestore rules deny all client access).
 // Every write goes through this service so records stay immutable and branch-scoped.
-export class KitchenError extends Error { constructor(message:string, public status=400){super(message);} }
+export class KitchenError extends Error { status:number; constructor(message:string, status=400){super(message);this.status=status;} }
 const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings'};
 type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[]};
 
@@ -66,7 +66,7 @@ async function branchFor(ctx:Ctx, value:unknown) {
   return {branchId, branchName:String(branch.name||branchId)};
 }
 function audit(ctx:Ctx, action:string, entityId:string, branchId:string, details:Record<string,unknown>) {
-  ctx.audits.push(createAuditLogEntry({userId:ctx.uid,userEmail:String(ctx.user.username||''),userName:ctx.name,action,entityType:'KITCHEN_SAFETY',entityId,branchId,details}));
+  ctx.audits.push(createAuditLogEntry({userId:ctx.uid,userEmail:String((ctx.user as any).username||''),userName:ctx.name,action,entityType:'KITCHEN_SAFETY',entityId,branchId,details}));
 }
 const clean = <T,>(value:T):T => JSON.parse(JSON.stringify(value));
 const appliesTo = (c:Checklist, branchId:string) => !c.branchIds.length || c.branchIds.includes(branchId);
@@ -210,7 +210,7 @@ async function saveRecord(ctx:Ctx, body:any) {
     record.exceptionReasons = answers.filter(a=>a.exception).map(a=>`${a.label}: ${a.answer==='YES_NO'?(a.value==='YES'?'Yes':'No'):a.value}`);
     if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
     record.exception = record.exceptionReasons.length>0;
-    return {record:finishRecord(ctx,record,branchName,`${snap.name}: ${record.exceptionReasons.length} item(s) need follow-up`)};
+    return {record:finishRecord(ctx,record,branchName,`${snap.name}: ${record.exceptionReasons.length===1?'1 item needs':`${record.exceptionReasons.length} items need`} follow-up`)};
   }
   throw new KitchenError('Choose a temperature or checklist record.');
 }

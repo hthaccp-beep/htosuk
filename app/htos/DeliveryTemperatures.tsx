@@ -1,0 +1,68 @@
+import React,{useEffect,useState} from 'react';
+import {can,useAppStore} from '../../store';
+import {Button,Field,Tag,useAction} from './ui';
+import {ks,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
+import {AWAITING_HACCP,outsideDraft,storageLabels,type DeliveryLimits,type KitchenRecord,type Storage} from '../../shared/kitchen-safety';
+import {RecordBody} from './KitchenForms';
+import './kitchen-safety.css';
+
+interface DeliveryData {orderId:string;supplierName:string;lines:{lineId:string;name:string}[];records:KitchenRecord[];probes:{id:string;name:string}[];storage:Record<string,Storage>;limits:DeliveryLimits}
+type Row = {include:boolean;storage:Storage;reading:string};
+
+/** Delivery temperatures are captured once, here at Receiving, and shown in Kitchen Safety's records. */
+export function DeliveryTemperatures({orderId}:{orderId:string}){
+ const user=useAppStore(s=>s.currentUser);
+ const allowed=can(user,'view_kitchen_safety')&&can(user,'record_kitchen_checks');
+ const [open,setOpen]=useState(false);
+ if(!allowed)return null;
+ return <section className="ic-section ks-delivery">
+  <h3>3. Delivery temperatures (Kitchen Safety)</h3>
+  <p className="ic-step-note">Probe chilled and frozen items as they arrive. Saved once here; managers see them in Kitchen Safety.</p>
+  {open?<DeliveryTemperatureForm orderId={orderId}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
+ </section>;
+}
+
+function DeliveryTemperatureForm({orderId}:{orderId:string}){
+ const load=useAction(),save=useAction();
+ const [data,setData]=useState<DeliveryData|null>(null),[rows,setRows]=useState<Record<string,Row>>({}),[probeId,setProbe]=useState(''),[observed,setObserved]=useState(localNow);
+ const [notes,setNotes]=useState(''),[immediate,setImmediate]=useState(''),[concern,setConcern]=useState(false),[requestId,setRequestId]=useState(newRequestId),[correcting,setCorrecting]=useState<KitchenRecord|null>(null),[reason,setReason]=useState('');
+ const refresh=()=>void load.run(async()=>{
+  const next:DeliveryData=await ks({action:'ks-delivery-get',orderId});
+  setData(next);
+  setRows(Object.fromEntries(next.lines.map(l=>[l.lineId,{include:!!next.storage[l.lineId],storage:next.storage[l.lineId]||'CHILLED',reading:''}])));
+ },'');
+ useEffect(refresh,[orderId]);
+ if(!data)return <>{load.feedback}{!load.error&&<p role="status">Loading delivery temperatures…</p>}</>;
+ const set=(id:string,patch:Partial<Row>)=>setRows(r=>({...r,[id]:{...r[id],...patch}}));
+ const chosen=data.lines.filter(l=>rows[l.lineId]?.include);
+ const limit=(s:Storage)=>s==='CHILLED'?data.limits.chilledMax:data.limits.frozenMax;
+ const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage));});
+ const submit=()=>void save.run(async()=>{
+  await ks({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,
+   lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading)}))});
+  setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);refresh();
+ },'Delivery temperatures saved.');
+ const latest=data.records.filter(r=>!r.correctsRecordId);
+ return <div className="ks-delivery-body">
+  {data.records.map(r=><details key={r.id} className="ks-card" open={data.records.length===1}><summary><strong>{r.correctsRecordId?'Correction':'Saved reading'}</strong> · {ukDateTime(r.observedAt)} · {r.recordedByName} {r.exception&&<Tag tone="red">Follow-up</Tag>}</summary><RecordBody record={r}/>
+   {!r.correctsRecordId&&!correcting&&<Button variant="quiet" onClick={()=>{setCorrecting(r);setRows(rs=>{const next={...rs};for(const l of r.delivery?.lines||[])next[l.lineId]={include:true,storage:l.storage,reading:String(l.reading)};return next;});}}>Add a correction</Button>}</details>)}
+  {(latest.length===0||correcting)&&<>
+   {correcting&&<div className="h-notice"><p>Correcting the reading saved {ukDateTime(correcting.savedAt)}. The original stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field><Button variant="quiet" onClick={()=>setCorrecting(null)}>Cancel correction</Button></div>}
+   <div className="h-form-grid">
+    <Field label="Time probed"><input type="datetime-local" value={observed} onChange={e=>setObserved(e.target.value)}/></Field>
+    <Field label="Probe used">{data.probes.length?<select value={probeId} onChange={e=>setProbe(e.target.value)}><option value="">Not recorded</option>{data.probes.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>:<small className="h-muted">No probes registered at this branch yet.</small>}</Field>
+   </div>
+   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Probe this item</th><th>Storage</th><th>Reading (°C)</th></tr></thead><tbody>{data.lines.map(l=>{const r=rows[l.lineId];return <tr key={l.lineId}>
+    <td><label className="h-check"><input type="checkbox" checked={r.include} onChange={e=>set(l.lineId,{include:e.target.checked})}/>{l.name}</label></td>
+    <td><select aria-label={`${l.name} storage`} disabled={!r.include} value={r.storage} onChange={e=>set(l.lineId,{storage:e.target.value as Storage})}>{Object.entries(storageLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td>
+    <td><input aria-label={`${l.name} reading`} type="number" step="0.1" inputMode="decimal" disabled={!r.include} value={r.reading} onChange={e=>set(l.lineId,{reading:e.target.value})}/>{flagged.includes(l)&&<Tag tone="red">Outside draft limit</Tag>}</td>
+   </tr>;})}</tbody></table></div>
+   <p className="h-muted">Draft limits: chilled {data.limits.chilledMax==null?'not set':`at most ${data.limits.chilledMax}°C`}, frozen {data.limits.frozenMax==null?'not set':`at most ${data.limits.frozenMax}°C`} · {AWAITING_HACCP}. The app never accepts or rejects goods for you.</p>
+   <Field label="Notes (optional)"><input maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
+   <label className="h-check"><input type="checkbox" checked={concern} onChange={e=>setConcern(e.target.checked)}/>Something is not right and needs follow-up</label>
+   {(flagged.length>0||concern)&&<div className="ks-exception" role="alert"><strong>This will open a corrective action for a manager.</strong><Field label="What did you do straight away?"><textarea rows={2} maxLength={1000} value={immediate} onChange={e=>setImmediate(e.target.value)} placeholder="e.g. Refused the chicken and told the driver"/></Field></div>}
+   <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery temperatures'}</Button>
+  </>}
+  {save.feedback}
+ </div>;
+}
