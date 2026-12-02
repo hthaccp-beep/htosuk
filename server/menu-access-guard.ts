@@ -1,7 +1,7 @@
 // Shared account administration must not let a local manager grant themselves Menu access.
-const menuPermissions = new Set(['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs']);
 // Kitchen Safety review and setup can change what counts as a kitchen exception, so only the owner or GM grants them.
 const kitchenPermissions = new Set(['review_kitchen_records','manage_kitchen_safety']);
+const menuPermissions = new Set(['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens']);
 type Profile = {id?:string;role:string;permissionMode?:unknown;customPermissions?:unknown;[key:string]:unknown};
 function permissions(value:unknown) {return Array.isArray(value)?[...new Set(value.filter(v=>typeof v==='string'))].sort():[];}
 function mode(profile:Profile) {return profile.permissionMode==='CUSTOM'||profile.permissionMode!=='INHERITED'&&permissions(profile.customPermissions).length?'CUSTOM':'INHERITED';}

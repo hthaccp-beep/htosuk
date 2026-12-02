@@ -60,6 +60,7 @@ const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: stri
   {id:'record_kitchen_checks',label:'Record kitchen checks',description:'Record temperatures, checklists and delivery temperatures'},
   {id:'review_kitchen_records',label:'Review kitchen records',description:'Manager review and closing corrective actions (not food release or HACCP approval)'},
   {id:'manage_kitchen_safety',label:'Set up Kitchen Safety',description:'Edit equipment, checklists, schedules and draft limits'},
+  {id:'approve_menu_allergens',label:'Review and approve allergens',description:'Record allergen answers from supplier specifications and approve dish allergen lists'},
   { id: 'create_orders', label: 'Create order', description: 'Can start a new order and add items to cart' },
   { id: 'edit_drafts', label: 'Edit draft', description: 'Can modify and update existing saved drafts' },
   { id: 'submit_orders', label: 'Submit order', description: 'Can finalize and transmit orders to suppliers' },
