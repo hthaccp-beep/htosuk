@@ -305,6 +305,10 @@ test('allergen matrix: blank or unreviewed allergen data shows as unknown, never
   assert.equal(soup.allergens.Milk,'CONTAINS');
   assert.equal(soup.allergens.Eggs,'');
   assert.equal(soup.allergens.Celery,'');
+  f.data.set('menu_recipes/r4',{kind:'dish',code:'D4',name:'Test reopened',category:'Mains',status:'approved',allergenStatus:'reviewed',allergenReviewedAt:'2026-12-01T10:00:00.000Z',allergenReopenedAt:'2026-12-02T09:00:00.000Z',allergens:{Milk:'FREE'}});
+  const reopened = (await f.run('cook',{action:'ks-allergens'})).dishes.find((d:any)=>d.id==='r4');
+  assert.equal(reopened.allergenStatus,'not_reviewed','a reopened approval no longer counts');
+  assert.equal(reopened.allergens.Milk,'');
 });
 
 test('record-keeping score counts overdue checks as not on time and ignores checks not yet due', () => {

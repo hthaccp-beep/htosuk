@@ -469,10 +469,12 @@ async function documentDownload(ctx:Ctx, body:any) {
 // ---------- allergens (read-only view of Menu & Recipes) ----------
 async function allergenMatrix(ctx:Ctx) {
   const page = await ctx.tx.get(ctx.db.collection('menu_recipes').limit(300));
+  // A dish counts as reviewed only while its approval stands. Menu & Recipes sets allergenReopenedAt when a linked product or spec changes.
+  const reviewed = (r:any) => r.allergenStatus==='reviewed' && !(r.allergenReopenedAt && String(r.allergenReopenedAt)>=String(r.allergenReviewedAt||''));
   const dishes = page.docs.map(d=>({id:d.id,...d.data()} as any)).filter(r=>r.kind==='dish').map(r=>({
     id:r.id,code:String(r.code||''),name:String(r.name||''),category:String(r.category||''),status:r.status==='approved'?'approved':'draft',
-    allergenStatus:r.allergenStatus==='reviewed'?'reviewed':'not_reviewed',allergenReviewedByName:String(r.allergenReviewedByName||''),allergenReviewedAt:String(r.allergenReviewedAt||''),
-    allergens:Object.fromEntries(ALLERGENS.map(a=>[a,['CONTAINS','MAY_CONTAIN','FREE'].includes(r.allergens?.[a])&&r.allergenStatus==='reviewed'?r.allergens[a]:''])),
+    allergenStatus:reviewed(r)?'reviewed':'not_reviewed',allergenReviewedByName:String(r.allergenReviewedByName||''),allergenReviewedAt:String(r.allergenReviewedAt||''),
+    allergens:Object.fromEntries(ALLERGENS.map(a=>[a,['CONTAINS','MAY_CONTAIN','FREE'].includes(r.allergens?.[a])&&reviewed(r)?r.allergens[a]:''])),
   })).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name));
   return {allergens:ALLERGENS,dishes};
 }
