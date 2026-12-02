@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {availableWorkspaces,homeFor,workspaceForPath,KITCHEN_SECTIONS,WORKSPACES,lastWorkspace} from '../app/htos/workspaces';
+import {hasEarlyAccess,availableWorkspaces,homeFor,workspaceForPath,KITCHEN_SECTIONS,WORKSPACES,lastWorkspace} from '../app/htos/workspaces';
 
 test('pages belong to the right workspace', () => {
   assert.equal(workspaceForPath('/'), null);
@@ -32,4 +32,10 @@ test('workspace names and kitchen sections stay as agreed', () => {
 
 test('remembering the last workspace never throws without browser storage', () => {
   assert.equal(lastWorkspace(), null);
+});
+
+test('Kitchen Safety and Menu & Recipes are owner and GM only for now', () => {
+  assert.equal(hasEarlyAccess('CREATOR'), true);
+  assert.equal(hasEarlyAccess('GM'), true);
+  for (const role of ['BRANCH_MANAGER','STAFF','ACCOUNTS','', null, undefined]) assert.equal(hasEarlyAccess(role as any), false, String(role));
 });

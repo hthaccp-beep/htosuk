@@ -49,6 +49,10 @@ export function workspaceForPath(pathname: string): WorkspaceId | null {
   return 'orders';
 }
 
+/** For now only the owner and GMs can open Kitchen Safety and Menu & Recipes (owner decision, 2 Dec 2026). */
+export const EARLY_ACCESS_ROLES = ['CREATOR', 'GM'];
+export function hasEarlyAccess(role?: string | null): boolean { return !!role && EARLY_ACCESS_ROLES.includes(role); }
+
 /** Workspaces a person can open, in the fixed display order. */
 export function availableWorkspaces(access: {orders: boolean; kitchen: boolean; menu: boolean}): WorkspaceId[] {
   return WORKSPACE_ORDER.filter(id => access[id]);
