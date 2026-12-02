@@ -56,6 +56,7 @@ const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: stri
   {id:'edit_menu_recipes',label:'Edit standard recipes',description:'Create recipe drafts and select preferred and alternative products'},
   {id:'approve_menu_recipes',label:'Approve standard recipes',description:'Approve recipe content separately from allergen review'},
   {id:'manage_product_specs',label:'Upload product specifications',description:'Attach original specification files to supplier products'},
+  {id:'approve_menu_allergens',label:'Review and approve allergens',description:'Record allergen answers from supplier specifications and approve dish allergen lists'},
   { id: 'create_orders', label: 'Create order', description: 'Can start a new order and add items to cart' },
   { id: 'edit_drafts', label: 'Edit draft', description: 'Can modify and update existing saved drafts' },
   { id: 'submit_orders', label: 'Submit order', description: 'Can finalize and transmit orders to suppliers' },

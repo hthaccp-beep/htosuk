@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {RecipeContent, ProductChoice, RecipeUnit} from '../shared/menu-recipes.ts';
 import {RECIPE_UNITS, SPEC_MAX_BYTES} from '../shared/menu-recipes.ts';
+import {MENU_ALLERGENS, NUTRITION_FIELDS, type AllergenStatement, type MenuAllergen, type SupplierStatement} from '../shared/menu-allergens.ts';
 
 export class MenuError extends Error {
   status: number;
@@ -56,10 +57,46 @@ export function validateRecipe(value: any): RecipeContent {
     const bytes = Buffer.from(match[2], 'base64');
     if (bytes.length > 250 * 1024 || !imageSignature(bytes, match[1])) throw new MenuError('Invalid photograph. Use a JPG or PNG up to 250 KB.');
   }
+  const crossContact = value.crossContact == null ? [] : value.crossContact;
+  if (!Array.isArray(crossContact) || crossContact.some((a: unknown) => !MENU_ALLERGENS.includes(a as MenuAllergen))) throw new MenuError('Choose kitchen cross-contact allergens from the 14 listed.');
   return {id: menuId(value.id), code, name: textValue(value.name, 'Recipe name', 160, true), kind: value.kind,
-    category: textValue(value.category, 'Category', 100), photo, yieldQuantity: amount(value.yieldQuantity), yieldUnit: unit(value.yieldUnit),
-    portions: amount(value.portions), ingredients, method: textValue(value.method, 'Method', 12000), plating: textValue(value.plating, 'Plating', 5000),
+    category: textValue(value.category, 'Category', 100), photo, description: textValue(value.description, 'Menu description', 1000),
+    yieldQuantity: amount(value.yieldQuantity), yieldUnit: unit(value.yieldUnit), portions: amount(value.portions),
+    portionQuantity: amount(value.portionQuantity), portionUnit: unit(value.portionUnit), ingredients,
+    method: textValue(value.method, 'Method', 12000), plating: textValue(value.plating, 'Plating', 5000), packing: textValue(value.packing, 'Takeaway packing', 5000),
+    crossContact: MENU_ALLERGENS.filter(a => crossContact.includes(a)), reviewDate: dateValue(value.reviewDate, 'Review date'),
     notes: textValue(value.notes, 'Notes', 5000), sourceReference: textValue(value.sourceReference, 'Source reference', 500)};
+}
+export function dateValue(value: unknown, label: string): string {
+  const text = textValue(value, label, 10);
+  if (text && (!/^\d{4}-\d{2}-\d{2}$/.test(text) || new Date(text+'T00:00:00Z').toISOString().slice(0,10) !== text)) throw new MenuError(`Enter a valid ${label.toLowerCase()}.`);
+  return text;
+}
+function statement(value: unknown): SupplierStatement {
+  if (value == null || value === '') return '';
+  if (value !== 'yes' && value !== 'no') throw new MenuError('Allergen answers must be yes, no or unknown.');
+  return value;
+}
+/** A person's review of a supplier specification. Unknown stays blank; nothing is filled in automatically. */
+export function validateAllergenReview(value: any) {
+  if (!value || typeof value !== 'object' || !value.allergens || typeof value.allergens !== 'object') throw new MenuError('Enter the allergen review.');
+  if (value.confirmed !== true) throw new MenuError('Confirm you checked each answer against the original supplier document.');
+  const allergens = {} as Record<MenuAllergen, AllergenStatement>;
+  for (const name of MENU_ALLERGENS) {
+    const row = value.allergens[name] || {};
+    allergens[name] = {contains: statement(row.contains), mayContain: statement(row.mayContain)};
+    if (allergens[name].contains === 'yes' && allergens[name].mayContain === 'yes') allergens[name].mayContain = '';
+  }
+  const nutrition = Array.isArray(value.nutrition) ? value.nutrition : [];
+  if (nutrition.length > NUTRITION_FIELDS.length) throw new MenuError('Too many nutrition values.');
+  const cleanNutrition = NUTRITION_FIELDS.map((_, i) => {
+    const text = textValue(nutrition[i], 'Nutrition value', 20);
+    if (text && (!/^\d+(\.\d+)?$/.test(text) || Number(text) > 100000)) throw new MenuError('Nutrition values must be numbers, or blank if not stated.');
+    return text;
+  });
+  return {specificationId: menuId(value.specificationId), allergens, cerealTypes: textValue(value.cerealTypes, 'Cereal types', 200),
+    nutTypes: textValue(value.nutTypes, 'Nut types', 200), vegetarian: statement(value.vegetarian), vegan: statement(value.vegan),
+    nutritionBasis: textValue(value.nutritionBasis, 'Nutrition basis', 200), nutrition: cleanNutrition, notes: textValue(value.notes, 'Review notes', 2000)};
 }
 function imageSignature(bytes: Buffer, kind: string) {
   return kind === 'png' ? bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
@@ -80,8 +117,7 @@ export function validateSpecification(body: any) {
       ['xls','doc'].includes(extension) && start !== 'd0cf11e0a1b11ae1' ||
       ['png','jpg','jpeg'].includes(extension) && !imageSignature(bytes,extension === 'png' ? 'png' : 'jpeg') ||
       ['csv','txt'].includes(extension) && (bytes.includes(0) || start.startsWith('4d5a'))) throw new MenuError('The file contents do not match its file type.');
-  const specificationDate = textValue(body.specificationDate, 'Specification date', 10);
-  if (specificationDate && (!/^\d{4}-\d{2}-\d{2}$/.test(specificationDate) || new Date(specificationDate+'T00:00:00Z').toISOString().slice(0,10) !== specificationDate)) throw new MenuError('Enter a valid specification date.');
+  const specificationDate = dateValue(body.specificationDate, 'Specification date');
   return {fileName, mime: types[extension], bytes: bytes.length, specificationDate, note: textValue(body.note, 'Specification note', 1000),
     checksum: createHash('sha256').update(bytes).digest('hex'), base64: body.base64 as string};
 }

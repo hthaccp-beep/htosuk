@@ -2,7 +2,9 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Plus, Search, FileText, Trash2, ArrowUp, ArrowDown, Save, Printer, Check, BookOpen, X, ChevronDown, ImagePlus} from 'lucide-react';
 import {useMenuSession,canMenu as can} from './session';
 import type {RecipeContent,Recipe,RecipeDetail,RecipeSummary,RecipeIngredient,ProductChoice,RecipeKind} from '../../shared/menu-recipes';
-import {newRecipe,newIngredient,tofuVegetableRamenExample,recipeGaps,RECIPE_UNITS} from '../../shared/menu-recipes';
+import {newRecipe,newIngredient,chickenKatsuCurryExample,katsuCurrySauceExample,recipeGaps,withRecipeDefaults,RECIPE_UNITS} from '../../shared/menu-recipes';
+import type {DishAllergenLine} from '../../shared/menu-allergens';
+import {DishAllergens} from './AllergenPanels';
 import {Button,Field,Empty,Modal,day,useAction} from '../../app/htos/ui';
 import {MenuProductPicker,ProductSpecifications} from './MenuProductPicker';
 import {RecipeCard} from './RecipeCard';
@@ -22,6 +24,7 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
   const [issues,setIssues]=useState<string[]>([]),[sourceChanged,setSourceChanged]=useState(false),[opening,setOpening]=useState(false);
   const [picker,setPicker]=useState<{rowId:string;alternative:boolean;supplierId?:string}|null>(null),[spec,setSpec]=useState<ProductChoice|null>(null),[library,setLibrary]=useState(false),[preview,setPreview]=useState(false);
   const [history,setHistory]=useState<any[]|null>(null);
+  const [allergenSummary,setAllergenSummary]=useState<DishAllergenLine[]>([]),[allergenChanged,setAllergenChanged]=useState(false);
   const [showLibrary,setShowLibrary]=useState(!initialRecipe),[expandedRow,setExpandedRow]=useState(''),[detailsOpen,setDetailsOpen]=useState(false);
   const loadGeneration=useRef(0),listGeneration=useRef(0),request=useRef({id:crypto.randomUUID(),payload:''});
   const dirty=!!draft&&JSON.stringify(draft)!==baseline;
@@ -41,8 +44,10 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
   },[action.busy,dirty,editable]);
   const mayLeave=()=>!action.busy&&(!editable||!dirty||window.confirm('Discard your unsaved recipe changes?'));
   function accept(detail:RecipeDetail) {
-    setSaved(detail.recipe);setDraft(detail.recipe);setBaseline(JSON.stringify(detail.recipe));setIssues(detail.issues);setSourceChanged(detail.sourceChanged);setKind(detail.recipe.kind);
-    setList(l=>[detail.recipe,...l.filter(r=>r.id!==detail.recipe.id)]);
+    const recipe=withRecipeDefaults(detail.recipe) as Recipe;
+    setSaved(recipe);setDraft(recipe);setBaseline(JSON.stringify(recipe));setIssues(detail.issues);setSourceChanged(detail.sourceChanged);setKind(recipe.kind);
+    setAllergenSummary(detail.allergenSummary||[]);setAllergenChanged(!!detail.allergenChanged);
+    setList(l=>[recipe,...l.filter(r=>r.id!==recipe.id)]);
   }
   async function open(id:string) {
     if(action.busy||!mayLeave())return;
@@ -50,11 +55,14 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
     await action.run(async()=>{const detail=await api({action:'menu-get',id});if(generation===loadGeneration.current){accept(detail);setShowLibrary(false);setExpandedRow('');setDetailsOpen(false);}},'');
     if(generation===loadGeneration.current)setOpening(false);
   }
-  function start(example=false) {
+  // The R4 example links the saved Katsu Curry Sauce when it is in the loaded library.
+  const sauce=list.find(r=>r.kind==='preparation'&&r.code==='P-KATSU');
+  function start(example:''|'r4'|'sauce'='') {
     if(!mayLeave())return;
-    loadGeneration.current++;const recipe=example?tofuVegetableRamenExample():newRecipe(kind);
-    setDraft(recipe);setSaved(null);setBaseline('');setIssues([]);setSourceChanged(false);setKind(recipe.kind);setShowLibrary(false);setExpandedRow('');setDetailsOpen(!example);
+    loadGeneration.current++;const recipe=example==='r4'?chickenKatsuCurryExample(sauce?.id):example==='sauce'?katsuCurrySauceExample():newRecipe(kind);
+    setDraft(recipe);setSaved(null);setBaseline('');setIssues([]);setSourceChanged(false);setAllergenSummary([]);setAllergenChanged(false);setKind(recipe.kind);setShowLibrary(false);setExpandedRow('');setDetailsOpen(!example);
   }
+  const stage=saved?.status==='approved'?'done':saved?.chefApprovedAt?'manager':'chef';
   function change(patch:Partial<RecipeContent>) {setDraft(d=>d?{...d,...patch}:null);}
   function ingredient(id:string,patch:Partial<RecipeIngredient>) {setDraft(d=>d?{...d,ingredients:d.ingredients.map(r=>r.id===id?{...r,...patch}:r)}:null);}
   const withRequest=(body:Record<string,unknown>)=>{const payload=JSON.stringify(body);if(request.current.payload!==payload)request.current={id:crypto.randomUUID(),payload};return {...body,requestId:request.current.id};};
@@ -65,7 +73,14 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
       const result=await api(withRequest(body));
       // If this read fails, keep the same request ID so retry cannot duplicate the write.
       const detail=await api({action:'menu-get',id:result.id});accept(detail);
-    },approve?'Recipe approved. Allergen review is still separate.':'Recipe draft saved.');
+    },approve?(stage==='chef'?'Chef approval recorded. A manager now gives the final recipe approval.':'Recipe approved. Allergen approval is separate.'):'Recipe draft saved.');
+  }
+  async function approveAllergens() {
+    if(!saved)return;
+    await action.run(async()=>{
+      await api(withRequest({action:'menu-allergen-approve',id:saved.id,expectedVersion:saved.version,expectedDependencyHash:saved.dependencyHash}));
+      accept(await api({action:'menu-get',id:saved.id}));
+    },'Allergen list approved. Kitchen Safety now shows these allergens for this dish.');
   }
   const choose=(choice:ProductChoice)=>{
     if(!picker||!draft)return;
@@ -87,13 +102,14 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
       {listError&&<div className="h-notice error" role="alert">{listError}<Button variant="quiet" onClick={()=>void loadList()}>Retry</Button></div>}
       <div className="m-list-items">{rows.map(r=><button disabled={action.busy||opening} aria-current={draft?.id===r.id?'page':undefined} key={r.id} onClick={()=>void open(r.id)}><span className="m-code">{r.code}</span><strong>{r.name}</strong><small>{r.category||'Uncategorised'} · v{r.version} · {r.status==='approved'?'Approved · check changes':'Draft'}</small></button>)}</div>
       {listLoading&&<p role="status">Loading recipes…</p>}{!listLoading&&!rows.length&&!listError&&<p className="m-help">{list.length?'No matching loaded recipes.':'Your saved recipes will appear here.'}</p>}{cursor&&<Button variant="secondary" busy={listLoading} onClick={()=>void loadList(true)}>Load more recipes</Button>}
-      {editable&&kind==='dish'&&<button className="m-example" disabled={action.busy||opening} onClick={()=>start(true)}>Use N2 Tofu &amp; Vegetable Ramen as an example</button>}
+      {editable&&kind==='dish'&&!list.some(r=>r.code==='R4')&&<button className="m-example" disabled={action.busy||opening} onClick={()=>start('r4')}>Start R4 Chicken Katsu Curry{sauce?'':' (save the Katsu Curry Sauce first to link it)'}</button>}
+      {editable&&kind==='preparation'&&!sauce&&<button className="m-example" disabled={action.busy||opening} onClick={()=>start('sauce')}>Start the Katsu Curry Sauce preparation</button>}
     </aside>}
     <section className="m-editor" aria-label="Recipe editor">
       {opening&&<p role="status">Opening recipe…</p>}{action.feedback}
-      {!draft?<Empty title="Choose a recipe to begin" action={editable&&<Button onClick={()=>start(true)}>Try the N2 example</Button>}>Open Recipes to choose a saved dish or preparation, or start a new recipe.</Empty>:<>
+      {!draft?<Empty title="Choose a recipe to begin" action={editable&&<Button onClick={()=>start(sauce?'r4':'sauce')}>{sauce?'Start R4 Chicken Katsu Curry':'Start with the Katsu Curry Sauce'}</Button>}>Open Recipes to choose a saved dish or preparation, or start a new recipe.</Empty>:<>
         <header className="m-editor-top"><div><h1>{draft.code&&<span>{draft.code} </span>}{draft.name||'New recipe'}</h1><p>{saved?`Version ${saved.version} · ${day(saved.updatedAt)}${dirty?' · Unsaved changes':''}`:'Unsaved draft'}</p></div><div className="m-actions"><Button variant="secondary" disabled={action.busy||opening} onClick={()=>action.run(async()=>{if(saved&&!dirty)accept(await api({action:'menu-get',id:saved.id}));setPreview(true);},'')}><Printer size={16}/>Card preview</Button>{editable&&<Button busy={action.busy} disabled={opening||(!dirty&&!sourceChanged)} onClick={()=>void persist()}><Save size={16}/>Save draft</Button>}</div></header>
-        <div className="m-review-strip"><span>{saved?.status==='approved'&&!dirty&&!sourceChanged?'Recipe approved':'Recipe: draft'}</span><span>Allergens: not reviewed</span></div>
+        <div className="m-review-strip"><span>{saved?.status==='approved'&&!dirty&&!sourceChanged?'Recipe approved':saved?.chefApprovedAt&&!dirty?'Recipe: chef approved, awaiting manager':'Recipe: draft'}</span><span>{saved?.allergenStatus==='reviewed'&&!allergenChanged&&!dirty?'Allergens: approved':allergenChanged?'Allergens: need review again':'Allergens: not approved'}</span></div>
         {(sourceChanged||issues.length>0)&&<div className="h-notice error" role="alert"><strong>Review linked sources</strong><p>{sourceChanged?'A linked product, specification or preparation has changed. Check the recipe and save a new draft.':''}</p>{issues.map(i=><p key={i}>{i}</p>)}</div>}
         <div className={`m-dish-photo ${draft.photo?'has-photo':''}`}>
           {draft.photo?<img src={draft.photo} alt={`Plated ${draft.name||'recipe'}`}/>:<span>No dish photo yet</span>}
@@ -131,17 +147,25 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
         <details className="m-disclosure" key={draft.id} open={detailsOpen} onToggle={e=>setDetailsOpen(e.currentTarget.open)}><summary>Recipe details &amp; method<span>Name, batch yield, portions and preparation</span></summary><fieldset disabled={!editable||action.busy||opening} className="m-fields"><legend className="m-visually-hidden">Recipe details</legend>
           <div className="m-three"><Field label="Recipe code"><input value={draft.code} maxLength={30} readOnly={!!saved} onChange={e=>change({code:e.target.value.toUpperCase()})}/></Field><Field label="Category"><input value={draft.category} maxLength={100} onChange={e=>change({category:e.target.value})} placeholder="Not recorded"/></Field><Field label="Recipe type"><select aria-label="Recipe type" value={draft.kind} disabled={!!saved} onChange={e=>change({kind:e.target.value as RecipeKind})}><option value="dish">Menu dish</option><option value="preparation">Preparation recipe</option></select></Field></div>
           <Field label="Recipe name"><input value={draft.name} maxLength={160} onChange={e=>change({name:e.target.value})}/></Field>
+          {draft.kind==='dish'&&<Field label="Menu description"><textarea rows={2} maxLength={1000} value={draft.description} onChange={e=>change({description:e.target.value})} placeholder="As written on the menu"/></Field>}
           <div className="m-three"><Field label="Usable batch yield"><input type="number" min="0.001" max="1000000" step="any" value={draft.yieldQuantity??''} onChange={e=>change({yieldQuantity:amount(e.target.value)})} placeholder="Not recorded"/></Field><Field label="Yield unit"><Unit value={draft.yieldUnit} onChange={v=>change({yieldUnit:v})} label="Yield unit"/></Field><Field label="Portions per batch"><input type="number" min="0.001" max="1000000" step="any" value={draft.portions??''} onChange={e=>change({portions:amount(e.target.value)})} placeholder="Not recorded"/></Field></div>
-          <div className="m-methods"><Field label="Preparation method"><textarea rows={4} maxLength={12000} value={draft.method} onChange={e=>change({method:e.target.value})} placeholder="Record the agreed method."/></Field>{draft.kind==='dish'&&<Field label="Plating instructions"><textarea rows={4} maxLength={5000} value={draft.plating} onChange={e=>change({plating:e.target.value})} placeholder="Record the agreed presentation."/></Field>}</div>
+          {draft.kind==='dish'&&<div className="m-three"><Field label="Serving size"><input type="number" min="0.001" max="1000000" step="any" value={draft.portionQuantity??''} onChange={e=>change({portionQuantity:amount(e.target.value)})} placeholder="Not recorded"/></Field><Field label="Serving size unit"><Unit value={draft.portionUnit} onChange={v=>change({portionUnit:v})} label="Serving size unit"/></Field><Field label="Next review date"><input type="date" value={draft.reviewDate} onChange={e=>change({reviewDate:e.target.value})}/></Field></div>}
+          <div className="m-methods"><Field label="Preparation method"><textarea rows={4} maxLength={12000} value={draft.method} onChange={e=>change({method:e.target.value})} placeholder="Record the agreed method."/></Field>{draft.kind==='dish'&&<Field label="Plating standard"><textarea rows={4} maxLength={5000} value={draft.plating} onChange={e=>change({plating:e.target.value})} placeholder="Record the agreed presentation."/></Field>}</div>
+          {draft.kind==='dish'&&<Field label="Takeaway packing standard"><textarea rows={2} maxLength={5000} value={draft.packing} onChange={e=>change({packing:e.target.value})} placeholder="Container, lid, sauce pot and labelling, if this dish is sold for takeaway"/></Field>}
           <Field label="Recipe notes"><textarea rows={2} maxLength={5000} value={draft.notes} onChange={e=>change({notes:e.target.value})}/></Field><Field label="Source reference"><input value={draft.sourceReference} maxLength={500} onChange={e=>change({sourceReference:e.target.value})}/></Field>
         </fieldset></details>
-        <details className="m-disclosure m-approval"><summary>Review &amp; approval<span>{gaps.length?`${gaps.length} items to complete`:'Recipe completeness check passed'} · allergen review separate</span></summary><div className="m-approval-content"><div><p>Recipe approval covers the recipe and its listed product choices. It does not approve allergens.</p>{gaps.length>0&&<ul>{gaps.map((gap,i)=><li key={i}>{gap}</li>)}</ul>}</div><div className="m-actions">{can(user,'approve_menu_recipes')&&saved&&<Button variant="secondary" busy={action.busy} disabled={dirty||sourceChanged||!!gaps.length||!!issues.length||saved.status==='approved'} onClick={()=>void persist(true)}><Check size={17}/>Approve recipe</Button>}{saved&&<Button variant="quiet" disabled={action.busy} onClick={()=>action.run(async()=>{const result=await api({action:'menu-history',id:saved.id});setHistory(result.versions);},'')}>Version history</Button>}</div></div></details>
+        <details className="m-disclosure m-allergens"><summary>Allergens<span>{saved?.allergenStatus==='reviewed'&&!allergenChanged&&!dirty?`Approved by ${saved.allergenReviewedByName}`:allergenSummary.length?`${allergenSummary.filter(l=>!l.value).length} of 14 unknown · not approved`:'Save the draft to work out allergens'}</span></summary>
+          {allergenSummary.length>0?<DishAllergens draft={draft} saved={saved} summary={allergenSummary} allergenChanged={allergenChanged} dirty={dirty} sourceChanged={sourceChanged} editable={editable} busy={action.busy||opening} onCrossContact={list=>change({crossContact:list})} onApprove={()=>void approveAllergens()}/>:<p className="m-help">Save the draft first. The allergen list is then worked out from each ingredient’s reviewed supplier specification.</p>}
+        </details>
+        <details className="m-disclosure m-approval"><summary>Recipe approval<span>{gaps.length?`${gaps.length} items to complete`:'Recipe completeness check passed'} · allergen approval separate</span></summary><div className="m-approval-content"><div><p>Two sign-offs: a chef, then a different manager. Recipe approval covers the recipe and its listed product choices. It does not approve allergens.</p>
+          <ol className="m-signoffs"><li>Chef approval: {saved?.chefApprovedAt?<strong>{saved.chefApprovedByName}, {day(saved.chefApprovedAt)}</strong>:'Not yet'}</li><li>Manager approval: {saved?.approvedAt?<strong>{saved.approvedByName}, {day(saved.approvedAt)}</strong>:'Not yet'}</li></ol>
+          {gaps.length>0&&<ul>{gaps.map((gap,i)=><li key={i}>{gap}</li>)}</ul>}</div><div className="m-actions">{can(user,'approve_menu_recipes')&&saved&&stage!=='done'&&<Button variant="secondary" busy={action.busy} disabled={dirty||sourceChanged||!!gaps.length||!!issues.length||(stage==='manager'&&saved.chefApprovedBy===user.id)} onClick={()=>void persist(true)}><Check size={17}/>{stage==='chef'?'Give chef approval':'Give manager approval'}</Button>}{saved&&<Button variant="quiet" disabled={action.busy} onClick={()=>action.run(async()=>{const result=await api({action:'menu-history',id:saved.id});setHistory(result.versions);},'')}>Version history</Button>}</div></div></details>
       </>}
     </section>
     {picker&&pickerRow&&<MenuProductPicker ingredientName={pickerRow.name} initialSupplier={picker.supplierId} excluded={[...(pickerRow.preferred?[pickerRow.preferred.productId]:[]),...pickerRow.alternatives.map(p=>p.productId)]} onChoose={choose} onClose={()=>setPicker(null)}/>}
     {spec&&<ProductSpecifications product={spec} onClose={()=>setSpec(null)} onChanged={()=>setSourceChanged(true)}/>}
     {library&&<MenuProductPicker onChoose={product=>{setSpec(product);setLibrary(false);}} onClose={()=>setLibrary(false)}/>}
-    {preview&&draft&&<RecipeCard recipe={dirty?draft:saved||draft} unsaved={dirty} sourceChanged={sourceChanged} onClose={()=>setPreview(false)}/>}
+    {preview&&draft&&<RecipeCard recipe={dirty?draft:saved||draft} unsaved={dirty} sourceChanged={sourceChanged} allergens={allergenSummary} allergensApproved={saved?.allergenStatus==='reviewed'&&!allergenChanged&&!dirty} onClose={()=>setPreview(false)}/>}
     {history&&<Modal title="Recipe version history" onClose={()=>setHistory(null)}><p>Latest 20 saved versions. Earlier recipe content is retained in the version archive.</p>{history.map(h=><div className="m-history" key={h.version}><strong>Version {h.version} · {h.status}</strong><span>{day(h.updatedAt)} · {h.updatedByName}</span></div>)}</Modal>}
   </div>;
 }

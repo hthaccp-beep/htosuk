@@ -494,6 +494,7 @@ export type Permission =
   | 'edit_menu_recipes'
   | 'approve_menu_recipes'
   | 'manage_product_specs'
+  | 'approve_menu_allergens'
   | 'place_orders'
   | 'view_reports'
   | 'view_global_data' // NEW: Can see all branches/global context

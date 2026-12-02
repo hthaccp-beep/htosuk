@@ -55,6 +55,7 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   {id:'edit_menu_recipes',label:'Edit standard recipes',description:'Create recipe drafts and choose supplier products and alternatives',group:'Menu & Recipes'},
   {id:'approve_menu_recipes',label:'Approve standard recipes',description:'Approve recipe content separately from allergen review',group:'Menu & Recipes'},
   {id:'manage_product_specs',label:'Upload product specifications',description:'Attach original specification files to exact supplier products',group:'Menu & Recipes'},
+  {id:'approve_menu_allergens',label:'Review and approve allergens',description:'Record allergen answers from supplier specifications and approve dish allergen lists, separately from recipe approval',group:'Menu & Recipes'},
   { id: 'place_orders', label: 'Place Order', description: 'Access to Place Order page', group: 'Operations' },
   { id: 'delete_orders', label: 'Delete Orders', description: 'Can delete records from history', group: 'Operations' },
   { id: 'delete_drafts', label: 'Delete Drafts', description: 'Can delete incomplete draft orders', group: 'Operations' },
