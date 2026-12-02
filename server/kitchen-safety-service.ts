@@ -4,7 +4,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
-  processKinds, documentCategories, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
+  processKinds, documentCategories, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage,
 } from '../shared/kitchen-safety.ts';
@@ -12,8 +12,8 @@ import {
 // Kitchen Safety records live in server-only collections (Firestore rules deny all client access).
 // Every write goes through this service so records stay immutable and branch-scoped.
 export class KitchenError extends Error { status:number; constructor(message:string, status=400){super(message);this.status=status;} }
-const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files'};
-type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[]};
+const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos'};
+type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[];photos?:unknown};
 
 const idPattern = /^[A-Za-z0-9_-]{1,80}$/;
 export function ksId(value:unknown, label='Record'):string {
@@ -152,7 +152,22 @@ async function correctionTarget(ctx:Ctx, body:any, branchId:string, type:string)
   if (original.correctsRecordId) throw new KitchenError('Correct the original record, not an earlier correction.');
   return {correctsRecordId, correctionReason:text(body.correctionReason,'Reason for correction',500,true)};
 }
+const PHOTO_MAX = 3;
+/** Photos are optional evidence saved once with the record (never added or removed later). JPG or PNG, up to 700 KB each. */
+function validPhotos(value:unknown) {
+  if (value==null) return [];
+  if (!Array.isArray(value) || value.length>PHOTO_MAX) throw new KitchenError(`Add up to ${PHOTO_MAX} photos.`);
+  return value.map((p:any)=>{
+    if (!p || !['image/jpeg','image/png'].includes(p.mime)) throw new KitchenError('Photos must be JPG or PNG.');
+    return {...validFile(p),base64:p.base64 as string};
+  });
+}
 function finishRecord(ctx:Ctx, record:KitchenRecord, branchName:string, actionTitle:string) {
+  const photos = validPhotos(ctx.photos);
+  if (photos.length) {
+    record.photos = photos.map((p,i)=>({id:`${record.id}_p${i+1}`,mime:p.mime,bytes:p.bytes}));
+    photos.forEach((p,i)=>ctx.tx.create(ctx.db.doc(`${C.photos}/${record.id}_p${i+1}`),{base64:p.base64,recordId:record.id,branchId:record.branchId}));
+  }
   if (record.exception) {
     if (record.immediateAction.length<3) throw new KitchenError('Something needs attention. Describe what you did straight away before saving.');
     const action:CorrectiveAction = {id:`a_${record.id}`,branchId:record.branchId,branchName,recordId:record.id,title:actionTitle,status:'OPEN',month:londonDate(ctx.now).slice(0,7),
@@ -179,6 +194,7 @@ async function saveRecord(ctx:Ctx, body:any) {
   if (existing) return {record:existing,duplicate:true};
   const {branchId,branchName} = await branchFor(ctx,input.branchId);
   const at = observedAt(input.observedAt,ctx.now);
+  ctx.photos = input.photos;
   if (input.type==='TEMPERATURE') {
     const equipmentId = ksId(input.equipmentId,'Equipment');
     const eq = (await ctx.tx.get(ctx.db.doc(`${C.equipment}/${equipmentId}`))).data() as Equipment|undefined;
@@ -302,6 +318,28 @@ async function coolingStop(ctx:Ctx, body:any) {
   audit(ctx,'KS_COOLING_STOPPED',id,batch.branchId,{reason:next.stopReason});
   ctx.tx.set(ref,clean(next));
   return {cooling:next};
+}
+async function reminders(ctx:Ctx, branchId:string):Promise<ReminderSettings> {
+  const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/reminders_${branchId}`))).data();
+  return d?{enabled:d.enabled===true,recipients:Array.isArray(d.recipients)?d.recipients:[],version:d.version||0,updatedAt:d.updatedAt||'',updatedByName:d.updatedByName||''}:emptyReminders();
+}
+const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+async function saveReminders(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const current = await reminders(ctx,branchId);
+  if (current.version!==body.expectedVersion) throw new KitchenError('These reminder settings changed elsewhere. Reopen them before saving.',409);
+  const raw = typeof body.recipients==='string'?body.recipients.split(/[,;\s]+/):Array.isArray(body.recipients)?body.recipients:[];
+  const recipients = [...new Set(raw.map((r:unknown)=>String(r).trim().toLowerCase()).filter(Boolean))] as string[];
+  if (recipients.length>10) throw new KitchenError('Use at most 10 email addresses.');
+  const bad = recipients.find(r=>r.length>254||!emailPattern.test(r));
+  if (bad) throw new KitchenError(`“${bad.slice(0,80)}” is not a valid email address.`);
+  const enabled = body.enabled===true;
+  if (enabled && !recipients.length) throw new KitchenError('Add at least one email address to turn on the daily summary.');
+  const next:ReminderSettings = {enabled,recipients,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  audit(ctx,'KS_REMINDERS_UPDATED',`reminders_${branchId}`,branchId,{enabled,recipients:recipients.length});
+  ctx.tx.set(ctx.db.doc(`${C.settings}/reminders_${branchId}`),clean({...next,kind:'reminders',branchId,updatedBy:ctx.uid}));
+  return {reminders:next};
 }
 async function saveProcessLimits(ctx:Ctx, body:any) {
   needs(ctx,'manage_kitchen_safety');
@@ -469,6 +507,7 @@ async function deliveryRecord(ctx:Ctx, body:any) {
   const {orderId,order,lines} = await orderFor(ctx,body.orderId);
   const {branchId,branchName} = await branchFor(ctx,order.branchId);
   const at = observedAt(body.observedAt,ctx.now);
+  ctx.photos = body.photos;
   const probeId = body.probeId?ksId(body.probeId,'Probe'):'';
   const probe = probeId?(await ctx.tx.get(ctx.db.doc(`${C.equipment}/${probeId}`))).data() as Equipment|undefined:undefined;
   if (probeId && (!probe || probe.branchId!==branchId || probe.kind!=='PROBE')) throw new KitchenError('Choose a probe registered at this branch.');
@@ -583,7 +622,7 @@ async function actionUpdate(ctx:Ctx, body:any, close:boolean) {
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
-    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens'];
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown Kitchen Safety action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
@@ -596,7 +635,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     if (action==='ks-setup') {
       const {branchId} = await branchFor(ctx,body.branchId);
       const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
-      result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),
+      result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
         permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
     }
     else if (action==='ks-today') {
@@ -658,6 +697,13 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-doc-upload') result = await documentUpload(ctx,body);
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
     else if (action==='ks-allergens') result = await allergenMatrix(ctx);
+    else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
+    else if (action==='ks-photo') {
+      const id = ksId(body.id,'Photo');
+      const photo = (await tx.get(db.doc(`${C.photos}/${id}`))).data();
+      if (!photo || !hasBranchScope(user,photo.branchId)) throw new KitchenError('Photo not found.',404);
+      result = {id,base64:photo.base64};
+    }
     for (const entry of ctx.audits) tx.create(db.doc(`_audit_logs/${entry.id}`),clean(entry));
     return result;
   });

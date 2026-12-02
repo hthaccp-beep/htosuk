@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
+import {runKitchenReminders} from '../server/kitchen-reminders.ts';
 import {buildTasks, dayScore, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -46,7 +47,7 @@ function fixture() {
   const checklist = (extra:any={}, version=0) => run('manager',{action:'ks-checklist-save',expectedVersion:version,checklist:{id:'cl1',name:'Opening checks',kind:'OPENING',branchIds:['b1'],
     items:[{id:'i1',section:'Kitchen',label:'Hand wash basin stocked',answer:'YES_NO'},{id:'i2',section:'Kitchen',label:'Drainage system running freely',answer:'YES_NO',supplement:true}],
     schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'09:00',responsibleRole:'MANAGER'},...extra}});
-  return {data,run,fridge,temp,checklist,next:()=>`q${++n}`};
+  return {data,db,run,fridge,temp,checklist,next:()=>`q${++n}`};
 }
 
 test('access: Kitchen Safety needs its own permissions and branch scope', async () => {
@@ -312,4 +313,44 @@ test('record-keeping score counts overdue checks as not on time and ignores chec
   assert.deepEqual({onTime:s.onTime,late:s.late,overdue:s.overdue,open:s.open},{onTime:1,late:1,overdue:1,open:2});
   assert.equal(scorePercent([s]),33);
   assert.equal(scorePercent([dayScore('2026-12-02',[t('UPCOMING')])]),null);
+});
+
+test('photos: saved once with the record, checked for type and size, readable only within branch scope', async () => {
+  const f = fixture();
+  await f.fridge();
+  const jpg = Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4,5,6,7,8]).toString('base64');
+  await assert.rejects(f.temp('cook',3,{photos:[{mime:'application/pdf',base64:Buffer.from('%PDF-1.4 x').toString('base64')}]}),/JPG or PNG/);
+  await assert.rejects(f.temp('cook',3,{photos:[{mime:'image/png',base64:jpg}]}),/does not match/);
+  await assert.rejects(f.temp('cook',3,{photos:[1,2,3,4].map(()=>({mime:'image/jpeg',base64:jpg}))}),/up to 3/);
+  const {record} = await f.temp('cook',3,{photos:[{mime:'image/jpeg',base64:jpg}]});
+  assert.equal(record.photos.length,1);
+  assert.ok(!JSON.stringify(f.data.get(`ks_records/${record.id}`)).includes(jpg),'photo data is kept out of the record');
+  const photo = await f.run('viewer',{action:'ks-photo',id:record.photos[0].id});
+  assert.equal(photo.base64,jpg);
+  f.data.set('users/other',{role:'STAFF',active:true,branchIds:['b2'],permissionMode:'CUSTOM',customPermissions:['view_kitchen_safety']});
+  await assert.rejects(f.run('other',{action:'ks-photo',id:record.photos[0].id}),{status:404});
+});
+
+test('daily summary email: only for branches that turned it on, only when something needs attention, never twice a day', async () => {
+  const f = fixture();
+  await f.fridge();
+  await assert.rejects(f.run('cook',{action:'ks-reminders-save',branchId:'b1',expectedVersion:0,enabled:true,recipients:'chef@test.example'}),{status:403});
+  await assert.rejects(f.run('manager',{action:'ks-reminders-save',branchId:'b1',expectedVersion:0,enabled:true,recipients:'not-an-email'}),/not a valid email/);
+  await assert.rejects(f.run('manager',{action:'ks-reminders-save',branchId:'b1',expectedVersion:0,enabled:true,recipients:''}),/at least one email/);
+  const saved = await f.run('manager',{action:'ks-reminders-save',branchId:'b1',expectedVersion:0,enabled:true,recipients:'Chef@Test.example, gm@test.example'});
+  assert.deepEqual(saved.reminders.recipients,['chef@test.example','gm@test.example']);
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).reminders.enabled,true);
+  f.data.set('branches/b1',{...f.data.get('branches/b1'),email:'b1@test.example'});
+  const mails:any[] = [];
+  const run = (now:string) => runKitchenReminders({db:f.db,env:{SMTP_HOST:'smtp.test.example',SMTP_PORT:'587'},account:async()=>({user:'b1@test.example',pass:'synthetic'}),
+    deliver:async(mail)=>{mails.push(mail);return {accepted:mail.to,rejected:[]};},now:()=>now});
+  const first = await run('2026-12-02T19:00:00.000Z');
+  assert.deepEqual(first.results.map(r=>r.status),['sent'],JSON.stringify(first.results));
+  assert.deepEqual(mails[0].to,['chef@test.example','gm@test.example']);
+  assert.match(mails[0].html,/Test fridge · Morning/);
+  assert.match(mails[0].html,/Awaiting HACCP approval/);
+  assert.equal((await run('2026-12-02T19:30:00.000Z')).results[0].status,'already');
+  assert.equal(mails.length,1);
+  await f.run('manager',{action:'ks-reminders-save',branchId:'b1',expectedVersion:1,enabled:false,recipients:'chef@test.example'});
+  assert.equal((await run('2026-12-03T19:00:00.000Z')).results.length,0);
 });

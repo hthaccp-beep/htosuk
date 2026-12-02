@@ -69,7 +69,10 @@ async function seed(){
     if (i>3) await call({action:'ks-record',requestId:`h${i}c`,record:{type:'TEMPERATURE',branchId:'b2',equipmentId:'b2fridge',slot:'e:b2fridge:Morning',observedAt:`${d}T08:50:00.000Z`,reading:4}});
   }
   clock = at('11:30');
-  await call({action:'ks-record',requestId:'s1',record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'walkin',slot:'e:walkin:Morning',observedAt:at('09:05'),reading:3.4}});
+  const display = () => { const c=document.createElement('canvas');c.width=480;c.height=320;const g=c.getContext('2d')!;g.fillStyle='#2d3a2a';g.fillRect(0,0,480,320);g.fillStyle='#111';g.fillRect(90,90,300,140);
+    g.fillStyle='#7CFC9A';g.font='bold 84px monospace';g.fillText('3.4°C',110,190);g.fillStyle='#ccc';g.font='20px sans-serif';g.fillText('Synthetic preview photo',130,280);return c.toDataURL('image/jpeg',0.8).split(',')[1]; };
+  await call({action:'ks-record',requestId:'s1',record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'walkin',slot:'e:walkin:Morning',observedAt:at('09:05'),reading:3.4,photos:[{mime:'image/jpeg',base64:display()}]}});
+  await call({action:'ks-reminders-save',branchId:'b1',expectedVersion:0,enabled:true,recipients:'manager@test.example'});
   await call({action:'ks-record',requestId:'s2',record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'freezer',slot:'e:freezer:Morning',observedAt:at('09:07'),reading:-12,immediateAction:'Door was left open. Closed it, rechecked in 30 minutes and told the manager.'}});
   await call({action:'ks-record',requestId:'s3',record:{type:'CHECKLIST',branchId:'b1',checklistId:'opening',checklistVersion:1,slot:'c:opening',observedAt:at('09:20'),
     answers:[{itemId:'o1',value:'NO'},{itemId:'o2',value:'YES'},{itemId:'o3',value:'YES'},{itemId:'o4',value:''},{itemId:'o5',value:'NO'}],immediateAction:'Refilled paper towels at basin 2.'}});

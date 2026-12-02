@@ -66,9 +66,9 @@ function packRows(pack:Pack){
  const reviews=new Map(pack.reviews.map(v=>[v.recordId,v]));
  return pack.records.map(r=>{const v=reviews.get(r.id);return [
   r.date,ukDateTime(r.observedAt),recordTypes[r.type],recordTitle(r),detailText(r),r.exception?'Yes':'No',r.exceptionReasons.join(' '),r.immediateAction,r.notes,r.recordedByName,
-  r.correctsRecordId?`Corrects ${r.correctsRecordId}: ${r.correctionReason}`:'',v?v.reviewedByName:'',v?ukDateTime(v.reviewedAt):'',r.procedureStatus];});
+  r.correctsRecordId?`Corrects ${r.correctsRecordId}: ${r.correctionReason}`:'',r.photos?.length||0,v?v.reviewedByName:'',v?ukDateTime(v.reviewedAt):'',r.procedureStatus];});
 }
-const RECORD_HEAD=['Date','Time (UK)','Type','Record','Details','Follow-up','Why','Immediate action','Notes','Recorded by','Correction','Reviewed by','Reviewed at','Limits'];
+const RECORD_HEAD=['Date','Time (UK)','Type','Record','Details','Follow-up','Why','Immediate action','Notes','Recorded by','Correction','Photos','Reviewed by','Reviewed at','Limits'];
 function printPack(pack:Pack){
  const w=window.open('','_blank');
  if(!w) throw new Error('Your browser blocked the printable pack. Allow pop-ups for HTOS and try again.');
@@ -84,7 +84,7 @@ tr.flag td{background:#fdf1ef}@media print{body{margin:0}button{display:none}}</
 <p class="note">Every limit shown is a draft (${esc(AWAITING_HACCP)}). This pack lists records as saved. It is not a food safety rating or proof of compliance. Records cannot be edited; corrections appear as their own rows.</p>
 ${pack.truncated?'<p class="note"><b>This month has more than 5,000 records. Only the first 5,000 are listed.</b></p>':''}
 <h2>Records</h2><table><thead><tr>${RECORD_HEAD.slice(0,-1).map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
-${rows.map((r,i)=>`<tr${pack.records[i].exception?' class="flag"':''}>${r.slice(0,-1).map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="13">No records this month.</td></tr>'}</tbody></table>
+${rows.map((r,i)=>`<tr${pack.records[i].exception?' class="flag"':''}>${r.slice(0,-1).map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="14">No records this month.</td></tr>'}</tbody></table>
 <h2>Corrective actions</h2><table><thead><tr><th>Opened</th><th>Action</th><th>Status</th><th>History</th></tr></thead><tbody>${actions||'<tr><td colspan="4">No corrective actions this month.</td></tr>'}</tbody></table>
 <h2>Manager sign-off</h2><p>Name: ______________________ Signature: ______________________ Date: __________</p></body></html>`);
  w.document.close(); w.focus();

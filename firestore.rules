@@ -248,6 +248,8 @@ service cloud.firestore {
     match /ks_cooling/{record=**} { allow read, write: if false; }
     match /ks_documents/{record=**} { allow read, write: if false; }
     match /ks_document_files/{record=**} { allow read, write: if false; }
+    match /ks_record_photos/{record=**} { allow read, write: if false; }
+    match /ks_reminder_log/{record=**} { allow read, write: if false; }
 
     match /orders/{orderId} {
       // The server validates the seven-day window, quantities, prices and permissions.

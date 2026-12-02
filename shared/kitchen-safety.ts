@@ -72,6 +72,7 @@ export interface KitchenRecord {
   equipment?:{id:string;name:string;kind:EquipmentKind;draftMin:number|null;draftMax:number|null};reading?:number;
   delivery?:{orderId:string;supplierName:string;probeId:string;probeName:string;lines:DeliveryLine[];draftChilledMax:number|null;draftFrozenMax:number|null};
   process?:ProcessDetail;
+  photos?:{id:string;mime:string;bytes:number}[];
 }
 export interface ActionEvent {at:string;by:string;byName:string;kind:'OPENED'|'NOTE'|'CLOSED';text:string}
 export interface CorrectiveAction {
@@ -81,6 +82,9 @@ export interface CorrectiveAction {
 export interface Review {id:string;recordId:string;recordMonth:string;branchId:string;reviewedAt:string;reviewedBy:string;reviewedByName:string;notes:string}
 export interface DeliveryLimits {chilledMax:number|null;frozenMax:number|null;version:number;updatedAt:string;updatedByName:string}
 
+/** Daily summary email settings for one branch. */
+export interface ReminderSettings {enabled:boolean;recipients:string[];version:number;updatedAt:string;updatedByName:string}
+export const emptyReminders = ():ReminderSettings => ({enabled:false,recipients:[],version:0,updatedAt:'',updatedByName:''});
 export const emptySchedule = (): Schedule => ({frequency:'NONE',weekdays:[],monthDay:null,dueFrom:'',dueBy:'',responsibleRole:''});
 
 const london = (iso:string, options:Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',...options}).formatToParts(new Date(iso));

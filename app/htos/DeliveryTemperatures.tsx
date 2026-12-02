@@ -3,7 +3,7 @@ import {can,useAppStore} from '../../store';
 import {Button,Field,Tag,useAction} from './ui';
 import {ks,ksSave,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
 import {AWAITING_HACCP,outsideDraft,storageLabels,type DeliveryLimits,type KitchenRecord,type Storage} from '../../shared/kitchen-safety';
-import {OfflineQueueBanner,RecordBody} from './KitchenForms';
+import {OfflineQueueBanner,PhotoPicker,RecordBody,photoBody,type NewPhoto} from './KitchenForms';
 import './kitchen-safety.css';
 
 interface DeliveryData {orderId:string;supplierName:string;lines:{lineId:string;name:string}[];records:KitchenRecord[];probes:{id:string;name:string}[];storage:Record<string,Storage>;limits:DeliveryLimits}
@@ -25,7 +25,7 @@ export function DeliveryTemperatures({orderId}:{orderId:string}){
 function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const load=useAction(),save=useAction();
  const [data,setData]=useState<DeliveryData|null>(null),[rows,setRows]=useState<Record<string,Row>>({}),[probeId,setProbe]=useState(''),[observed,setObserved]=useState(localNow);
- const [notes,setNotes]=useState(''),[immediate,setImmediate]=useState(''),[concern,setConcern]=useState(false),[requestId,setRequestId]=useState(newRequestId),[correcting,setCorrecting]=useState<KitchenRecord|null>(null),[reason,setReason]=useState(''),[queued,setQueued]=useState<''|'saved'|'queued'>('');
+ const [notes,setNotes]=useState(''),[immediate,setImmediate]=useState(''),[concern,setConcern]=useState(false),[requestId,setRequestId]=useState(newRequestId),[correcting,setCorrecting]=useState<KitchenRecord|null>(null),[reason,setReason]=useState(''),[queued,setQueued]=useState<''|'saved'|'queued'>(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const refresh=()=>void load.run(async()=>{
   const next:DeliveryData=await ks({action:'ks-delivery-get',orderId});
   setData(next);
@@ -38,9 +38,9 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const limit=(s:Storage)=>s==='CHILLED'?data.limits.chilledMax:data.limits.frozenMax;
  const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage));});
  const submit=()=>void save.run(async()=>{setQueued('');
-  const result=await ksSave({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,
+  const result=await ksSave({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos),
    lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading)}))},`Delivery temperatures · ${data.supplierName}`);
-  setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);
+  setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);setPhotos([]);
   if(result?.queued){setRows(rs=>Object.fromEntries(Object.entries(rs).map(([k,v])=>[k,{...v,reading:''}])));setQueued('queued');return;}
   setQueued('saved');refresh();
  },'');
@@ -63,6 +63,7 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
    <Field label="Notes (optional)"><input maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
    <label className="h-check"><input type="checkbox" checked={concern} onChange={e=>setConcern(e.target.checked)}/>Something is not right and needs follow-up</label>
    {(flagged.length>0||concern)&&<div className="ks-exception" role="alert"><strong>This will open a corrective action for a manager.</strong><Field label="What did you do straight away?"><textarea rows={2} maxLength={1000} value={immediate} onChange={e=>setImmediate(e.target.value)} placeholder="e.g. Refused the chicken and told the driver"/></Field></div>}
+   <PhotoPicker photos={photos} setPhotos={setPhotos}/>
    <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery temperatures'}</Button>
   </>}
   {save.feedback}

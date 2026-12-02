@@ -29,12 +29,12 @@ function CorrectionField({correcting,reason,setReason}:{correcting?:KitchenRecor
 
 export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,onSaved}:{branchId:string;equipment:Equipment;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
- const [observed,setObserved]=useState(localNow),[reading,setReading]=useState(''),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
+ const [observed,setObserved]=useState(localNow),[reading,setReading]=useState(''),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const value=reading.trim()===''?null:Number(reading);
  const outside=value!=null&&Number.isFinite(value)&&outsideDraft(value,equipment.draftMin,equipment.draftMax);
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
   if((outside||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
-  const result=await ksSave({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}},`${equipment.name}: ${value}°C`);
+  const result=await ksSave({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},`${equipment.name}: ${value}°C`);
   onSaved(result.record);
  },'Temperature saved.');};
  return <Modal title={`${correcting?'Correct':'Record'} temperature · ${equipment.name}`} onClose={onClose}><form onSubmit={save}>
@@ -43,6 +43,7 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
   <Field label="Reading (°C)"><input type="number" inputMode="decimal" step="0.1" required value={reading} onChange={e=>setReading(e.target.value)} autoFocus/></Field>
   <ObservedAndNotes observed={observed} setObserved={setObserved} notes={notes} setNotes={setNotes}/>
   <ExceptionFields exception={outside} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} reasons={outside?[`${value}°C is outside the draft limit (awaiting HACCP approval).`]:[]}/>
+  <PhotoPicker photos={photos} setPhotos={setPhotos}/>
   <SafetyNote/>{action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Save temperature</Button></div>
  </form></Modal>;
@@ -50,14 +51,14 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
 
 export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onSaved}:{branchId:string;checklist:Checklist;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
- const [answers,setAnswers]=useState<Record<string,string>>({}),[observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
+ const [answers,setAnswers]=useState<Record<string,string>>({}),[observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const flagged=checklist.items.filter(i=>answerException(i,answers[i.id]||''));
  const sections=[...new Set(checklist.items.map(i=>i.section||''))];
  const set=(id:string,value:string)=>setAnswers(a=>({...a,[id]:value}));
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
   if((flagged.length>0||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
   const result=await ksSave({action:'ks-record',requestId,record:{type:'CHECKLIST',branchId,checklistId:checklist.id,checklistVersion:checklist.version,slot,observedAt:toIso(observed),
-   answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}},checklist.name);
+   answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},checklist.name);
   onSaved(result.record);
  },'Checklist saved.');};
  return <Modal title={`${correcting?'Correct':''} ${checklist.name}`.trim()} wide onClose={onClose}><form onSubmit={save}>
@@ -74,6 +75,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
   </fieldset>)}
   <ObservedAndNotes observed={observed} setObserved={setObserved} notes={notes} setNotes={setNotes}/>
   <ExceptionFields exception={flagged.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} reasons={flagged.map(i=>`${i.label}: ${answers[i.id]==='NO'?'No':answers[i.id]==='YES'?'Yes':answers[i.id]}`)}/>
+  <PhotoPicker photos={photos} setPhotos={setPhotos}/>
   <SafetyNote/>{action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Save checklist</Button></div>
  </form></Modal>;
@@ -99,6 +101,7 @@ export function RecordBody({record}:{record:KitchenRecord}){
   </tbody></table>}
   {record.exception&&<div className="ks-exception"><strong>Needs follow-up</strong><ul>{record.exceptionReasons.map(r=><li key={r}>{r}</li>)}</ul><p>Done straight away: {record.immediateAction}</p></div>}
   {record.notes&&<p>Notes: {record.notes}</p>}
+  <RecordPhotos record={record}/>
  </div>;
 }
 
@@ -157,7 +160,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const batch=mode.kind==='COOLING'&&mode.step!=='START'?mode.batch:null;
  const [product,setProduct]=useState(correcting?.process?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
  const [probeId,setProbe]=useState(correcting?.process?.probeId||''),[value,setValue]=useState(''),[value2,setValue2]=useState('');
- const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
+ const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
  const elapsed=batch?Math.round((Date.parse(toIso(observed))-Date.parse(batch.startedAt))/60000):0;
  const reasons:string[]=[];
@@ -171,7 +174,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
   if((reasons.length||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
   const process=mode.kind==='COOLING'?{kind:'COOLING',step:mode.step,coolingId:batch?.id,expectedVersion:batch?.version,product,batch:batchNo,method,probeId,reading:n}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:n2};
-  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}};
+  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
   // Cooling steps depend on the batch's latest state, so they are never queued offline.
   const result=mode.kind==='COOLING'?await ks(body):await ksSave(body,title);
   onSaved(result.record);
@@ -190,9 +193,49 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   </div>
   <div className="h-form-grid"><Field label="Time of the reading"><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field><Field label="Notes (optional)"><input maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></Field></div>
   {mode.kind!=='COOLING'||mode.step!=='START'?<ExceptionFields exception={reasons.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} reasons={reasons}/>:null}
+  <PhotoPicker photos={photos} setPhotos={setPhotos}/>
   {mode.kind==='COOLING'&&mode.step==='FINAL'&&<p className="h-muted">Finishing cooling records the last reading. It does not release the food or close any corrective action.</p>}
   <SafetyNote/>{action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>{mode.kind==='COOLING'&&mode.step==='START'?'Start cooling':mode.kind==='COOLING'&&mode.step==='FINAL'?'Save final reading':'Save'}</Button></div>
  </form></Modal>;
 }
 export type {ProcessMode};
+
+export interface NewPhoto {mime:string;base64:string;preview:string}
+/** Shrink a phone photo to at most 1600px and about 0.75 JPEG quality so it fits the 700 KB limit and the offline store. */
+async function shrink(file:File):Promise<NewPhoto> {
+ const url=URL.createObjectURL(file);
+ try{
+  const img=await new Promise<HTMLImageElement>((ok,fail)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>fail(new Error('This photo could not be read. Try a JPG or PNG.'));i.src=url;});
+  for(const [max,q] of [[1600,0.75],[1200,0.65],[900,0.6]] as const){
+   const scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+   const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale);
+   c.getContext('2d')!.drawImage(img,0,0,c.width,c.height);
+   const data=c.toDataURL('image/jpeg',q),base64=data.split(',')[1]||'';
+   if(base64.length*3/4<=650*1024)return {mime:'image/jpeg',base64,preview:data};
+  }
+  throw new Error('This photo is too large. Try another one.');
+ }finally{URL.revokeObjectURL(url);}
+}
+export const photoBody=(photos:NewPhoto[])=>photos.length?photos.map(p=>({mime:p.mime,base64:p.base64})):undefined;
+export function PhotoPicker({photos,setPhotos}:{photos:NewPhoto[];setPhotos:(p:NewPhoto[])=>void}){
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const add=async(files:FileList|null)=>{if(!files?.length)return;setError('');setBusy(true);
+  try{const next=[...photos];for(const f of Array.from(files).slice(0,3-photos.length))next.push(await shrink(f));setPhotos(next);}
+  catch(e){setError(e instanceof Error?e.message:'Could not add the photo.');}finally{setBusy(false);}};
+ return <div className="ks-photos-field"><span className="ks-photos-label">Photos (optional, up to 3)</span>
+  <div className="ks-photos">{photos.map((p,i)=><figure key={i}><img src={p.preview} alt={`Photo ${i+1}`}/><button type="button" className="h-text-button" onClick={()=>setPhotos(photos.filter((_,j)=>j!==i))}>Remove</button></figure>)}
+   {photos.length<3&&<label className="ks-photo-add">{busy?'Adding…':'Add photo'}<input type="file" accept="image/jpeg,image/png" capture="environment" multiple onChange={e=>{void add(e.target.files);e.target.value='';}}/></label>}</div>
+  <small className="h-muted">Photos are saved with the record and cannot be changed later.</small>
+  {error&&<div className="h-notice error" role="alert">{error}</div>}
+ </div>;
+}
+export function RecordPhotos({record}:{record:KitchenRecord}){
+ const [urls,setUrls]=useState<string[]|null>(null),load=useAction();
+ if(!record.photos?.length)return null;
+ return <div className="ks-subsection"><h3>Photos ({record.photos.length})</h3>
+  {!urls?<Button variant="secondary" busy={load.busy} onClick={()=>void load.run(async()=>{const out:string[]=[];for(const p of record.photos!){const r=await ks({action:'ks-photo',id:p.id});out.push(`data:${p.mime};base64,${r.base64}`);}setUrls(out);},'')}>Show photos</Button>
+   :<div className="ks-photos">{urls.map((u,i)=><a key={i} href={u} target="_blank" rel="noopener" download={`${record.id}-photo-${i+1}.jpg`}><img src={u} alt={`Photo ${i+1} for this record`}/></a>)}</div>}
+  {load.feedback}
+ </div>;
+}

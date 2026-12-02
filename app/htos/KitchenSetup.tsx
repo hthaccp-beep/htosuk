@@ -38,6 +38,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:strin
   </Panel>
   <DeliveryLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <ProcessLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
+  <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>
   {equipment&&<EquipmentEditor value={equipment} onClose={()=>setEquipment(null)} onSaved={done}/>}
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
@@ -153,6 +154,19 @@ function ProcessLimitsPanel({setup,global,onChanged}:{setup:KitchenSetupData;glo
   </div>
    {L.version>0&&<p className="h-muted">Last changed {ukDateTime(L.updatedAt)} by {L.updatedByName}.</p>}
    {global?<Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-process-limits-save',expectedVersion:L.version,cookingMin:numberOrNull(cook),reheatingMin:numberOrNull(reheat),coolingTargetMax:numberOrNull(cool),coolingMaxMinutes:numberOrNull(minutes),probeTolerance:numberOrNull(tol)});onChanged();},'Draft limits saved.')}>Save draft limits</Button>:<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
+   {action.feedback}</div>
+ </Panel>;
+}
+function RemindersPanel({branchId,branchName,setup,onChanged}:{branchId:string;branchName:string;setup:KitchenSetupData;onChanged:()=>void}){
+ const r=setup.reminders||{enabled:false,recipients:[],version:0,updatedAt:'',updatedByName:''},action=useAction();
+ const [enabled,setEnabled]=useState(r.enabled),[recipients,setRecipients]=useState(r.recipients.join(', '));
+ return <Panel title="Daily email summary" subtitle={`An evening email for ${branchName||'this branch'} listing overdue checks, checks still to do, open corrective actions and unfinished cooling. Sent from the branch mailbox at about 7 pm (8 pm in summer), only on days when something needs attention.`}>
+  <div className="ks-pad">
+   <label className="h-check"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> Send the daily summary for this branch</label>
+   <Field label="Send to" hint="Up to 10 addresses, separated by commas. Use work addresses of managers who should follow up."><input type="text" inputMode="email" maxLength={2600} value={recipients} onChange={e=>setRecipients(e.target.value)} placeholder="manager@example.com"/></Field>
+   {r.version>0&&<p className="h-muted">Last changed {ukDateTime(r.updatedAt)} by {r.updatedByName}.</p>}
+   <p className="h-muted">The branch needs its email account set up in Administration → Branches → Email settings. Phone pop-up alerts are on the Today tab.</p>
+   <Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-reminders-save',branchId,expectedVersion:r.version,enabled,recipients});onChanged();},'Saved.')}>Save email summary</Button>
    {action.feedback}</div>
  </Panel>;
 }

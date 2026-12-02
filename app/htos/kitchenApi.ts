@@ -1,6 +1,6 @@
 import {api} from './ui';
 import {useAppStore} from '../../store';
-import {AWAITING_HACCP,type Checklist,type DeliveryLimits,type Equipment,type ProcessLimits} from '../../shared/kitchen-safety';
+import {AWAITING_HACCP,type Checklist,type DeliveryLimits,type Equipment,type ProcessLimits,type ReminderSettings} from '../../shared/kitchen-safety';
 
 /** Kitchen Safety calls go to the server only; records are never written from the browser. */
 export const kitchenTransport = {call:(body:Record<string,unknown>):Promise<any> => api('/api/admin/workspace', body, {notifyChange:false})};
@@ -16,7 +16,7 @@ export const ukTime = (iso:string) => iso?new Date(iso).toLocaleTimeString('en-G
 export const SAFETY_NOTE = `Every limit shown is a draft (${AWAITING_HACCP}). Saving a record is not a pass, a food release or proof of compliance. Records cannot be edited; add a correction instead.`;
 export const numberOrNull = (value:string) => value.trim()===''?null:Number(value);
 
-export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;processLimits:ProcessLimits;permissions:string[];offline?:boolean}
+export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;processLimits:ProcessLimits;reminders?:ReminderSettings;permissions:string[];offline?:boolean}
 export function useRoleName(){
  const roles=useAppStore(s=>s.roles);
  return (id:string)=>!id?'Anyone on shift':roles.find(r=>r.id===id)?.name||id.charAt(0)+id.slice(1).toLowerCase();
@@ -34,10 +34,12 @@ function readQueue():QueuedSave[] {
   try { const v = JSON.parse(localStorage.getItem(QUEUE_KEY)||'[]'); cachedQueue = Array.isArray(v)?v:[]; } catch { cachedQueue = []; }
   return cachedQueue!;
 }
-function writeQueue(next:QueuedSave[]) {
+function writeQueue(next:QueuedSave[]):boolean {
   cachedQueue = next;
-  try { localStorage.setItem(QUEUE_KEY,JSON.stringify(next)); } catch { /* storage full or blocked: keep in memory for this visit */ }
+  let stored = true;
+  try { localStorage.setItem(QUEUE_KEY,JSON.stringify(next)); } catch { stored = false; /* storage full or blocked: keep in memory for this visit */ }
   listeners.forEach(l=>l());
+  return stored;
 }
 export const kitchenQueue = {
   get:readQueue,
@@ -54,7 +56,11 @@ export async function ksSave(body:Record<string,unknown>, label:string):Promise<
   try { return await ks(body); }
   catch (e) {
     if (!isNetworkError(e)) throw e;
-    writeQueue([...readQueue().filter(q=>q.id!==body.requestId),{id:String(body.requestId),label,queuedAt:new Date().toISOString(),body,error:''}]);
+    const before = readQueue().filter(q=>q.id!==body.requestId);
+    if (!writeQueue([...before,{id:String(body.requestId),label,queuedAt:new Date().toISOString(),body,error:''}])) {
+      writeQueue(before);
+      throw new Error('No connection, and this device has no space left to keep the check. Remove any photos and try again, or save it when you are back online.');
+    }
     return {queued:true};
   }
 }
