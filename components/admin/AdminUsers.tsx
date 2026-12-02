@@ -52,7 +52,7 @@ function getAssignableRoles(actor: User | null | undefined, allRoles: RoleDefini
 }
 
 const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: string }[] = [
-  {id:'view_menu_recipes',label:'Open Standard Menu',description:'View recipes and supplier specifications in the separate Standard Menu app'},
+  {id:'view_menu_recipes',label:'Open HTOS Menu & Recipes',description:'View recipes and supplier specifications in the Menu & Recipes workspace'},
   {id:'edit_menu_recipes',label:'Edit standard recipes',description:'Create recipe drafts and select preferred and alternative products'},
   {id:'approve_menu_recipes',label:'Approve standard recipes',description:'Approve recipe content separately from allergen review'},
   {id:'manage_product_specs',label:'Upload product specifications',description:'Attach original specification files to supplier products'},

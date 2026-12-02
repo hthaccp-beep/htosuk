@@ -15,11 +15,14 @@ const amount = (value:string) => {if(value==='')return null;const n=Number(value
 function Unit({value,onChange,label,disabled=false}: {value:string;onChange:(value:any)=>void;label:string;disabled?:boolean}) {
   return <select disabled={disabled} aria-label={label} value={value} onChange={e=>onChange(e.target.value)}><option value="">Unit</option>{RECIPE_UNITS.map(u=><option key={u} value={u}>{u}</option>)}</select>;
 }
-export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
+export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initialRecipe?:RecipeContent;kind?:RecipeKind;onKindChange?:(kind:RecipeKind)=>void}) {
   const api=useMenuApi(), action=useAction(), {account:user,suppliers,supplierCursor}=useMenuSession();
   const editable=can(user,'edit_menu_recipes');
   const [list,setList]=useState<RecipeSummary[]>([]),[cursor,setCursor]=useState<string|null>(null),[listLoading,setListLoading]=useState(true),[listError,setListError]=useState('');
-  const [search,setSearch]=useState(''),[kind,setKind]=useState<RecipeKind>('dish');
+  const [search,setSearch]=useState(''),[ownKind,setOwnKind]=useState<RecipeKind>(shownKind||'dish');
+  // Inside HTOS the workspace menu chooses the recipe type; the standalone app keeps its own toggle.
+  const kind=shownKind||ownKind;
+  const setKind=(next:RecipeKind)=>{setOwnKind(next);if(shownKind&&next!==shownKind)onKindChange?.(next);};
   const [draft,setDraft]=useState<RecipeContent|null>(initialRecipe||null),[saved,setSaved]=useState<Recipe|null>(null),[baseline,setBaseline]=useState('');
   const [issues,setIssues]=useState<string[]>([]),[sourceChanged,setSourceChanged]=useState(false),[opening,setOpening]=useState(false);
   const [picker,setPicker]=useState<{rowId:string;alternative:boolean;supplierId?:string}|null>(null),[spec,setSpec]=useState<ProductChoice|null>(null),[library,setLibrary]=useState(false),[preview,setPreview]=useState(false);
@@ -98,7 +101,7 @@ export function MenuRecipes({initialRecipe}: {initialRecipe?:RecipeContent}) {
       <div className="m-actions"><Button variant="quiet" onClick={()=>setLibrary(true)}><FileText size={16}/>Product specifications</Button>{editable&&<Button variant="secondary" disabled={action.busy||opening} onClick={()=>start()}><Plus size={16}/>New recipe</Button>}</div>
     </div>
     {showLibrary&&<aside className="m-list" id="recipe-library" aria-label="Recipe library">
-      <div className="m-library-tools"><div className="m-workspace-tabs" aria-label="Recipe types"><button aria-pressed={kind==='dish'} onClick={()=>setKind('dish')}>Menu dishes</button><button aria-pressed={kind==='preparation'} onClick={()=>setKind('preparation')}>Preparation recipes</button></div><label className="m-search"><Search size={16}/><input aria-label="Search loaded recipes" placeholder="Search loaded recipes" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
+      <div className="m-library-tools">{!shownKind&&<div className="m-workspace-tabs" aria-label="Recipe types"><button aria-pressed={kind==='dish'} onClick={()=>setKind('dish')}>Menu dishes</button><button aria-pressed={kind==='preparation'} onClick={()=>setKind('preparation')}>Preparation recipes</button></div>}<label className="m-search"><Search size={16}/><input aria-label="Search loaded recipes" placeholder="Search loaded recipes" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
       {listError&&<div className="h-notice error" role="alert">{listError}<Button variant="quiet" onClick={()=>void loadList()}>Retry</Button></div>}
       <div className="m-list-items">{rows.map(r=><button disabled={action.busy||opening} aria-current={draft?.id===r.id?'page':undefined} key={r.id} onClick={()=>void open(r.id)}><span className="m-code">{r.code}</span><strong>{r.name}</strong><small>{r.category||'Uncategorised'} · v{r.version} · {r.status==='approved'?'Approved · check changes':'Draft'}</small></button>)}</div>
       {listLoading&&<p role="status">Loading recipes…</p>}{!listLoading&&!rows.length&&!listError&&<p className="m-help">{list.length?'No matching loaded recipes.':'Your saved recipes will appear here.'}</p>}{cursor&&<Button variant="secondary" busy={listLoading} onClick={()=>void loadList(true)}>Load more recipes</Button>}
