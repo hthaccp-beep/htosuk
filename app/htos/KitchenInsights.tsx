@@ -60,7 +60,7 @@ function detailText(r:KitchenRecord):string {
  if (r.type==='CHECKLIST') return (r.answers||[]).map(a=>`${a.label}: ${a.value||'not answered'}${a.exception?' (follow-up)':''}`).join('; ');
  if (r.type==='DELIVERY_TEMPERATURE') return (r.delivery?.lines||[]).map(l=>`${l.name} (${storageLabels[l.storage]}): ${l.reading}°C`).join('; ');
  const p=r.process; if(!p) return '';
- return [p.product,p.batch&&`batch ${p.batch}`,`${p.reading}°C`,p.reading2!=null&&`boiling ${p.reading2}°C`,p.elapsedMinutes!=null&&p.step&&p.step!=='START'&&`after ${p.elapsedMinutes} min`,p.probeName&&`probe ${p.probeName}`].filter(Boolean).join(', ');
+ return [p.product,p.batch&&`batch ${p.batch}`,p.reading==null?p.method:`${p.reading}°C`,p.reading2!=null&&(p.kind==='SOUS_VIDE'?`water bath ${p.reading2}°C`:`boiling ${p.reading2}°C`),p.elapsedMinutes!=null&&p.step&&p.step!=='START'&&`after ${p.elapsedMinutes} min`,p.probeName&&`probe ${p.probeName}`].filter(Boolean).join(', ');
 }
 function packRows(pack:Pack){
  const reviews=new Map(pack.reviews.map(v=>[v.recordId,v]));

@@ -11,7 +11,9 @@ import {ChecklistEditor,checklistFromTemplate} from './KitchenSetup';
 import type {ProcessMode} from './KitchenForms';
 import type {Branch} from '../../types';
 
-export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord};
+export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord;
+ /** Leafe-style routine walk: the next readings to open after this one is saved. */
+ then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord};
 type Go = (next:Record<string,string>)=>void;
 
 /** One row in a KitchenOS-style list: title, detail, status and an "Open form" arrow. */
@@ -71,9 +73,13 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
 }
 
 // ---------- HACCP forms library ----------
-type LibraryRow = {key:string;title:string;detail:string;group:string;count:number;open?:()=>void;action?:string;disabled?:boolean;status?:React.ReactNode};
+type Freq='Daily'|'Weekly'|'Monthly'|'Other';
+const FREQ_TABS:('All'|Freq)[]=['All','Daily','Weekly','Monthly','Other'];
+const freqOfChecklist=(c:Checklist):Freq=>c.schedule.frequency==='DAILY'?'Daily':c.schedule.frequency==='WEEKLY'?'Weekly':c.schedule.frequency==='MONTHLY'?'Monthly':c.kind==='OPENING'||c.kind==='CLOSING'?'Daily':'Other';
+const freqOfTemplate=(t:WorkbookTemplate):Freq=>/daily|every (opening|closing)/i.test(t.frequency)?'Daily':/weekly/i.test(t.frequency)?'Weekly':/monthly/i.test(t.frequency)?'Monthly':'Other';
+type LibraryRow = {key:string;title:string;detail:string;group:string;count:number;freq:Freq;open?:()=>void;action?:string;disabled?:boolean;status?:React.ReactNode};
 export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onRecord:(r:Recording)=>void;go:Go;onChanged:()=>void}){
- const [records,setRecords]=useState<KitchenRecord[]|null>(null),[find,setFind]=useState(''),[editing,setEditing]=useState<Checklist|null>(null),[pickHot,setPickHot]=useState(false),load=useAction();
+ const [records,setRecords]=useState<KitchenRecord[]|null>(null),[find,setFind]=useState(''),[freq,setFreq]=useState<'All'|Freq>('All'),[editing,setEditing]=useState<Checklist|null>(null),[pickHot,setPickHot]=useState(false),load=useAction();
  const user=useAppStore(s=>s.currentUser);
  useEffect(()=>{if(setup.offline){setRecords([]);return;}void load.run(async()=>setRecords((await ks({action:'ks-records',branchId,date:today()})).records),'');},[branchId,setup.offline]);
  const canRecord=setup.permissions.includes('record_kitchen_checks'),canManage=setup.permissions.includes('manage_kitchen_safety');
@@ -91,37 +97,38 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
  };
  const workbookRow=(t:WorkbookTemplate,group:string):LibraryRow=>{
   const c=checklistFor(t);
-  if(c)return {key:t.key,title:c.name,detail:`${t.frequency} · ${c.items.length} check${c.items.length===1?'':'s'} · workbook ${t.source}`,group,count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord};
-  return {key:t.key,title:t.name,detail:`${t.frequency} · workbook ${t.source}`,group,count:0,
+  if(c)return {key:t.key,freq:freqOfChecklist(c),title:c.name,detail:`${t.frequency} · ${c.items.length} check${c.items.length===1?'':'s'} · workbook ${t.source}`,group,count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord};
+  return {key:t.key,freq:freqOfTemplate(t),title:t.name,detail:`${t.frequency} · workbook ${t.source}`,group,count:0,
    status:<Tag tone="amber">Not added for this branch</Tag>,
    ...(canManage&&!setup.offline?{open:()=>setEditing(checklistFromTemplate(t,branchId)),action:'Check and add'}:{})};
  };
  const tpl=(key:string)=>WORKBOOK_TEMPLATES.find(t=>t.key===key)!;
  const rows:LibraryRow[]=[
-  {key:'hot',title:'Hot food temperature',detail:'Cooking, reheating or hot holding · each check',group:'Temperature and receiving',count:countProcess('COOKING','REHEATING','HOT_HOLDING'),open:()=>setPickHot(true),disabled:!canRecord},
-  {key:'receipt',title:'Delivery receipt: chilled, frozen and fish',detail:'Each relevant delivery · temperature, batch, use-by, packaging and decision',group:'Temperature and receiving',count:recs.filter(r=>r.type==='DELIVERY_TEMPERATURE').length,open:()=>go({tab:'deliveries'}),action:'Open deliveries',disabled:setup.offline},
-  {key:'fridge',title:'Refrigeration, chill, cold display and bar fridges',detail:fridges.length?`AM and PM · ${fridges.length} unit${fridges.length===1?'':'s'} at this branch`:'No fridges added for this branch yet',group:'Temperature and receiving',count:recs.filter(r=>r.type==='TEMPERATURE').length,open:()=>go({tab:'record'}),action:'Open temperatures'},
-  {key:'probe',title:'Probe calibration',detail:probes.length?'Monthly · iced and boiling water':'Add a probe in Setup first',group:'People and equipment',count:countProcess('PROBE_CALIBRATION'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PROBE_CALIBRATION'}}),disabled:!canRecord||!probes.length},
+  {key:'hot',freq:'Daily',title:'Food temperature',detail:'Cooking, reheating, hot or cold holding, spot checks · each check',group:'Temperature and receiving',count:countProcess('COOKING','REHEATING','HOT_HOLDING'),open:()=>setPickHot(true),disabled:!canRecord},
+  {key:'receipt',freq:'Daily',title:'Delivery receipt: chilled, frozen and fish',detail:'Each relevant delivery · temperature, batch, use-by, packaging and decision',group:'Temperature and receiving',count:recs.filter(r=>r.type==='DELIVERY_TEMPERATURE').length,open:()=>go({tab:'deliveries'}),action:'Open deliveries',disabled:setup.offline},
+  {key:'fridge',freq:'Daily',title:'Refrigeration, chill, cold display and bar fridges',detail:fridges.length?`AM and PM · ${fridges.length} unit${fridges.length===1?'':'s'} at this branch`:'No fridges added for this branch yet',group:'Temperature and receiving',count:recs.filter(r=>r.type==='TEMPERATURE').length,open:()=>go({tab:'record'}),action:'Open temperatures'},
+  {key:'probe',freq:'Monthly',title:'Probe calibration',detail:probes.length?'Monthly · iced and boiling water':'Add a probe in Setup first',group:'People and equipment',count:countProcess('PROBE_CALIBRATION'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PROBE_CALIBRATION'}}),disabled:!canRecord||!probes.length},
   workbookRow(tpl('opening'),'Daily checks and audit'),workbookRow(tpl('closing'),'Daily checks and audit'),workbookRow(tpl('self-audit'),'Daily checks and audit'),
-  {key:'rice',title:'Sushi rice pH and temperature',detail:'AM and PM, or each batch',group:'Production and rice',count:countProcess('RICE_PH'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'RICE_PH'}}),disabled:!canRecord},
-  {key:'cooling',title:'Food cooling record',detail:'Each cooling batch · start, readings and final temperature',group:'Production and rice',count:countProcess('COOLING'),open:()=>go({tab:'cooling'}),action:'Open live cooling',disabled:setup.offline},
+  {key:'rice',freq:'Daily',title:'Sushi rice pH and temperature',detail:'AM and PM, or each batch',group:'Production and rice',count:countProcess('RICE_PH'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'RICE_PH'}}),disabled:!canRecord},
+  {key:'cooling',freq:'Daily',title:'Food cooling record',detail:'Each cooling batch · start, readings and final temperature',group:'Production and rice',count:countProcess('COOLING'),open:()=>go({tab:'cooling'}),action:'Open live cooling',disabled:setup.offline},
   ...WORKBOOK_TEMPLATES.filter(t=>t.kind==='CLEANING').map(t=>workbookRow(t,'Cleaning schedules')),
-  ...setup.checklists.filter(c=>c.active&&!WORKBOOK_TEMPLATES.some(t=>checklistFor(t)?.id===c.id)).map(c=>({key:c.id,title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · added by your managers`,group:'Your other checklists',count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord})),
+  ...setup.checklists.filter(c=>c.active&&!WORKBOOK_TEMPLATES.some(t=>checklistFor(t)?.id===c.id)).map(c=>({key:c.id,freq:freqOfChecklist(c),title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · added by your managers`,group:'Your other checklists',count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord})),
  ];
  const q=find.trim().toLowerCase();
- const shown=rows.filter(r=>!q||(r.title+' '+r.detail+' '+r.group).toLowerCase().includes(q));
+ const shown=rows.filter(r=>(freq==='All'||r.freq===freq)&&(!q||(r.title+' '+r.detail+' '+r.group).toLowerCase().includes(q)));
  const groups=[...new Set(shown.map(r=>r.group))];
  return <div className="ks-page">
   <Panel title="Your HACCP form library" subtitle={`Forms follow the H&T HACCP workbook (HACCP Form2016.xlsx) and stay “${AWAITING_HACCP}”. Counts show what was saved at this branch today.`} action={<label className="ks-find"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Find a form" placeholder="Find a form" value={find} onChange={e=>setFind(e.target.value)}/></label>}>
+   <div className="lf-tabs ks-pad-x" role="tablist" aria-label="How often">{FREQ_TABS.map(f=><button key={f} type="button" role="tab" aria-selected={freq===f} className={freq===f?'on':''} onClick={()=>setFreq(f)}>{f} <small>{f==='All'?rows.length:rows.filter(r=>r.freq===f).length}</small></button>)}</div>
    {!records&&!setup.offline&&<div className="ks-pad">{load.feedback}</div>}
-   {!shown.length?<p className="ks-pad h-muted">No form matches “{find}”.</p>:groups.map(g=><RowGroup key={g} title={g}>{shown.filter(r=>r.group===g).map(r=>
+   {!shown.length?<p className="ks-pad h-muted">{q?`No form matches “${find}”.`:`No ${freq.toLowerCase()} forms.`}</p>:groups.map(g=><RowGroup key={g} title={g}>{shown.filter(r=>r.group===g).map(r=>
     <FormRow key={r.key} title={r.title} detail={r.detail} action={r.action} onOpen={r.open} disabled={r.disabled}
      status={<>{r.status}{records&&!r.status&&<span className="ks-count">{r.count} today</span>}</>}/>)}</RowGroup>)}
    {!canManage&&<p className="ks-pad h-muted">A form marked “Not added for this branch” needs a manager to check its wording and add it.</p>}
   </Panel>
   {pickHot&&<Modal title="Hot food temperature" onClose={()=>setPickHot(false)}>
    <p className="h-muted">Which check are you recording?</p>
-   <ul className="ks-rows">{([['COOKING','Cooking','Core temperature at the end of cooking'],['REHEATING','Reheating','Core temperature after reheating'],['HOT_HOLDING','Hot holding','Food kept hot for service']] as const).map(([kind,name,hint])=>
+   <ul className="ks-rows">{([['COOKING','Cooking','Core temperature at the end of cooking'],['REHEATING','Reheating','Core temperature after reheating'],['HOT_HOLDING','Hot holding','Food kept hot for service'],['COLD_HOLDING','Cold holding','Food kept cold for service'],['SPOT_CHECK','Spot check','Any food, any time']] as const).map(([kind,name,hint])=>
     <FormRow key={kind} title={name} detail={hint} action="Record" onOpen={()=>{setPickHot(false);onRecord({kind:'PROCESS',mode:{kind}});}}/>)}</ul>
   </Modal>}
   {editing&&<ChecklistEditor value={editing} branches={branches} global={global} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);onChanged();}}/>}
@@ -131,20 +138,27 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
 // ---------- Deliveries ----------
 export function KitchenDeliveries({branchId}:{branchId:string}){
  const orders=useAppStore(s=>s.orders);
- const [openId,setOpenId]=useState('');
+ const [openId,setOpenId]=useState(''),[supplier,setSupplier]=useState('');
  const list=useMemo(()=>{
   const from=new Date(Date.now()-7*86400000).toISOString().slice(0,10),to=new Date(Date.now()+86400000).toISOString().slice(0,10);
   return orders.filter(o=>o.branchId===branchId&&o.status==='PLACED'&&!o.archived&&(o.deliveryDate||o.createdAt.slice(0,10))>=from&&(o.deliveryDate||o.createdAt.slice(0,10))<=to)
    .sort((a,b)=>(b.deliveryDate||b.createdAt).localeCompare(a.deliveryDate||a.createdAt));
  },[orders,branchId]);
  const day=(d:string)=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+ const todayIso=today();
+ // Leafe-style: pick the supplier first, then the delivery. Each delivery stays linked to its HTOS order.
+ const suppliers=[...new Set(list.map(o=>o.supplierNameSnapshot))].map(name=>{const own=list.filter(o=>o.supplierNameSnapshot===name);return {name,orders:own,dueToday:own.some(o=>(o.deliveryDate||o.createdAt.slice(0,10))===todayIso)};})
+  .sort((a,b)=>Number(b.dueToday)-Number(a.dueToday)||a.name.localeCompare(b.name));
+ const picked=suppliers.find(x=>x.name===supplier);
  const opened=list.find(o=>o.id===openId);
+ const pick=(name:string)=>{const own=list.filter(o=>o.supplierNameSnapshot===name);if(own.length===1){setOpenId(own[0].id);return;}setSupplier(name);};
  return <div className="ks-page">
-  <Panel title="Deliveries" subtitle="Orders due at this branch in the last week. Open one to probe chilled, frozen and fish items and note the batch, use-by, packaging and your decision.">
+  <Panel title={picked?picked.name:'Deliveries'} subtitle={picked?'Pick the delivery you are checking.':'Pick the supplier, then probe chilled, frozen and fish items and note the batch, use-by, packaging and your decision. Only orders placed in HTOS for this branch in the last week are listed.'}
+   action={picked&&<Button variant="secondary" onClick={()=>setSupplier('')}>All suppliers</Button>}>
    {!list.length?<Empty title="No recent deliveries">Orders placed for this branch in HTOS Orders appear here on their delivery day.</Empty>
-    :<ul className="ks-rows ks-pad-x">{list.map(o=><FormRow key={o.id} title={o.supplierNameSnapshot} detail={`${o.deliveryDate?'Delivery '+day(o.deliveryDate):'Ordered '+day(o.createdAt.slice(0,10))} · ${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}</ul>}
+    :picked?<ul className="ks-rows ks-pad-x">{picked.orders.map(o=><FormRow key={o.id} title={o.deliveryDate?'Delivery '+day(o.deliveryDate):'Ordered '+day(o.createdAt.slice(0,10))} detail={`${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}</ul>
+    :<div className="lf-tiles lf-pad">{suppliers.map(x=><div key={x.name} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>pick(x.name)}><span className="lf-icon" aria-hidden="true">🚚</span><span>{x.name}<small>{x.dueToday?'Due today · ':''}{x.orders.length} {x.orders.length===1?'delivery':'deliveries'} this week</small></span></button></div>)}</div>}
   </Panel>
   {opened&&<Modal title={`Delivery checks: ${opened.supplierNameSnapshot}`} wide className="ks-form-page" onClose={()=>setOpenId('')}><DeliveryTemperatures orderId={opened.id}/></Modal>}
  </div>;
 }
-

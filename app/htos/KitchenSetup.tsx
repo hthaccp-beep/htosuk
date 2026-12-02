@@ -160,20 +160,21 @@ function DeliveryLimitsPanel({setup,global,onChanged}:{setup:KitchenSetupData;gl
 }
 function ProcessLimitsPanel({setup,global,onChanged}:{setup:KitchenSetupData;global:boolean;onChanged:()=>void}){
  const L=setup.processLimits,action=useAction();
- const [hot,setHot]=useState(draft(L.hotHoldMin)),[ph,setPh]=useState(draft(L.riceMaxPh));
+ const [hot,setHot]=useState(draft(L.hotHoldMin)),[cold,setCold]=useState(draft(L.coldHoldMax)),[ph,setPh]=useState(draft(L.riceMaxPh));
  const [cook,setCook]=useState(draft(L.cookingMin)),[reheat,setReheat]=useState(draft(L.reheatingMin)),[cool,setCool]=useState(draft(L.coolingTargetMax)),[minutes,setMinutes]=useState(draft(L.coolingMaxMinutes)),[tol,setTol]=useState(draft(L.probeTolerance));
- return <Panel title="Food temperature draft limits" subtitle={`Used to flag cooking, reheating, hot holding, cooling, sushi rice and probe check readings at every branch. ${AWAITING_HACCP}.`}>
+ return <Panel title="Food temperature draft limits" subtitle={`Used to flag cooking, reheating, hot and cold holding, cooling, sushi rice and probe check readings at every branch. ${AWAITING_HACCP}.`}>
   <div className="ks-pad"><div className="h-form-grid">
    <Field label="Cooking: draft core minimum (°C)" hint="Blank means readings are never flagged automatically."><input type="number" step="0.1" disabled={!global} value={cook} onChange={e=>setCook(e.target.value)}/></Field>
    <Field label="Reheating: draft core minimum (°C)"><input type="number" step="0.1" disabled={!global} value={reheat} onChange={e=>setReheat(e.target.value)}/></Field>
    <Field label="Hot holding: draft minimum (°C)"><input type="number" step="0.1" disabled={!global} value={hot} onChange={e=>setHot(e.target.value)}/></Field>
+   <Field label="Cold holding: draft maximum (°C)"><input type="number" step="0.1" disabled={!global} value={cold} onChange={e=>setCold(e.target.value)}/></Field>
    <Field label="Cooling: draft target (°C)"><input type="number" step="0.1" disabled={!global} value={cool} onChange={e=>setCool(e.target.value)}/></Field>
    <Field label="Cooling: draft time to reach target (minutes)"><input type="number" step="1" min="1" disabled={!global} value={minutes} onChange={e=>setMinutes(e.target.value)}/></Field>
    <Field label="Probe check: draft tolerance (± °C)" hint="Iced water should read 0°C and boiling water 100°C."><input type="number" step="0.1" min="0" disabled={!global} value={tol} onChange={e=>setTol(e.target.value)}/></Field>
    <Field label="Sushi rice: draft pH maximum" hint="The workbook's 4.3 boundary still needs approval."><input type="number" step="0.01" min="0" max="14" disabled={!global} value={ph} onChange={e=>setPh(e.target.value)}/></Field>
   </div>
    {L.version>0&&<p className="h-muted">Last changed {ukDateTime(L.updatedAt)} by {L.updatedByName}.</p>}
-   {global?<Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-process-limits-save',expectedVersion:L.version,cookingMin:numberOrNull(cook),reheatingMin:numberOrNull(reheat),hotHoldMin:numberOrNull(hot),riceMaxPh:numberOrNull(ph),coolingTargetMax:numberOrNull(cool),coolingMaxMinutes:numberOrNull(minutes),probeTolerance:numberOrNull(tol)});onChanged();},'Draft limits saved.')}>Save draft limits</Button>:<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
+   {global?<Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-process-limits-save',expectedVersion:L.version,cookingMin:numberOrNull(cook),reheatingMin:numberOrNull(reheat),hotHoldMin:numberOrNull(hot),coldHoldMax:numberOrNull(cold),riceMaxPh:numberOrNull(ph),coolingTargetMax:numberOrNull(cool),coolingMaxMinutes:numberOrNull(minutes),probeTolerance:numberOrNull(tol)});onChanged();},'Draft limits saved.')}>Save draft limits</Button>:<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
    {action.feedback}</div>
  </Panel>;
 }
