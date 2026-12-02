@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {menuAction} from '../server/menu-service.ts';
+import {createFakeDb} from '../scripts/menu-fake-db.ts';
 import {validateRecipe,validateSpecification} from '../server/menu-validation.ts';
-import {recipeGaps} from '../shared/menu-recipes.ts';
+import {recipeGaps,katsuCurrySauceExample,chickenKatsuCurryExample} from '../shared/menu-recipes.ts';
 
 function fixture() {
   const data=new Map<string,any>(Object.entries({
@@ -10,51 +11,24 @@ function fixture() {
     'users/editor':{role:'STAFF',active:true,allBranches:true,supplierIds:['s1','s2'],permissionMode:'CUSTOM',customPermissions:['view_menu_recipes','edit_menu_recipes','manage_product_specs']},
     'users/viewer':{role:'STAFF',active:true,allBranches:true,permissionMode:'CUSTOM',customPermissions:['view_menu_recipes']},
     'users/operations':{role:'STAFF',active:true,allBranches:true},
+    'users/manager':{role:'GM',active:true,displayName:'Test manager'},
+    'users/allergen':{role:'STAFF',active:true,allBranches:true,permissionMode:'CUSTOM',customPermissions:['view_menu_recipes','approve_menu_allergens']},
     'settings/role_permissions':{map:{}},
     'suppliers/s1':{name:'Synthetic Supplier A',active:true},'suppliers/s2':{name:'Synthetic Supplier B',active:true},
     'products/p1':{name:'Synthetic product',itemCode:'A001',supplierId:'s1',active:true,packSize:'1 kg',casePrice:19,packPrice:8,allowedBranchIds:[]},
     'products/p2':{name:'Synthetic alternative',itemCode:'B002',supplierId:'s2',active:true,packSize:'500 g',casePrice:26,allowedBranchIds:[]}
   }));
-  const reads:string[]=[];let failNext=false;
-  const snapshot=(path:string,fields?:string[])=>({id:path.split('/').at(-1),exists:data.has(path),data:()=>{
-    const value=structuredClone(data.get(path));return value&&fields?Object.fromEntries(fields.filter(k=>k in value).map(k=>[k,value[k]])):value;
-  }});
-  class Query {
-    filters:Array<[string,unknown]>=[];sort='__name__';direction='asc';count=1000;cursor:any;fields?:string[];
-    constructor(public path:string){}
-    copy(){return Object.assign(new Query(this.path),this);}
-    doc(id:string){return doc(`${this.path}/${id}`);}
-    where(key:string,_op:string,value:unknown){const q=this.copy();q.filters=[...this.filters,[key,value]];return q;}
-    orderBy(key:string,dir='asc'){const q=this.copy();q.sort=key;q.direction=dir;return q;}
-    limit(count:number){const q=this.copy();q.count=count;return q;}
-    startAfter(cursor:any){const q=this.copy();q.cursor=cursor;return q;}
-    select(...fields:string[]){const q=this.copy();q.fields=fields;return q;}
-  }
-  const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`)});
-  const db:any={doc,collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
-    const writes:Array<{path:string;value:any;create:boolean}>=[];
-    const result=await fn({get:async(ref:any)=>{
-      assert.equal(writes.length,0,'Transactions must finish all reads before writes.');reads.push(ref.path);
-      if(!(ref instanceof Query))return snapshot(ref.path);
-      let paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===ref.path.split('/').length+1&&ref.filters.every(([key,value])=>data.get(p)[key]===value));
-      const key=(p:string)=>ref.sort==='__name__'?p.split('/').at(-1)!:data.get(p)[ref.sort];
-      paths.sort((a,b)=>(key(a)<key(b)?-1:key(a)>key(b)?1:0)*(ref.direction==='desc'?-1:1));
-      if(ref.cursor)paths=paths.filter(p=>ref.direction==='desc'?key(p)<ref.cursor:key(p)>ref.cursor);
-      paths=paths.slice(0,ref.count);return {docs:paths.map(p=>snapshot(p,ref.fields)),size:paths.length};
-    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
-    if(failNext){failNext=false;throw new Error('Synthetic connection failure');}
-    for(const w of writes)if(w.create&&data.has(w.path))throw new Error('Duplicate document');
-    for(const w of writes)data.set(w.path,structuredClone(w.value));return result;
-  }};
+  const {db,reads,fail}=createFakeDb(data);
   const choice=(productId='p1',supplierId='s1')=>({productId,supplierId,productName:'FORGED',supplierName:'FORGED',itemCode:'FORGED',packSize:'FORGED',note:''});
-  const recipe=(id='recipe1',kind='dish'):any=>({id,code:id.toUpperCase(),name:'Synthetic recipe',category:'Synthetic category',kind,photo:'',yieldQuantity:200,yieldUnit:'g',portions:2,
+  const recipe=(id='recipe1',kind='dish'):any=>({id,code:id.toUpperCase(),name:'Synthetic recipe',category:'Synthetic category',kind,photo:'',description:'Synthetic description',yieldQuantity:200,yieldUnit:'g',portions:2,portionQuantity:100,portionUnit:'g',
     ingredients:[{id:'row1',name:'Test ingredient',quantity:100,unit:'g',source:'product',preferred:choice(),alternatives:[choice('p2','s2')],preparationId:'',preparationName:'',note:''}],
     method:'Synthetic method for software testing only.',plating:'Synthetic plating.',notes:'Test data only.',sourceReference:'Synthetic fixture'});
   let number=0;
   const save=(r=recipe(),version=0,uid='owner',requestId=`save${++number}`)=>menuAction(db,uid,{action:'menu-save',recipe:r,expectedVersion:version,requestId});
   const get=(id='recipe1',uid='owner')=>menuAction(db,uid,{action:'menu-get',id}) as Promise<any>;
   const approve=async(id='recipe1',uid='owner')=>{const {recipe:r}=await get(id,uid);return menuAction(db,uid,{action:'menu-approve',id,expectedVersion:r.version,expectedDependencyHash:r.dependencyHash,requestId:`approve${++number}`});};
-  return {data,reads,db,recipe,choice,save,get,approve,fail:()=>{failNext=true;}};
+  const approveFully=async(id='recipe1')=>{await approve(id,'owner');return approve(id,'manager');};
+  return {data,reads,db,recipe,choice,save,get,approve,approveFully,fail};
 }
 
 test('draft saves exact product identities, excludes prices, and ignores forged approval',async()=>{
@@ -65,9 +39,12 @@ test('draft saves exact product identities, excludes prices, and ignores forged 
   assert.equal(f.data.get('products/p1').casePrice,19);
 });
 test('recipe approval is separate from allergen review; any edit returns to draft',async()=>{
-  const f=fixture();await f.save();await f.approve();let {recipe}=await f.get();assert.equal(recipe.status,'approved');assert.equal(recipe.version,2);assert.equal(recipe.allergenStatus,'not_reviewed');
-  await f.save({...recipe,method:'Updated synthetic method'},2);({recipe}=await f.get());assert.equal(recipe.status,'draft');assert.equal(recipe.approvedAt,'');assert.equal(recipe.version,3);
-  assert.equal(f.data.get('menu_recipes/recipe1/versions/00000002').status,'approved');
+  const f=fixture();await f.save();await f.approve();let {recipe}=await f.get();assert.equal(recipe.status,'draft');assert.equal(recipe.chefApprovedByName,'Test owner');assert.equal(recipe.approvedAt,'');
+  await assert.rejects(f.approve('recipe1','owner'),/different person/);
+  await f.approve('recipe1','manager');({recipe}=await f.get());assert.equal(recipe.status,'approved');assert.equal(recipe.version,3);assert.equal(recipe.approvedByName,'Test manager');assert.equal(recipe.allergenStatus,'not_reviewed');
+  await assert.rejects(f.approve('recipe1','manager'),/already approved/);
+  await f.save({...recipe,method:'Updated synthetic method'},3);({recipe}=await f.get());assert.equal(recipe.status,'draft');assert.equal(recipe.approvedAt,'');assert.equal(recipe.chefApprovedAt,'');assert.equal(recipe.version,4);
+  assert.equal(f.data.get('menu_recipes/recipe1/versions/00000003').status,'approved');
 });
 test('unknown quantities stay null and incomplete recipes cannot be approved',async()=>{
   const f=fixture();const r=f.recipe();r.ingredients[0].quantity=null;r.yieldQuantity=null;await f.save(r);const {recipe}=await f.get();assert.equal(recipe.ingredients[0].quantity,null);assert.equal(recipeGaps(recipe).length,2);await assert.rejects(f.approve(),/Complete the recipe/);
@@ -105,18 +82,18 @@ test('catalogue is paginated by one supplier and strips prices on the server',as
   const next:any=await menuAction(f.db,'viewer',{action:'menu-products',supplierId:'s1',cursor:first.cursor});assert.equal(next.products.length,6);assert.equal(next.cursor,null);
 });
 test('product identity and specification changes invalidate saved approval on opening',async()=>{
-  const f=fixture();await f.save();await f.approve();assert.equal((await f.get()).sourceChanged,false);
+  const f=fixture();await f.save();await f.approveFully();assert.equal((await f.get()).sourceChanged,false);
   f.data.get('products/p1').name='Changed synthetic identity';assert.equal((await f.get()).sourceChanged,true);await assert.rejects(f.approve(),/changed/);
-  const current=(await f.get()).recipe;await f.save(current,current.version);await f.approve();f.data.set('menu_product_evidence/p2',{revision:1});assert.equal((await f.get()).sourceChanged,true);
+  const current=(await f.get()).recipe;await f.save(current,current.version);await f.approveFully();f.data.set('menu_product_evidence/p2',{revision:1});assert.equal((await f.get()).sourceChanged,true);
 });
 test('linked preparations are reusable, must be approved and cannot form cycles',async()=>{
   const f=fixture();const preparation=f.recipe('prep1','preparation');await f.save(preparation);
   const dish=f.recipe();dish.ingredients[0]={...dish.ingredients[0],source:'preparation',preferred:null,alternatives:[],preparationId:'prep1'};await f.save(dish);await assert.rejects(f.approve(),/linked preparation/);
-  await f.approve('prep1');let d=(await f.get()).recipe;await f.save(d,d.version);await f.approve();
-  const self={...preparation,ingredients:[{...dish.ingredients[0],preparationId:'prep1'}]};await assert.rejects(f.save(self,2),/circle/);
+  await f.approveFully('prep1');let d=(await f.get()).recipe;await f.save(d,d.version);await f.approveFully();
+  const self={...preparation,ingredients:[{...dish.ingredients[0],preparationId:'prep1'}]};await assert.rejects(f.save(self,3),/circle/);
   const second={...f.recipe('prep2','preparation'),ingredients:[{...dish.ingredients[0],preparationId:'prep1'}]};await f.save(second);
-  await assert.rejects(f.save({...preparation,ingredients:[{...dish.ingredients[0],preparationId:'prep2'}]},2),/circle/);
-  const before=(await f.get()).sourceChanged;assert.equal(before,false);await f.save({...preparation,method:'Changed preparation'},2);assert.equal((await f.get()).sourceChanged,true);
+  await assert.rejects(f.save({...preparation,ingredients:[{...dish.ingredients[0],preparationId:'prep2'}]},3),/circle/);
+  const before=(await f.get()).sourceChanged;assert.equal(before,false);await f.save({...preparation,method:'Changed preparation'},3);assert.equal((await f.get()).sourceChanged,true);
 });
 test('specifications retain exact original bytes and identity with idempotent uploads',async()=>{
   const f=fixture(),base64=Buffer.from('%PDF-1.4\nSynthetic test file only.\n%%EOF').toString('base64');
@@ -153,4 +130,90 @@ test('corrupt specification chunks are rejected on download',async()=>{
   const f=fixture();await menuAction(f.db,'owner',{action:'menu-spec-upload',requestId:'corrupt',productId:'p1',fileName:'synthetic.pdf',base64:Buffer.from('%PDF-1.4 original').toString('base64')});
   f.data.set('menu_product_specs/corrupt/chunks/0',{base64:Buffer.from('%PDF-1.4 changed').toString('base64')});
   await assert.rejects(menuAction(f.db,'owner',{action:'menu-spec-download',id:'corrupt',productId:'p1'}),/integrity check/);
+});
+
+// ---- Allergen review (Phase 1) ----
+import {dishAllergenSummary,blankAllergens,MENU_ALLERGENS} from '../shared/menu-allergens.ts';
+// Names the Kitchen Safety allergen matrix reads (shared/kitchen-safety.ts ALLERGENS in its draft change).
+const KITCHEN_ALLERGENS=['Celery','Cereals containing gluten','Crustaceans','Eggs','Fish','Lupin','Milk','Molluscs','Mustard','Tree nuts','Peanuts','Sesame','Soya','Sulphites'];
+
+const answers=(contains:string[]=[],may:string[]=[])=>Object.fromEntries(MENU_ALLERGENS.map(a=>[a,{contains:contains.includes(a)?'yes':'no',mayContain:may.includes(a)?'yes':'no'}]));
+async function reviewed(f:any,productId='p1',allergens=answers(['Cereals containing gluten']),uid='allergen',requestId=`rev-${productId}-${Math.random().toString(36).slice(2)}`){
+  const spec=`spec-${productId}-${Math.random().toString(36).slice(2)}`;
+  await menuAction(f.db,'owner',{action:'menu-spec-upload',requestId:spec,productId,fileName:'synthetic.pdf',base64:Buffer.from('%PDF-1.4 synthetic').toString('base64'),specificationDate:'2025-03-12'});
+  const current:any=await menuAction(f.db,uid,{action:'menu-review-get',productId});
+  return menuAction(f.db,uid,{action:'menu-review-save',productId,requestId,expectedRevision:current.review?.revision||0,review:{specificationId:spec,allergens,confirmed:true,cerealTypes:'Wheat'}});
+}
+const approveAllergens=async(f:any,id='recipe1',uid='allergen')=>{const {recipe:r}=await f.get(id);return menuAction(f.db,uid,{action:'menu-allergen-approve',id,expectedVersion:r.version,expectedDependencyHash:r.dependencyHash,requestId:`al${Math.random().toString(36).slice(2)}`});};
+
+test('dish allergen summary: contains and may contain win, free needs explicit supplier no from every source, blank is unknown',()=>{
+  const full={allergens:answers(['Milk'],['Sesame']) as any};
+  const lines=dishAllergenSummary([{label:'Sauce',review:full},{label:'Rice',review:{allergens:answers() as any}}],['Fish']);
+  const by=Object.fromEntries(lines.map(l=>[l.allergen,l]));
+  assert.equal(by.Milk.value,'CONTAINS');assert.deepEqual(by.Milk.reasons,['Sauce']);
+  assert.equal(by.Sesame.value,'MAY_CONTAIN');assert.equal(by.Fish.value,'MAY_CONTAIN');assert.match(by.Fish.reasons.join(),/cross-contact/);
+  assert.equal(by.Celery.value,'FREE');
+  const missing=dishAllergenSummary([{label:'Sauce',review:full},{label:'Rice',review:null}]);
+  assert.equal(missing.find(l=>l.allergen==='Celery')!.value,'');assert.equal(missing.find(l=>l.allergen==='Milk')!.value,'CONTAINS');
+  const blank=dishAllergenSummary([{label:'Rice',review:{allergens:blankAllergens()}}]);assert.ok(blank.every(l=>l.value===''));
+  assert.ok(dishAllergenSummary([]).every(l=>l.value===''));
+  assert.deepEqual([...MENU_ALLERGENS],[...KITCHEN_ALLERGENS]);
+});
+
+test('specification review needs the allergen permission, a confirmed check and a document attached to that exact product',async()=>{
+  const f=fixture();
+  await assert.rejects(reviewed(f,'p1',answers(),'editor'),/does not have access/);
+  await menuAction(f.db,'owner',{action:'menu-spec-upload',requestId:'specA',productId:'p2',fileName:'other.pdf',base64:Buffer.from('%PDF-1.4 x').toString('base64')});
+  await assert.rejects(menuAction(f.db,'allergen',{action:'menu-review-save',productId:'p1',requestId:'r1',expectedRevision:0,review:{specificationId:'specA',allergens:answers(),confirmed:true}}),/exact product/);
+  await assert.rejects(menuAction(f.db,'allergen',{action:'menu-review-save',productId:'p2',requestId:'r2',expectedRevision:0,review:{specificationId:'specA',allergens:answers()}}),/Confirm/);
+  await assert.rejects(menuAction(f.db,'allergen',{action:'menu-review-save',productId:'p2',requestId:'r3',expectedRevision:0,review:{specificationId:'specA',allergens:{Milk:{contains:'maybe'}},confirmed:true}}),/yes, no or unknown/);
+  const body={action:'menu-review-save',productId:'p2',requestId:'r4',expectedRevision:0,review:{specificationId:'specA',allergens:{Milk:{contains:'yes'}},confirmed:true}};
+  assert.equal((await menuAction(f.db,'allergen',body) as any).revision,1);assert.equal((await menuAction(f.db,'allergen',body) as any).revision,1,'retry is not duplicated');
+  const {review}:any=await menuAction(f.db,'viewer',{action:'menu-review-get',productId:'p2'});
+  assert.equal(review.allergens.Milk.contains,'yes');assert.equal(review.allergens.Celery.contains,'','unanswered stays unknown');assert.equal(review.specificationName,'other.pdf');assert.equal(review.reviewedByName,'allergen');
+  await assert.rejects(menuAction(f.db,'allergen',{...body,requestId:'r5'}),/Someone else changed/);
+});
+
+test('dish allergen approval is separate, blocked while anything is unknown, and writes the Kitchen Safety fields',async()=>{
+  const f=fixture();await f.save();
+  await assert.rejects(approveAllergens(f),/still unknown/);
+  await reviewed(f,'p1',answers(['Cereals containing gluten'],['Sesame']));
+  let detail=await f.get();assert.equal(detail.sourceChanged,true,'a new review changes the dish sources');
+  await f.save(detail.recipe,detail.recipe.version);detail=await f.get();
+  assert.equal(detail.allergenSummary.find((l:any)=>l.allergen==='Cereals containing gluten').value,'CONTAINS');
+  await assert.rejects(approveAllergens(f,'recipe1','editor'),/does not have access/);
+  await approveAllergens(f);detail=await f.get();
+  const r=detail.recipe;assert.equal(r.allergenStatus,'reviewed');assert.equal(r.allergens['Cereals containing gluten'],'CONTAINS');assert.equal(r.allergens.Sesame,'MAY_CONTAIN');assert.equal(r.allergens.Milk,'FREE');
+  assert.equal(r.allergenReviewedByName,'allergen');assert.ok(r.allergenReviewedAt);assert.equal(r.status,'draft','allergen approval does not approve the recipe');assert.deepEqual(r.allergenSources,['product:p1']);
+  assert.equal(detail.allergenChanged,false);
+  await f.approveFully();assert.equal((await f.get()).recipe.allergenStatus,'reviewed','recipe approval keeps the allergen approval');
+  const prep=f.recipe('prep1','preparation');await assert.rejects(approveAllergens(f,'prep1'),/could not be found|Save the recipe/);await f.save(prep);await assert.rejects(approveAllergens(f,'prep1'),/menu dishes/);
+});
+
+test('allergen approval reopens after a dish edit, a new specification, a changed review or a changed preparation',async()=>{
+  const f=fixture();await reviewed(f,'p1');await f.save();await approveAllergens(f);
+  let r=(await f.get()).recipe;await f.save({...r,crossContact:['Fish']},r.version);r=(await f.get()).recipe;
+  assert.equal(r.allergenStatus,'not_reviewed');assert.deepEqual(r.allergens,{});
+  await approveAllergens(f);assert.equal((await f.get()).recipe.allergens.Fish,'MAY_CONTAIN');
+  await menuAction(f.db,'owner',{action:'menu-spec-upload',requestId:'newspec',productId:'p1',fileName:'new.pdf',base64:Buffer.from('%PDF-1.4 new').toString('base64')});
+  r=(await f.get()).recipe;assert.equal(r.allergenStatus,'not_reviewed');assert.match(r.allergenReopenedReason,/new specification/);
+  await f.save(r,r.version);await approveAllergens(f);
+  const rev:any=await menuAction(f.db,'allergen',{action:'menu-review-get',productId:'p1'});
+  await menuAction(f.db,'allergen',{action:'menu-review-save',productId:'p1',requestId:'changed',expectedRevision:rev.review.revision,review:{specificationId:'newspec',allergens:answers(['Milk']),confirmed:true}});
+  r=(await f.get()).recipe;assert.equal(r.allergenStatus,'not_reviewed');assert.match(r.allergenReopenedReason,/Allergen review/);
+  // Dish through a linked preparation (the R4 and Katsu sauce shape).
+  const g=fixture();await reviewed(g,'p1');const prep=g.recipe('prep1','preparation');await g.save(prep);
+  const dish=g.recipe();dish.ingredients[0]={...dish.ingredients[0],source:'preparation',preferred:null,alternatives:[],preparationId:'prep1'};await g.save(dish);
+  await approveAllergens(g);let d=(await g.get()).recipe;assert.deepEqual(d.allergenSources.sort(),['product:p1','recipe:prep1']);
+  await g.save({...prep,method:'Changed synthetic sauce method'},1);d=(await g.get()).recipe;assert.equal(d.allergenStatus,'not_reviewed');assert.match(d.allergenReopenedReason,/Preparation PREP1/);
+});
+
+test('R4 and Katsu Curry Sauce examples keep unknown details blank',()=>{
+  const sauce=katsuCurrySauceExample(),dish=chickenKatsuCurryExample('sauce-id');
+  assert.equal(dish.code,'R4');assert.equal(dish.category,'Rice');assert.match(dish.description,/panko/);
+  assert.deepEqual(dish.ingredients.map(i=>i.name),['Plain Rice','Chicken Katsu','Katsu Sauce']);
+  assert.ok(dish.ingredients.every(i=>i.quantity===null&&i.unit===''&&i.preferred===null));assert.equal(dish.ingredients[2].preparationId,'sauce-id');
+  for(const r of [dish,sauce]){assert.equal(r.yieldQuantity,null);assert.equal(r.portions,null);assert.equal(r.method,'');assert.deepEqual(r.crossContact,[]);}
+  assert.equal(dish.portionQuantity,null);assert.equal(dish.plating,'');assert.equal(dish.packing,'');assert.equal(sauce.kind,'preparation');
+  assert.ok(recipeGaps(dish).length>5);
 });

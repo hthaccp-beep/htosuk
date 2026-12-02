@@ -59,6 +59,7 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   {id:'record_kitchen_checks',label:'Record kitchen checks',description:'Record temperatures, checklists and delivery temperatures, and add notes to corrective actions',group:'Kitchen Safety'},
   {id:'review_kitchen_records',label:'Review kitchen records',description:'Manager review of records and closing corrective actions. Review is not food release or HACCP approval',group:'Kitchen Safety'},
   {id:'manage_kitchen_safety',label:'Set up Kitchen Safety',description:'Edit equipment, checklists, schedules and draft limits (all limits stay Awaiting HACCP approval)',group:'Kitchen Safety'},
+  {id:'approve_menu_allergens',label:'Review and approve allergens',description:'Record allergen answers from supplier specifications and approve dish allergen lists, separately from recipe approval',group:'Menu & Recipes'},
   { id: 'place_orders', label: 'Place Order', description: 'Access to Place Order page', group: 'Operations' },
   { id: 'delete_orders', label: 'Delete Orders', description: 'Can delete records from history', group: 'Operations' },
   { id: 'delete_drafts', label: 'Delete Drafts', description: 'Can delete incomplete draft orders', group: 'Operations' },

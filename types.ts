@@ -498,6 +498,7 @@ export type Permission =
   | 'record_kitchen_checks'
   | 'review_kitchen_records'
   | 'manage_kitchen_safety'
+  | 'approve_menu_allergens'
   | 'place_orders'
   | 'view_reports'
   | 'view_global_data' // NEW: Can see all branches/global context

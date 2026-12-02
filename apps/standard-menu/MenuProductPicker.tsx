@@ -5,6 +5,7 @@ import type {MenuProduct, ProductChoice, Specification} from '../../shared/menu-
 import {SPEC_EXTENSIONS, SPEC_MAX_BYTES} from '../../shared/menu-recipes';
 import {Button, Field, Modal, Empty, day, useAction} from '../../app/htos/ui';
 import {useMenuApi, fileBase64, downloadSpecification} from './menuApi';
+import {SpecAllergenReview} from './AllergenPanels';
 
 export function MenuProductPicker({onChoose,onClose,excluded=[],initialSupplier='',ingredientName}: {
   onChoose:(choice:ProductChoice)=>void;onClose:()=>void;excluded?:string[];initialSupplier?:string;ingredientName?:string;
@@ -67,8 +68,9 @@ export function ProductSpecifications({product,onClose,onChanged}: {product:Prod
     {can(user,'manage_product_specs')&&<section className="m-upload"><h3>Add a specification</h3><Field label="File" hint="PDF, Excel, Word, CSV, TXT, JPG or PNG · maximum 2 MB"><input ref={input} type="file" accept={SPEC_EXTENSIONS.map(e=>'.'+e).join(',')} disabled={action.busy} onChange={e=>setSelected(e.target.files?.[0]||null)}/></Field><div className="m-two"><Field label="Specification date (if known)"><input type="date" value={date} disabled={action.busy} onChange={e=>setDate(e.target.value)}/></Field><Field label="Source or notes"><input value={note} maxLength={1000} disabled={action.busy} onChange={e=>setNote(e.target.value)} placeholder="For example, supplier specification revision"/></Field></div><Button busy={action.busy} disabled={!selected} onClick={upload}><Upload size={16}/>Upload specification</Button></section>}
     {action.feedback}{loadError&&<div role="alert" className="h-notice error">{loadError}<Button variant="quiet" onClick={()=>void load()}>Retry</Button></div>}
     <h3>Saved specifications</h3>{loading&&<p role="status">Loading specifications…</p>}
-    {files.map(f=><div className="m-spec-file" key={f.id}><FileText size={19}/><div><strong>{f.fileName}</strong><small>Specification: {day(f.specificationDate)} · {(f.bytes/1024).toFixed(0)} KB</small><small>Uploaded {day(f.uploadedAt)} by {f.uploadedByName} · Unreviewed</small>{f.note&&<p>{f.note}</p>}</div><Button variant="secondary" busy={action.busy} aria-label={`Download ${f.fileName}`} onClick={()=>action.run(async()=>downloadSpecification(await api({action:'menu-spec-download',productId:product.productId,id:f.id})), '')}><Download size={16}/><span>Download</span></Button></div>)}
+    {files.map(f=><div className="m-spec-file" key={f.id}><FileText size={19}/><div><strong>{f.fileName}</strong><small>Specification: {day(f.specificationDate)} · {(f.bytes/1024).toFixed(0)} KB</small><small>Uploaded {day(f.uploadedAt)} by {f.uploadedByName}</small>{f.note&&<p>{f.note}</p>}</div><Button variant="secondary" busy={action.busy} aria-label={`Download ${f.fileName}`} onClick={()=>action.run(async()=>downloadSpecification(await api({action:'menu-spec-download',productId:product.productId,id:f.id})), '')}><Download size={16}/><span>Download</span></Button></div>)}
     {!loading&&!files.length&&!loadError&&<Empty title="No specifications attached">Add the supplier’s original file when it is available.</Empty>}
     {cursor&&<Button variant="secondary" busy={loading} onClick={()=>void load(true)}>Load older specifications</Button>}
+    {!loading&&<SpecAllergenReview product={product} files={files} onChanged={onChanged}/>}
   </Modal>;
 }

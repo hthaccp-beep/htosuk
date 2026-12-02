@@ -46,3 +46,50 @@
 
 .m-print-sheet{display:none}
 @media print{html{background:white!important}body.m-print-mode{background:white!important;overflow:visible!important;height:auto!important;min-height:0!important;margin:0!important}body.m-print-mode>*,body.m-print-mode .m-card-dialog{display:none!important}body.m-print-mode>.m-print-sheet{display:block!important;position:static!important;width:auto!important;height:auto!important;overflow:visible!important}.m-print-sheet .m-recipe-card{color:#172b3b;background:white;border:0;font-size:10pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}.m-print-sheet .m-card-photo{height:45mm}.m-print-sheet .m-recipe-card th{color:#172b3b;background:#eaf1f1}.m-print-sheet .m-recipe-card h2{color:#1f3a5f;background:white}.m-print-sheet .m-recipe-card section{break-inside:auto}@page{size:A4;margin:12mm}}
+
+/* Team Menu Card (A4) */
+.m-team-card{--tc-navy:#1f3a5f;--tc-teal:#2e6e6a;--tc-line:#c9d3d1;border:1px solid var(--tc-line);font-size:12px}
+.m-team-card .m-tc-head{display:flex;justify-content:space-between;align-items:stretch;background:var(--tc-navy);color:white}
+.m-team-card .m-tc-head>div{display:grid;gap:2px;padding:14px 18px;font-size:12px;letter-spacing:.08em}.m-team-card .m-tc-head>div strong{font-size:16px;letter-spacing:.12em}
+.m-team-card .m-tc-head dl{display:flex;margin:0}.m-team-card .m-tc-head dl>div{padding:10px 16px;border-left:1px solid rgba(255,255,255,.25);display:grid;align-content:center;gap:2px}
+.m-team-card .m-tc-head dt{font-size:10px;text-transform:uppercase;letter-spacing:.06em;opacity:.8}.m-team-card .m-tc-head dd{margin:0;font-size:15px;font-weight:700}
+.m-team-card .m-tc-head .m-card-blank{color:#dfe7ef}
+.m-tc-status{padding:6px 18px;font-weight:700;font-size:11px;background:#fff4d6;color:#6b4500;letter-spacing:.03em}.m-tc-status.ok{background:#e3f1e6;color:#1c5b32}
+.m-team-card .m-tc-title{padding:14px 18px 10px;border:0}.m-team-card .m-tc-title h2{margin:0 0 4px;font-size:24px;color:var(--tc-navy);background:none;text-align:left;text-transform:none;padding:0}.m-team-card .m-tc-title p{font-size:13px;color:#3c4f5d}
+.m-tc-photo{margin:0 18px;height:230px;display:flex;align-items:center;justify-content:center;background:#f1f4f5;border:1px dashed var(--tc-line);color:#5b6a73;border-radius:6px;overflow:hidden}.m-tc-photo img{width:100%;height:100%;object-fit:cover}
+.m-tc-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:0;margin-top:12px;border-top:1px solid var(--tc-line)}
+.m-tc-grid>section,.m-tc-grid>div{border-right:1px solid var(--tc-line)}.m-tc-grid>div{border-right:0}
+.m-team-card section{padding:12px 18px;border-bottom:1px solid var(--tc-line)}
+.m-team-card section h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--tc-teal);margin:0 0 6px}
+.m-team-card table th,.m-team-card table td{border:0;border-bottom:1px solid #e3e8e7;padding:6px 4px}
+.m-team-card table th{background:none;color:#5b6a73;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+.m-team-card table th:nth-child(1){width:70%}.m-team-card table th:nth-child(2){width:30%}
+.m-team-card table td small{color:#5b6a73;font-size:10px}
+.m-tc-yield{margin-top:8px!important;font-size:11px;color:#3c4f5d}
+.m-card-blank{color:#8a5a00;font-style:italic}
+.m-tc-allergens.draft{background:#fffaf0}.m-tc-allergens.ok{background:#f1f8f2}
+.m-tc-allergens p{margin:0 0 4px!important}
+.m-tc-draft{font-weight:700;color:#9b2c1f;font-size:11px;letter-spacing:.02em}
+.m-tc-sign{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--tc-line);padding:0!important}
+.m-tc-sign>div{padding:12px 18px;border-right:1px solid var(--tc-line);display:grid;gap:4px}.m-tc-sign>div:last-child{border-right:0}
+.m-tc-sign span{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#5b6a73}.m-tc-sign strong{font-size:12px;min-height:16px}
+.m-tc-small{font-size:10px!important;color:#5b6a73;padding:6px 18px 10px;margin:0!important}
+@media(max-width:700px){.m-team-card .m-tc-head{flex-direction:column}.m-team-card .m-tc-head dl>div{border-left:0;padding:8px 18px}.m-tc-grid{grid-template-columns:1fr}.m-tc-grid>section{border-right:0}.m-tc-photo{height:160px}.m-tc-sign{grid-template-columns:1fr}.m-tc-sign>div{border-right:0;border-bottom:1px solid var(--tc-line)}}
+@media print{.m-print-sheet .m-team-card .m-tc-head{background:#1f3a5f!important;color:white}.m-print-sheet .m-team-card .m-tc-title h2{color:#1f3a5f}.m-print-sheet .m-tc-photo{height:70mm}.m-print-sheet .m-team-card{font-size:9.5pt}.m-print-sheet .m-team-card table th{background:none}}
+
+/* Allergens */
+.m-allergen-content{padding:4px 0 22px;display:grid;gap:12px}.m-allergen-content>p{color:var(--m-muted);max-width:75ch}
+.m-allergen-table{width:100%;border-collapse:collapse;font-size:12px}.m-allergen-table th,.m-allergen-table td{text-align:left;padding:6px 8px;border-bottom:1px solid #e1e8e5;vertical-align:middle}
+.m-allergen-table thead th{font-size:11px;color:var(--m-muted,#52645b);font-weight:600}.m-allergen-table tbody th{font-weight:600;white-space:nowrap}
+.m-allergen-table select{height:32px;font-size:12px}.m-allergen-table small{color:#52645b}
+.m-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.m-pill-contains{background:#fbe3df;color:#8a1f12}.m-pill-may{background:#fff0cf;color:#7a4b00}.m-pill-free{background:#e2f2e5;color:#1c5b32}.m-pill-unknown{background:#eceff1;color:#45525b}
+.m-ans-yes{color:#8a1f12;font-weight:700}.m-ans-no{color:#1c5b32}.m-ans-unknown{color:#6a757c}
+.m-cross{display:flex;align-items:center;gap:6px;font-size:12px}
+.m-allergen-approval{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding-top:4px}.m-allergen-approval p{display:flex;gap:6px;align-items:center}
+.m-allergen-review{margin-top:22px;padding-top:16px;border-top:1px solid #dce2d7}.m-allergen-review h3{display:flex;gap:6px;align-items:center}
+.m-review-form{display:grid;gap:12px;border:0;padding:0}.m-confirm{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600}
+.m-nutrition summary{cursor:pointer;font-size:13px;font-weight:600;padding:6px 0}
+.m-signoffs{padding-left:20px;font-size:13px;line-height:1.9;margin:8px 0}
+@media(max-width:700px){.m-dish-allergens thead{display:none}.m-dish-allergens tr{display:grid;grid-template-columns:1fr auto;gap:4px;padding:8px 0;border-bottom:1px solid #e1e8e5}.m-dish-allergens th,.m-dish-allergens td{border:0;padding:0}.m-dish-allergens td:nth-child(3){grid-column:1/-1}}
+.m-tc-allergens .m-tc-small{padding:4px 0 0!important}
