@@ -10,8 +10,8 @@ export const PROCEDURE_STATUS = 'AWAITING_HACCP_APPROVAL' as const;
 export const KITCHEN_PERMISSIONS = ['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'] as const;
 export type KitchenPermission = typeof KITCHEN_PERMISSIONS[number];
 
-export type EquipmentKind = 'FRIDGE'|'FREEZER'|'HOT_HOLD'|'PROBE'|'OTHER';
-export const equipmentKinds: Record<EquipmentKind,string> = {FRIDGE:'Fridge',FREEZER:'Freezer',HOT_HOLD:'Hot holding',PROBE:'Probe thermometer',OTHER:'Other'};
+export type EquipmentKind = 'FRIDGE'|'FREEZER'|'HOT_HOLD'|'DISHWASHER'|'PROBE'|'OTHER';
+export const equipmentKinds: Record<EquipmentKind,string> = {FRIDGE:'Fridge',FREEZER:'Freezer',HOT_HOLD:'Hot holding',DISHWASHER:'Dishwasher or glasswasher',PROBE:'Probe thermometer',OTHER:'Other'};
 export type AnswerType = 'YES_NO'|'TEXT'|'NUMBER'|'TEMPERATURE';
 export const answerTypes: Record<AnswerType,string> = {YES_NO:'Yes / No',TEXT:'Text',NUMBER:'Number',TEMPERATURE:'Temperature (°C)'};
 export type ChecklistKind = 'OPENING'|'CLOSING'|'CLEANING'|'OTHER';
@@ -19,8 +19,18 @@ export const checklistKinds: Record<ChecklistKind,string> = {OPENING:'Opening ch
 export type Frequency = 'NONE'|'DAILY'|'WEEKLY'|'MONTHLY';
 export const frequencies: Record<Frequency,string> = {NONE:'Not scheduled',DAILY:'Every day',WEEKLY:'Chosen weekdays',MONTHLY:'Once a month'};
 export const weekdayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-export type RecordType = 'CHECKLIST'|'TEMPERATURE'|'DELIVERY_TEMPERATURE';
-export const recordTypes: Record<RecordType,string> = {CHECKLIST:'Checklist',TEMPERATURE:'Temperature',DELIVERY_TEMPERATURE:'Delivery temperature'};
+export type RecordType = 'CHECKLIST'|'TEMPERATURE'|'DELIVERY_TEMPERATURE'|'PROCESS';
+export const recordTypes: Record<RecordType,string> = {CHECKLIST:'Checklist',TEMPERATURE:'Temperature',DELIVERY_TEMPERATURE:'Delivery temperature',PROCESS:'Cooking, cooling and probes'};
+export type ProcessKind = 'COOKING'|'REHEATING'|'COOLING'|'PROBE_CALIBRATION';
+export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration'};
+export type CoolingStep = 'START'|'CHECK'|'FINAL';
+export const coolingSteps: Record<CoolingStep,string> = {START:'Start',CHECK:'Checkpoint',FINAL:'Final'};
+/** The 14 allergens UK food businesses must declare. */
+export const ALLERGENS = ['Celery','Cereals containing gluten','Crustaceans','Eggs','Fish','Lupin','Milk','Molluscs','Mustard','Tree nuts','Peanuts','Sesame','Soya','Sulphites'] as const;
+export type AllergenValue = 'CONTAINS'|'MAY_CONTAIN'|'FREE'|'';
+export const allergenLabels: Record<Exclude<AllergenValue,''>,string> = {CONTAINS:'Contains',MAY_CONTAIN:'May contain',FREE:'Free from'};
+/** Blank or missing allergen data always means unknown, never allergen-free. */
+export const allergenValue = (allergens:Record<string,unknown>|undefined, name:string):AllergenValue => { const v = allergens?.[name]; return v==='CONTAINS'||v==='MAY_CONTAIN'||v==='FREE'?v:''; };
 export type Storage = 'CHILLED'|'FROZEN';
 export const storageLabels: Record<Storage,string> = {CHILLED:'Chilled',FROZEN:'Frozen'};
 
@@ -42,20 +52,33 @@ export interface Checklist {
 }
 export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean}
 export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading:number;exception:boolean}
+export interface ProcessDetail {
+  kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;reading:number;reading2:number|null;
+  step?:CoolingStep;coolingId?:string;elapsedMinutes?:number;draftMin:number|null;draftMax:number|null;draftMaxMinutes:number|null;draftTolerance:number|null;
+}
+export interface CoolingBatch {
+  id:string;branchId:string;branchName:string;product:string;batch:string;method:string;status:'ACTIVE'|'FINISHED'|'STOPPED';
+  startedAt:string;startReading:number;steps:{recordId:string;step:CoolingStep;at:string;reading:number;byName:string;exception:boolean}[];
+  finishedAt:string;stopReason:string;version:number;
+}
+export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;version:number;updatedAt:string;updatedByName:string}
+export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string}
+export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier approval','Pest control','Other'];
 export interface KitchenRecord {
-  id:string;type:RecordType;branchId:string;branchName:string;date:string;observedAt:string;savedAt:string;
+  id:string;type:RecordType;branchId:string;branchName:string;date:string;month:string;observedAt:string;savedAt:string;
   recordedBy:string;recordedByName:string;notes:string;exception:boolean;exceptionReasons:string[];immediateAction:string;actionId:string;
   slot:string;procedureStatus:typeof PROCEDURE_STATUS;correctsRecordId:string;correctionReason:string;
   checklist?:{id:string;version:number;name:string;kind:ChecklistKind};answers?:Answer[];
   equipment?:{id:string;name:string;kind:EquipmentKind;draftMin:number|null;draftMax:number|null};reading?:number;
   delivery?:{orderId:string;supplierName:string;probeId:string;probeName:string;lines:DeliveryLine[];draftChilledMax:number|null;draftFrozenMax:number|null};
+  process?:ProcessDetail;
 }
 export interface ActionEvent {at:string;by:string;byName:string;kind:'OPENED'|'NOTE'|'CLOSED';text:string}
 export interface CorrectiveAction {
   id:string;branchId:string;branchName:string;recordId:string;title:string;status:'OPEN'|'CLOSED';
-  openedAt:string;openedBy:string;openedByName:string;closedAt:string;events:ActionEvent[];version:number;
+  month:string;openedAt:string;openedBy:string;openedByName:string;closedAt:string;events:ActionEvent[];version:number;
 }
-export interface Review {id:string;recordId:string;branchId:string;reviewedAt:string;reviewedBy:string;reviewedByName:string;notes:string}
+export interface Review {id:string;recordId:string;recordMonth:string;branchId:string;reviewedAt:string;reviewedBy:string;reviewedByName:string;notes:string}
 export interface DeliveryLimits {chilledMax:number|null;frozenMax:number|null;version:number;updatedAt:string;updatedByName:string}
 
 export const emptySchedule = (): Schedule => ({frequency:'NONE',weekdays:[],monthDay:null,dueFrom:'',dueBy:'',responsibleRole:''});
@@ -156,3 +179,12 @@ export function buildTasks(date:string, nowIso:string, checklists:Checklist[], e
   const order:TaskStatus[] = ['OVERDUE','DUE','UPCOMING','FUTURE','MISSED','DONE_LATE','DONE'];
   return tasks.sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status) || (a.dueBy||'99').localeCompare(b.dueBy||'99') || a.title.localeCompare(b.title));
 }
+
+/** Completion of scheduled checks for one day. This is a measure of record-keeping, not of food safety or compliance. */
+export interface DayScore {date:string;scheduled:number;onTime:number;late:number;missed:number;open:number}
+export function dayScore(date:string, tasks:Task[]):DayScore {
+  const c = (s:TaskStatus[]) => tasks.filter(t=>s.includes(t.status)).length;
+  return {date,scheduled:tasks.length,onTime:c(['DONE']),late:c(['DONE_LATE']),missed:c(['MISSED']),open:c(['UPCOMING','DUE','OVERDUE','FUTURE'])};
+}
+export const scorePercent = (scores:DayScore[]) => { const due = scores.reduce((n,s)=>n+s.scheduled-s.open,0); return due?Math.round(100*scores.reduce((n,s)=>n+s.onTime,0)/due):null; };
+export function addDays(date:string, days:number):string { const d = new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }

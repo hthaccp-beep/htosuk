@@ -213,3 +213,95 @@ test('only the owner or GM can grant Kitchen Safety review or setup', () => {
   assert.equal(menuAccessChangeError(manager,staff,{customPermissions:['view_kitchen_safety','record_kitchen_checks']}),null);
   assert.equal(menuAccessChangeError({id:'o',role:'CREATOR'},staff,{customPermissions:['manage_kitchen_safety']}),null);
 });
+
+test('cooking, reheating and probe calibration use draft limits only when set', async () => {
+  const f = fixture();
+  await f.run('manager',{action:'ks-equipment-save',expectedVersion:0,equipment:{id:'pr1',branchId:'b1',name:'Probe A',kind:'PROBE'}});
+  const rec = (process:any, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process,...extra}});
+  const cook = await rec({kind:'COOKING',product:'Test chicken',reading:60});
+  assert.equal(cook.record.exception,false,'no limit set means no flag');
+  assert.equal(cook.record.month,'2026-12');
+  await assert.rejects(f.run('manager',{action:'ks-process-limits-save',expectedVersion:0,cookingMin:75}),{status:403});
+  await f.run('owner',{action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1});
+  await assert.rejects(rec({kind:'COOKING',product:'Test chicken',reading:60}),/Describe what you did/);
+  const low = await rec({kind:'REHEATING',product:'Test soup',reading:60},{immediateAction:'Reheated again'});
+  assert.match(low.record.exceptionReasons[0],/draft minimum/);
+  await assert.rejects(rec({kind:'PROBE_CALIBRATION',reading:0}),/Choose the probe/);
+  const probe = await rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0.4,reading2:99.6});
+  assert.equal(probe.record.exception,false);
+  const bad = await rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:2.5,reading2:100},{immediateAction:'Probe taken out of use'});
+  assert.equal(bad.record.exception,true);
+});
+
+test('live cooling: start, checkpoints and final are separate immutable records; finishing is not food release', async () => {
+  const f = fixture();
+  await f.run('owner',{action:'ks-process-limits-save',expectedVersion:0,coolingTargetMax:8,coolingMaxMinutes:90});
+  const step = (process:any, observedAt:string, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt,process:{kind:'COOLING',...process},...extra}});
+  const start = await step({step:'START',product:'Test rice',batch:'B1',method:'Shallow trays',reading:70},'2026-12-02T08:00:00.000Z');
+  const id = start.cooling.id;
+  const active = await f.run('cook',{action:'ks-cooling-active',branchId:'b1'});
+  assert.equal(active.cooling.length,1);
+  await assert.rejects(step({step:'CHECK',coolingId:id,expectedVersion:1,reading:30},'2026-12-02T07:00:00.000Z'),/earlier than the start/);
+  const check = await step({step:'CHECK',coolingId:id,expectedVersion:1,reading:30},'2026-12-02T08:45:00.000Z');
+  assert.equal(check.record.process.elapsedMinutes,45);
+  await assert.rejects(step({step:'CHECK',coolingId:id,expectedVersion:1,reading:20},'2026-12-02T09:00:00.000Z'),{status:409});
+  await assert.rejects(step({step:'FINAL',coolingId:id,expectedVersion:2,reading:12},'2026-12-02T09:50:00.000Z'),/Describe what you did/);
+  const final = await step({step:'FINAL',coolingId:id,expectedVersion:2,reading:12},'2026-12-02T09:50:00.000Z',{immediateAction:'Moved to blast chiller'});
+  assert.equal(final.cooling.status,'FINISHED');
+  assert.equal(final.record.exception,true);
+  assert.equal(f.data.get(`ks_actions/${final.record.actionId}`).status,'OPEN','finishing cooling does not close the action');
+  assert.equal(f.data.get(`ks_records/${start.record.id}`).process.reading,70);
+  await assert.rejects(step({step:'CHECK',coolingId:id,expectedVersion:3,reading:5},'2026-12-02T09:55:00.000Z'),/already finished/);
+});
+
+test('dashboard, scores and inspection pack stay within branch scope', async () => {
+  const f = fixture();
+  await f.fridge();
+  await f.temp('cook',3,{slot:'e:eq1:Morning'});
+  const owner = await f.run('owner',{action:'ks-dashboard',date:'2026-12-02'});
+  assert.deepEqual(owner.branches.map((b:any)=>b.branchId),['b1','b2']);
+  const cook = await f.run('cook',{action:'ks-dashboard',date:'2026-12-02'});
+  assert.deepEqual(cook.branches.map((b:any)=>b.branchId),['b1']);
+  assert.equal(cook.branches[0].score.onTime,1);
+  const s = await f.run('cook',{action:'ks-scores',branchId:'b1',days:3});
+  assert.equal(s.days.length,3);
+  assert.equal(s.people[0].onTime,1);
+  await assert.rejects(f.run('cook',{action:'ks-export',branchId:'b1',month:'2026-12'}),{status:403});
+  const bad = await f.temp('cook',9,{immediateAction:'Moved stock'});
+  await f.run('manager',{action:'ks-review',recordId:bad.record.id});
+  const pack = await f.run('manager',{action:'ks-export',branchId:'b1',month:'2026-12'});
+  assert.equal(pack.records.length,2);
+  assert.equal(pack.actions.length,1);
+  assert.equal(pack.reviews.length,1);
+  await assert.rejects(f.run('manager',{action:'ks-export',branchId:'b2',month:'2026-12'}),{status:403});
+});
+
+test('documents: real file types only, versioned, branch scoped', async () => {
+  const f = fixture();
+  const pdf = btoa('%PDF-1.4 synthetic test document');
+  await assert.rejects(f.run('cook',{action:'ks-doc-upload',requestId:'u0',title:'Plan',fileName:'plan.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']}),{status:403});
+  await assert.rejects(f.run('manager',{action:'ks-doc-upload',requestId:'u1',title:'Plan',fileName:'plan.pdf',mime:'application/pdf',base64:btoa('not a pdf'),branchIds:['b1']}),/does not match/);
+  await assert.rejects(f.run('manager',{action:'ks-doc-upload',requestId:'u1',title:'Plan',fileName:'plan.pdf',mime:'application/pdf',base64:pdf,branchIds:[]}),/Choose the branches/);
+  const v1 = await f.run('manager',{action:'ks-doc-upload',requestId:'u1',title:'HACCP plan',category:'HACCP plan',fileName:'plan.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  const v2 = await f.run('manager',{action:'ks-doc-upload',requestId:'u2',title:'HACCP plan',category:'HACCP plan',fileName:'plan2.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1'],replacesId:v1.document.id});
+  assert.equal(v2.document.version,2);
+  await assert.rejects(f.run('manager',{action:'ks-doc-upload',requestId:'u3',title:'X',fileName:'x.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1'],replacesId:v1.document.id}),/latest version/);
+  const list = await f.run('cook',{action:'ks-doc-list',branchId:'b1'});
+  assert.equal(list.documents.length,2);
+  const got = await f.run('cook',{action:'ks-doc-download',id:v2.document.id});
+  assert.equal(got.base64,pdf);
+});
+
+test('allergen matrix: blank or unreviewed allergen data shows as unknown, never free from', async () => {
+  const f = fixture();
+  f.data.set('menu_recipes/r1',{kind:'dish',code:'D1',name:'Test bowl',category:'Mains',status:'approved',allergenStatus:'not_reviewed',allergens:{Milk:'FREE'}});
+  f.data.set('menu_recipes/r2',{kind:'dish',code:'D2',name:'Test soup',category:'Mains',status:'approved',allergenStatus:'reviewed',allergens:{Milk:'CONTAINS',Eggs:''}});
+  f.data.set('menu_recipes/r3',{kind:'preparation',code:'P1',name:'Test sauce'});
+  const m = await f.run('cook',{action:'ks-allergens'});
+  assert.equal(m.dishes.length,2);
+  assert.equal(m.dishes.find((d:any)=>d.id==='r1').allergens.Milk,'','unreviewed data is unknown');
+  const soup = m.dishes.find((d:any)=>d.id==='r2');
+  assert.equal(soup.allergens.Milk,'CONTAINS');
+  assert.equal(soup.allergens.Eggs,'');
+  assert.equal(soup.allergens.Celery,'');
+});
