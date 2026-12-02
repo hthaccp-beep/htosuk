@@ -2,12 +2,13 @@ import React,{useEffect,useState} from 'react';
 import {can,useAppStore} from '../../store';
 import {Button,Field,Tag,useAction} from './ui';
 import {ks,ksSave,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
-import {AWAITING_HACCP,outsideDraft,storageLabels,type DeliveryLimits,type KitchenRecord,type Storage} from '../../shared/kitchen-safety';
+import {AWAITING_HACCP,outsideDraft,storageLabels,packagingLabels,thawingLabels,receiptDecisions,londonDate,type DeliveryLimits,type KitchenRecord,type Storage,type Packaging,type Thawing,type ReceiptDecision} from '../../shared/kitchen-safety';
 import {OfflineQueueBanner,PhotoPicker,RecordBody,photoBody,type NewPhoto} from './KitchenForms';
 import './kitchen-safety.css';
 
 interface DeliveryData {orderId:string;supplierName:string;lines:{lineId:string;name:string}[];records:KitchenRecord[];probes:{id:string;name:string}[];storage:Record<string,Storage>;limits:DeliveryLimits}
-type Row = {include:boolean;storage:Storage;reading:string};
+type Row = {include:boolean;storage:Storage;reading:string;batch:string;useBy:string;packaging:Packaging|'';thawing:Thawing|'';decision:ReceiptDecision|''};
+const emptyReceipt = {batch:'',useBy:'',packaging:'' as const,thawing:'' as const,decision:'' as const};
 
 /** Delivery temperatures are captured once, here at Receiving, and shown in Kitchen Safety's records. */
 export function DeliveryTemperatures({orderId}:{orderId:string}){
@@ -16,8 +17,8 @@ export function DeliveryTemperatures({orderId}:{orderId:string}){
  const [open,setOpen]=useState(false);
  if(!allowed)return null;
  return <section className="ic-section ks-delivery">
-  <h3>3. Delivery temperatures (Kitchen Safety)</h3>
-  <p className="ic-step-note">Probe chilled and frozen items as they arrive. Saved once here; managers see them in Kitchen Safety.</p>
+  <h3>3. Delivery checks (Kitchen Safety)</h3>
+  <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in Kitchen Safety.</p>
   {open?<DeliveryTemperatureForm orderId={orderId}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
  </section>;
 }
@@ -29,17 +30,20 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const refresh=()=>void load.run(async()=>{
   const next:DeliveryData=await ks({action:'ks-delivery-get',orderId});
   setData(next);
-  setRows(Object.fromEntries(next.lines.map(l=>[l.lineId,{include:!!next.storage[l.lineId],storage:next.storage[l.lineId]||'CHILLED',reading:''}])));
+  setRows(Object.fromEntries(next.lines.map(l=>[l.lineId,{include:!!next.storage[l.lineId],storage:next.storage[l.lineId]||'CHILLED',reading:'',...emptyReceipt}])));
  },'');
  useEffect(refresh,[orderId]);
  if(!data)return <>{load.feedback}{!load.error&&<p role="status">Loading delivery temperatures…</p>}</>;
  const set=(id:string,patch:Partial<Row>)=>setRows(r=>({...r,[id]:{...r[id],...patch}}));
  const chosen=data.lines.filter(l=>rows[l.lineId]?.include);
  const limit=(s:Storage)=>s==='CHILLED'?data.limits.chilledMax:data.limits.frozenMax;
- const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage));});
+ const day=londonDate(Number.isFinite(Date.parse(observed))?toIso(observed):new Date().toISOString());
+ const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage))
+  ||r.packaging==='DAMAGED'||r.packaging==='OTHER'||r.thawing==='SUSPECTED'||r.decision==='REJECTED'||r.decision==='HELD'||(!!r.useBy&&r.useBy<day);});
  const submit=()=>void save.run(async()=>{setQueued('');
   const result=await ksSave({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos),
-   lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading)}))},`Delivery temperatures · ${data.supplierName}`);
+   lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading),
+   batch:rows[l.lineId].batch,useBy:rows[l.lineId].useBy,packaging:rows[l.lineId].packaging,thawing:rows[l.lineId].thawing,decision:rows[l.lineId].decision}))},`Delivery temperatures · ${data.supplierName}`);
   setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);setPhotos([]);
   if(result?.queued){setRows(rs=>Object.fromEntries(Object.entries(rs).map(([k,v])=>[k,{...v,reading:''}])));setQueued('queued');return;}
   setQueued('saved');refresh();
@@ -47,27 +51,35 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const latest=data.records.filter(r=>!r.correctsRecordId);
  return <div className="ks-delivery-body">
   {data.records.map(r=><details key={r.id} className="ks-card" open={data.records.length===1}><summary><strong>{r.correctsRecordId?'Correction':'Saved reading'}</strong> · {ukDateTime(r.observedAt)} · {r.recordedByName} {r.exception&&<Tag tone="red">Follow-up</Tag>}</summary><RecordBody record={r}/>
-   {!r.correctsRecordId&&!correcting&&<Button variant="quiet" onClick={()=>{setCorrecting(r);setRows(rs=>{const next={...rs};for(const l of r.delivery?.lines||[])next[l.lineId]={include:true,storage:l.storage,reading:String(l.reading)};return next;});}}>Add a correction</Button>}</details>)}
+   {!r.correctsRecordId&&!correcting&&<Button variant="quiet" onClick={()=>{setCorrecting(r);setRows(rs=>{const next={...rs};for(const l of r.delivery?.lines||[])next[l.lineId]={include:true,storage:l.storage,reading:String(l.reading),batch:l.batch||'',useBy:l.useBy||'',packaging:l.packaging||'',thawing:l.thawing||'',decision:l.decision||''};return next;});}}>Add a correction</Button>}</details>)}
   {(latest.length===0||correcting)&&<>
    {correcting&&<div className="h-notice"><p>Correcting the reading saved {ukDateTime(correcting.savedAt)}. The original stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field><Button variant="quiet" onClick={()=>setCorrecting(null)}>Cancel correction</Button></div>}
    <div className="h-form-grid">
     <Field label="Time probed"><input type="datetime-local" value={observed} onChange={e=>setObserved(e.target.value)}/></Field>
     <Field label="Probe used">{data.probes.length?<select value={probeId} onChange={e=>setProbe(e.target.value)}><option value="">Not recorded</option>{data.probes.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>:<small className="h-muted">No probes registered at this branch yet.</small>}</Field>
    </div>
-   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Probe this item</th><th>Storage</th><th>Reading (°C)</th></tr></thead><tbody>{data.lines.map(l=>{const r=rows[l.lineId];return <tr key={l.lineId}>
+   <div className="h-table-wrap"><table className="h-table ks-receipt"><thead><tr><th>Probe this item</th><th>Storage</th><th>Reading (°C)</th></tr></thead><tbody>{data.lines.map(l=>{const r=rows[l.lineId];return <React.Fragment key={l.lineId}><tr>
     <td><label className="h-check"><input type="checkbox" checked={r.include} onChange={e=>set(l.lineId,{include:e.target.checked})}/>{l.name}</label></td>
     <td><select aria-label={`${l.name} storage`} disabled={!r.include} value={r.storage} onChange={e=>set(l.lineId,{storage:e.target.value as Storage})}>{Object.entries(storageLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td>
-    <td><input aria-label={`${l.name} reading`} type="number" step="0.1" inputMode="decimal" disabled={!r.include} value={r.reading} onChange={e=>set(l.lineId,{reading:e.target.value})}/>{flagged.includes(l)&&<Tag tone="red">Outside draft limit</Tag>}</td>
-   </tr>;})}</tbody></table></div>
-   <p className="h-muted">Draft limits: chilled {data.limits.chilledMax==null?'not set':`at most ${data.limits.chilledMax}°C`}, frozen {data.limits.frozenMax==null?'not set':`at most ${data.limits.frozenMax}°C`} · {AWAITING_HACCP}. The app never accepts or rejects goods for you.</p>
+    <td><input aria-label={`${l.name} reading`} type="number" step="0.1" inputMode="decimal" disabled={!r.include} value={r.reading} onChange={e=>set(l.lineId,{reading:e.target.value})}/>{flagged.includes(l)&&<Tag tone="red">Follow-up</Tag>}</td>
+   </tr>
+   {r.include&&<tr className="ks-receipt-detail"><td colSpan={3}><div className="ks-receipt-grid">
+    <Field label="Batch or lot"><input aria-label={`${l.name} batch`} maxLength={60} value={r.batch} onChange={e=>set(l.lineId,{batch:e.target.value})}/></Field>
+    <Field label="Use-by"><input aria-label={`${l.name} use-by`} type="date" value={r.useBy} onChange={e=>set(l.lineId,{useBy:e.target.value})}/></Field>
+    <Field label="Packaging"><select aria-label={`${l.name} packaging`} value={r.packaging} onChange={e=>set(l.lineId,{packaging:e.target.value as Packaging})}><option value="">Not checked</option>{Object.entries(packagingLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
+    <Field label="Thawing or refreezing"><select aria-label={`${l.name} thawing`} value={r.thawing} onChange={e=>set(l.lineId,{thawing:e.target.value as Thawing})}><option value="">Not checked</option>{Object.entries(thawingLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
+    <Field label="Your decision"><select aria-label={`${l.name} decision`} value={r.decision} onChange={e=>set(l.lineId,{decision:e.target.value as ReceiptDecision})}><option value="">Not recorded</option>{Object.entries(receiptDecisions).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
+   </div></td></tr>}
+   </React.Fragment>;})}</tbody></table></div>
+   <p className="h-muted">Draft limits: chilled {data.limits.chilledMax==null?'not set':`at most ${data.limits.chilledMax}°C`}, frozen {data.limits.frozenMax==null?'not set':`at most ${data.limits.frozenMax}°C`} · {AWAITING_HACCP}. The app never accepts or rejects goods for you, and a decision here does not change stock.</p>
    <Field label="Notes (optional)"><input maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></Field>
    <label className="h-check"><input type="checkbox" checked={concern} onChange={e=>setConcern(e.target.checked)}/>Something is not right and needs follow-up</label>
    {(flagged.length>0||concern)&&<div className="ks-exception" role="alert"><strong>This will open a corrective action for a manager.</strong><Field label="What did you do straight away?"><textarea rows={2} maxLength={1000} value={immediate} onChange={e=>setImmediate(e.target.value)} placeholder="e.g. Refused the chicken and told the driver"/></Field></div>}
    <PhotoPicker photos={photos} setPhotos={setPhotos}/>
-   <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery temperatures'}</Button>
+   <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery checks'}</Button>
   </>}
   {save.feedback}
-  {queued==='saved'&&<div className="h-notice success" role="status">Delivery temperatures saved.</div>}
+  {queued==='saved'&&<div className="h-notice success" role="status">Delivery checks saved.</div>}
   {queued==='queued'&&<><div className="h-notice" role="status">No connection. The readings are kept on this device and will upload automatically.</div><OfflineQueueBanner/></>}
  </div>;
 }

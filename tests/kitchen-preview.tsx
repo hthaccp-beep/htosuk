@@ -61,7 +61,7 @@ async function seed(){
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'dish1',branchId:'b1',name:'Dishwasher',kind:'DISHWASHER',location:'Wash-up',draftMin:82,draftMax:null,responsibleRole:'STAFF',checks:[{name:'Lunch',dueFrom:'11:00',dueBy:'13:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'b2fridge',branchId:'b2',name:'Prep fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'10:00'}]}});
-  await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1});
+  await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,hotHoldMin:63,riceMaxPh:4.3,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1});
   for (const [i,d] of ['2026-11-26','2026-11-27','2026-11-28','2026-11-29','2026-11-30','2026-12-01'].entries()) {
     clock=`${d}T23:59:00.000Z`;
     if (i!==2) await call({action:'ks-record',requestId:`h${i}`,record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'walkin',slot:'e:walkin:Morning',observedAt:`${d}T${i%3?'09':'11'}:30:00.000Z`,reading:3}});
@@ -78,7 +78,11 @@ async function seed(){
     answers:[{itemId:'o1',value:'NO'},{itemId:'o2',value:'YES'},{itemId:'o3',value:'YES'},{itemId:'o4',value:''},{itemId:'o5',value:'NO'}],immediateAction:'Refilled paper towels at basin 2.'}});
   clock = NOW;
   await call({action:'ks-record',requestId:'p1',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:10'),process:{kind:'COOKING',product:'Test chicken katsu',batch:'A1',probeId:'probe1',reading:79.5}}});
-  await call({action:'ks-record',requestId:'p2',record:{type:'PROCESS',branchId:'b1',observedAt:at('08:15'),process:{kind:'PROBE_CALIBRATION',probeId:'probe1',reading:0.2,reading2:99.6}}});
+  await call({action:'ks-record',requestId:'p2',record:{type:'PROCESS',branchId:'b1',observedAt:at('08:15'),process:{kind:'PROBE_CALIBRATION',probeId:'probe1',reading:0.2,reading2:99.6,outcome:'IN_USE',method:'Iced and boiling water'}}});
+  await call({action:'ks-record',requestId:'p5',record:{type:'PROCESS',branchId:'b1',observedAt:at('10:05'),process:{kind:'RICE_PH',batch:'Rice 1',session:'AM',acidifiedAt:at('09:40'),method:'pH meter 1',calibrationRef:'Buffer check 1 Dec',reading:4.1,reading2:24}}});
+  await call({action:'ks-record',requestId:'p6',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:20'),process:{kind:'RICE_PH',batch:'Rice 2',session:'AM',acidifiedAt:at('11:00'),method:'pH strips',reading:4.6,reading2:26},immediateAction:'Held the batch and added more vinegar mix. Manager told.'}});
+  await call({action:'ks-record',requestId:'p7',record:{type:'PROCESS',branchId:'b1',observedAt:at('12:00'),process:{kind:'HOT_HOLDING',product:'Test katsu curry sauce',probeId:'probe1',reading:68}}});
+  await call({action:'ks-action-note',id:'a_r_s2',expectedVersion:1,stage:'AWAITING_REVIEW',text:'Freezer back to -19°C after 30 minutes. Stock checked, still frozen.'});
   await call({action:'ks-record',requestId:'p3',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:00'),process:{kind:'COOLING',step:'START',product:'Test curry sauce',batch:'CS-12',method:'Shallow trays in the walk-in',probeId:'probe1',reading:68}}});
   await call({action:'ks-record',requestId:'p4',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:45'),process:{kind:'COOLING',step:'CHECK',coolingId:'c_r_p3',expectedVersion:1,probeId:'probe1',reading:31}}});
   await call({action:'ks-doc-upload',requestId:'doc1',title:'HACCP plan (test)',category:'HACCP plan',branchIds:[],fileName:'haccp-plan-test.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic preview file\n%%EOF')});

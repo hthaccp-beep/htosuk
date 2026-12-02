@@ -21,8 +21,22 @@ export const frequencies: Record<Frequency,string> = {NONE:'Not scheduled',DAILY
 export const weekdayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 export type RecordType = 'CHECKLIST'|'TEMPERATURE'|'DELIVERY_TEMPERATURE'|'PROCESS';
 export const recordTypes: Record<RecordType,string> = {CHECKLIST:'Checklist',TEMPERATURE:'Temperature',DELIVERY_TEMPERATURE:'Delivery temperature',PROCESS:'Cooking, cooling and probes'};
-export type ProcessKind = 'COOKING'|'REHEATING'|'COOLING'|'PROBE_CALIBRATION';
-export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration'};
+export type ProcessKind = 'COOKING'|'REHEATING'|'HOT_HOLDING'|'COOLING'|'PROBE_CALIBRATION'|'RICE_PH';
+export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',HOT_HOLDING:'Hot holding',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration',RICE_PH:'Sushi rice pH and temperature'};
+export type Session = 'AM'|'PM';
+export const sessions: Record<Session,string> = {AM:'AM',PM:'PM'};
+/** What a fridge or freezer reading measured. Air, food and the unit's setpoint are different measurements. */
+export type ReadingType = 'AIR'|'FOOD'|'SETPOINT';
+export const readingTypes: Record<ReadingType,string> = {AIR:'Air or display',FOOD:'Food or product',SETPOINT:'Setpoint shown on the unit'};
+/** What happened to a probe after its check. The app never decides this. */
+export type ProbeOutcome = 'IN_USE'|'HELD'|'REMOVED';
+export const probeOutcomes: Record<ProbeOutcome,string> = {IN_USE:'Back in use',HELD:'Held for a manager to check',REMOVED:'Removed from use'};
+export type Packaging = 'INTACT'|'DAMAGED'|'OTHER';
+export const packagingLabels: Record<Packaging,string> = {INTACT:'Intact',DAMAGED:'Damaged',OTHER:'Other concern'};
+export type Thawing = 'NONE'|'SUSPECTED'|'UNKNOWN';
+export const thawingLabels: Record<Thawing,string> = {NONE:'No signs seen',SUSPECTED:'Suspected',UNKNOWN:'Could not tell'};
+export type ReceiptDecision = 'ACCEPTED'|'REJECTED'|'HELD';
+export const receiptDecisions: Record<ReceiptDecision,string> = {ACCEPTED:'Accepted',REJECTED:'Rejected',HELD:'Held for review'};
 export type CoolingStep = 'START'|'CHECK'|'FINAL';
 export const coolingSteps: Record<CoolingStep,string> = {START:'Start',CHECK:'Checkpoint',FINAL:'Final'};
 /** The 14 allergens UK food businesses must declare. */
@@ -51,17 +65,22 @@ export interface Checklist {
   version:number;procedureStatus:typeof PROCEDURE_STATUS;changeNote:string;updatedAt:string;updatedBy:string;updatedByName:string;
 }
 export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean}
-export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading:number;exception:boolean}
+export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading:number;exception:boolean;
+  /** Receipt details from the workbook's receipt forms. Optional: older records have none. */
+  batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[]}
 export interface ProcessDetail {
   kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;reading:number;reading2:number|null;
   step?:CoolingStep;coolingId?:string;elapsedMinutes?:number;draftMin:number|null;draftMax:number|null;draftMaxMinutes:number|null;draftTolerance:number|null;
+  /** Sushi rice: reading is the pH, reading2 the temperature. */
+  session?:Session;acidifiedAt?:string;calibrationRef?:string;
+  outcome?:ProbeOutcome;
 }
 export interface CoolingBatch {
   id:string;branchId:string;branchName:string;product:string;batch:string;method:string;status:'ACTIVE'|'FINISHED'|'STOPPED';
   startedAt:string;startReading:number;steps:{recordId:string;step:CoolingStep;at:string;reading:number;byName:string;exception:boolean}[];
   finishedAt:string;stopReason:string;version:number;
 }
-export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;version:number;updatedAt:string;updatedByName:string}
+export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;hotHoldMin:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;riceMaxPh:number|null;version:number;updatedAt:string;updatedByName:string}
 export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string}
 export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier approval','Pest control','Other'];
 export interface KitchenRecord {
@@ -69,14 +88,18 @@ export interface KitchenRecord {
   recordedBy:string;recordedByName:string;notes:string;exception:boolean;exceptionReasons:string[];immediateAction:string;actionId:string;
   slot:string;procedureStatus:typeof PROCEDURE_STATUS;correctsRecordId:string;correctionReason:string;
   checklist?:{id:string;version:number;name:string;kind:ChecklistKind};answers?:Answer[];
-  equipment?:{id:string;name:string;kind:EquipmentKind;draftMin:number|null;draftMax:number|null};reading?:number;
+  equipment?:{id:string;name:string;kind:EquipmentKind;draftMin:number|null;draftMax:number|null};reading?:number;readingType?:ReadingType;
   delivery?:{orderId:string;supplierName:string;probeId:string;probeName:string;lines:DeliveryLine[];draftChilledMax:number|null;draftFrozenMax:number|null};
   process?:ProcessDetail;
   photos?:{id:string;mime:string;bytes:number}[];
 }
-export interface ActionEvent {at:string;by:string;byName:string;kind:'OPENED'|'NOTE'|'CLOSED';text:string}
+/** Follow-up stages. `status` stays OPEN until the action is closed, so existing open-action counts keep working. */
+export type ActionStage = 'OPEN'|'IN_PROGRESS'|'ON_HOLD'|'AWAITING_REVIEW'|'CLOSED';
+export const actionStages: Record<ActionStage,string> = {OPEN:'Open',IN_PROGRESS:'In progress',ON_HOLD:'On hold',AWAITING_REVIEW:'Awaiting review',CLOSED:'Closed'};
+export const actionStage = (a:{status:string;stage?:ActionStage}):ActionStage => a.status==='CLOSED'?'CLOSED':a.stage||'OPEN';
+export interface ActionEvent {at:string;by:string;byName:string;kind:'OPENED'|'NOTE'|'CLOSED'|'STAGE'|'RETURNED';text:string;stage?:ActionStage}
 export interface CorrectiveAction {
-  id:string;branchId:string;branchName:string;recordId:string;title:string;status:'OPEN'|'CLOSED';
+  id:string;branchId:string;branchName:string;recordId:string;title:string;status:'OPEN'|'CLOSED';stage?:ActionStage;
   month:string;openedAt:string;openedBy:string;openedByName:string;closedAt:string;events:ActionEvent[];version:number;
 }
 export interface Review {id:string;recordId:string;recordMonth:string;branchId:string;reviewedAt:string;reviewedBy:string;reviewedByName:string;notes:string}

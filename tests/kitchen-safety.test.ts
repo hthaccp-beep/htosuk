@@ -147,9 +147,11 @@ test('review is separate from the record and cannot be repeated; closing an acti
   const noted = await f.run('cook',{action:'ks-action-note',id,expectedVersion:1,text:'Engineer called'});
   await assert.rejects(f.run('cook',{action:'ks-action-close',id,expectedVersion:2,text:'Fixed'}),{status:403});
   await assert.rejects(f.run('manager',{action:'ks-action-close',id,expectedVersion:1,text:'Fixed'}),{status:409});
-  const closed = await f.run('manager',{action:'ks-action-close',id,expectedVersion:noted.action.version,text:'Seal replaced'});
+  await assert.rejects(f.run('manager',{action:'ks-action-close',id,expectedVersion:2,text:'Fixed'}),/Send this action for review/);
+  const sent = await f.run('cook',{action:'ks-action-note',id,expectedVersion:noted.action.version,stage:'AWAITING_REVIEW',text:'Seal replaced'});
+  const closed = await f.run('manager',{action:'ks-action-close',id,expectedVersion:sent.action.version,text:'Checked the seal'});
   assert.equal(closed.action.status,'CLOSED');
-  assert.deepEqual(closed.action.events.map((e:any)=>e.kind),['OPENED','NOTE','CLOSED']);
+  assert.deepEqual(closed.action.events.map((e:any)=>e.kind),['OPENED','NOTE','STAGE','CLOSED']);
   const audits = [...f.data.keys()].filter(k=>k.startsWith('_audit_logs/')).map(k=>f.data.get(k).action);
   assert.ok(audits.includes('KS_RECORD_REVIEWED') && audits.includes('KS_ACTION_CLOSED') && audits.includes('KS_EQUIPMENT_ADDED'));
 });
@@ -357,4 +359,111 @@ test('daily summary email: only for branches that turned it on, only when someth
   assert.equal(mails.length,1);
   await f.run('manager',{action:'ks-reminders-save',branchId:'b1',expectedVersion:1,enabled:false,recipients:'chef@test.example'});
   assert.equal((await run('2026-12-03T19:00:00.000Z')).results.length,0);
+});
+
+test('corrective actions: in progress, on hold, awaiting review; a different person closes; reviewers can return', async () => {
+  const f = fixture();
+  await f.fridge();
+  const bad = await f.temp('manager',9,{immediateAction:'Moved stock'});
+  const id = bad.record.actionId;
+  assert.equal(f.data.get(`ks_actions/${id}`).stage,'OPEN');
+  const note = (uid:string, version:number, stage:any, text='Update') => f.run(uid,{action:'ks-action-note',id,expectedVersion:version,stage,text});
+  let a = (await note('cook',1,'IN_PROGRESS')).action;
+  assert.equal(a.stage,'IN_PROGRESS'); assert.equal(a.status,'OPEN','open counts keep working');
+  a = (await note('cook',a.version,'ON_HOLD','Waiting for engineer')).action;
+  await assert.rejects(note('cook',a.version,'CLOSED'),/Choose In progress/);
+  await assert.rejects(note('cook',a.version,'BANANA'),/valid stage/);
+  a = (await note('manager',a.version,'AWAITING_REVIEW','Fixed by engineer')).action;
+  await assert.rejects(note('cook',a.version,'IN_PROGRESS'),/waiting for review/);
+  await assert.rejects(f.run('cook',{action:'ks-action-note',id,expectedVersion:a.version,stage:'RETURNED',text:'x'}),{status:403});
+  await assert.rejects(f.run('manager',{action:'ks-action-close',id,expectedVersion:a.version,text:'Done'}),/Someone other than/);
+  a = (await f.run('owner',{action:'ks-action-note',id,expectedVersion:a.version,stage:'RETURNED',text:'Add the engineer report'})).action;
+  assert.equal(a.stage,'IN_PROGRESS');
+  a = (await note('cook',a.version,'AWAITING_REVIEW','Report attached')).action;
+  const closed = (await f.run('manager',{action:'ks-action-close',id,expectedVersion:a.version,text:'Checked'})).action;
+  assert.equal(closed.stage,'CLOSED');
+  await assert.rejects(note('cook',closed.version,'IN_PROGRESS'),/already closed/);
+  const audits = [...f.data.keys()].filter(k=>k.startsWith('_audit_logs/')).map(k=>f.data.get(k).action);
+  assert.ok(audits.includes('KS_ACTION_STAGE') && audits.includes('KS_ACTION_RETURNED'));
+});
+
+test('workbook forms, hot holding, sushi rice, probe outcome and fridge reading type', async () => {
+  const {WORKBOOK_TEMPLATES} = await import('../shared/kitchen-templates.ts');
+  assert.equal(WORKBOOK_TEMPLATES.length,11,'opening, closing, self-audit and 8 cleaning forms');
+  const opening = WORKBOOK_TEMPLATES.find(t=>t.key==='opening')!;
+  assert.equal(opening.items.length,16);
+  assert.ok(opening.items.find(i=>/Drainage/.test(i.label))?.supplement,'drainage is marked as not in the original workbook');
+  const f = fixture();
+  // A workbook form saves through the normal checklist rules.
+  const t = WORKBOOK_TEMPLATES.find(x=>x.key==='clean-kitchen-daily')!;
+  const saved = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'wb1',name:t.name,kind:t.kind,branchIds:['b1'],items:t.items.map((i,n)=>({...i,id:`w${n}`})),schedule:{frequency:'NONE'}}});
+  assert.equal(saved.checklist.items.length,15);
+  assert.equal(saved.checklist.procedureStatus,'AWAITING_HACCP_APPROVAL');
+  // Fridge reading type is kept; an unknown type is refused.
+  await f.fridge();
+  const air = await f.temp('cook',3,{readingType:'AIR'});
+  assert.equal(air.record.readingType,'AIR');
+  await assert.rejects(f.temp('cook',3,{readingType:'GUESS'}),/reading type/);
+  assert.equal((await f.temp('cook',3)).record.readingType,undefined,'older screens without the field still save');
+  await f.run('manager',{action:'ks-equipment-save',expectedVersion:0,equipment:{id:'pr1',branchId:'b1',name:'Probe 1 Yellow',kind:'PROBE'}});
+  const rec = (process:any, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process,...extra}});
+  // No limits yet: nothing flags.
+  assert.equal((await rec({kind:'HOT_HOLDING',product:'Test curry',reading:55})).record.exception,false);
+  const rice = {kind:'RICE_PH',batch:'R1',session:'AM',acidifiedAt:'2026-12-02T09:30:00.000Z',method:'pH meter 1',reading:4.6,reading2:22};
+  assert.equal((await rec(rice)).record.exception,false,'no pH maximum set means no flag');
+  await f.run('owner',{action:'ks-process-limits-save',expectedVersion:0,hotHoldMin:63,riceMaxPh:4.3});
+  await assert.rejects(f.run('owner',{action:'ks-process-limits-save',expectedVersion:1,riceMaxPh:15}),/pH maximum/);
+  const cold = await rec({kind:'HOT_HOLDING',product:'Test curry',reading:55},{immediateAction:'Reheated'});
+  assert.match(cold.record.exceptionReasons[0],/Hot holding temperature 55°C is below the draft minimum/);
+  await assert.rejects(rec(rice),/Describe what you did/);
+  const high = await rec(rice,{immediateAction:'Re-acidified the batch'});
+  assert.match(high.record.exceptionReasons[0],/pH 4.6 is above the draft maximum of 4.3/);
+  assert.equal(high.record.process.reading2,22);
+  assert.equal((await rec({...rice,reading:4.3})).record.exception,false,'exactly the maximum does not flag');
+  await assert.rejects(rec({...rice,reading:15}),/between 0 and 14/);
+  await assert.rejects(rec({...rice,reading:''}),/between 0 and 14/);
+  await assert.rejects(rec({...rice,acidifiedAt:'2026-12-02T10:01:00.000Z'}),/before the rice was acidified/);
+  await assert.rejects(rec({...rice,acidifiedAt:''}),/acidified/);
+  await assert.rejects(rec({...rice,session:'NOON'}),/session/);
+  await assert.rejects(rec({...rice,batch:''}),/Batch is required/);
+  // Probe outcome: held or removed always needs follow-up.
+  const ok = await rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,reading2:100,outcome:'IN_USE',method:'Iced and boiling water'});
+  assert.equal(ok.record.exception,false);
+  assert.equal(ok.record.process.outcome,'IN_USE');
+  await assert.rejects(rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,outcome:'REMOVED'}),/Describe what you did/);
+  const removed = await rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,outcome:'REMOVED'},{immediateAction:'Using probe 2'});
+  assert.match(removed.record.exceptionReasons.join(),/removed from use/);
+  await assert.rejects(rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,outcome:'MAYBE'}),/probe outcome/);
+});
+
+test('cooling: readings must be in order and a rise in temperature always flags', async () => {
+  const f = fixture();
+  const step = (process:any, observedAt:string, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt,process:{kind:'COOLING',...process},...extra}});
+  const start = await step({step:'START',product:'Test rice',reading:70},'2026-12-02T08:00:00.000Z');
+  const id = start.cooling.id;
+  const c1 = await step({step:'CHECK',coolingId:id,expectedVersion:1,reading:40},'2026-12-02T08:30:00.000Z');
+  assert.equal(c1.record.exception,false,'no limits set and falling: nothing flags');
+  await assert.rejects(step({step:'CHECK',coolingId:id,expectedVersion:2,reading:30},'2026-12-02T08:20:00.000Z'),/later than the one before/);
+  await assert.rejects(step({step:'CHECK',coolingId:id,expectedVersion:2,reading:45},'2026-12-02T08:40:00.000Z'),/Describe what you did/);
+  const up = await step({step:'CHECK',coolingId:id,expectedVersion:2,reading:45},'2026-12-02T08:40:00.000Z',{immediateAction:'Moved to blast chiller'});
+  assert.match(up.record.exceptionReasons[0],/went up from 40°C to 45°C/);
+});
+
+test('delivery receipt: batch, use-by, packaging, thawing and decision are kept and flag follow-up', async () => {
+  const f = fixture();
+  const save = (lines:any[], extra:any={}) => f.run('cook',{action:'ks-delivery-record',requestId:f.next(),orderId:'o1',observedAt:NOW,lines,...extra});
+  const ok = await save([{lineId:'p1',storage:'CHILLED',reading:3,batch:'L123',useBy:'2026-12-05',packaging:'INTACT',thawing:'NONE',decision:'ACCEPTED'}]);
+  assert.equal(ok.record.exception,false,'no temperature limit set and nothing wrong');
+  const line = ok.record.delivery.lines[0];
+  assert.deepEqual([line.batch,line.useBy,line.packaging,line.thawing,line.decision],['L123','2026-12-05','INTACT','NONE','ACCEPTED']);
+  await assert.rejects(save([{lineId:'p1',storage:'CHILLED',reading:3,packaging:'FINE'}]),/packaging/);
+  await assert.rejects(save([{lineId:'p1',storage:'CHILLED',reading:3,useBy:'05/12/2026'}]),/valid date/);
+  for (const bad of [{packaging:'DAMAGED'},{thawing:'SUSPECTED'},{decision:'REJECTED'},{decision:'HELD'},{useBy:'2026-12-01'}]) {
+    await assert.rejects(save([{lineId:'p2',storage:'FROZEN',reading:-18,...bad}]),/Describe what you did/,JSON.stringify(bad));
+    const r = await save([{lineId:'p2',storage:'FROZEN',reading:-18,...bad}],{immediateAction:'Told the driver'});
+    assert.equal(r.record.exception,true,JSON.stringify(bad));
+    assert.match(r.record.exceptionReasons[0],/^Test peas: /);
+  }
+  const old = await save([{lineId:'p2',storage:'FROZEN',reading:-18}]);
+  assert.equal(old.record.delivery.lines[0].packaging,'','older screens without receipt details still save');
 });
