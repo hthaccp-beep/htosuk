@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {menuAction} from '../server/menu-service.ts';
-import {createFakeDb} from './menu-fake-db.ts';
+import {createFakeDb} from '../scripts/menu-fake-db.ts';
 import {validateRecipe,validateSpecification} from '../server/menu-validation.ts';
 import {recipeGaps,katsuCurrySauceExample,chickenKatsuCurryExample} from '../shared/menu-recipes.ts';
 

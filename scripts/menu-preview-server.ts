@@ -5,7 +5,7 @@ import express from 'express';
 import react from '@vitejs/plugin-react';
 import {createServer} from 'vite';
 import {menuAction} from '../server/menu-service.ts';
-import {createFakeDb} from '../tests/menu-fake-db.ts';
+import {createFakeDb} from './menu-fake-db.ts';
 import {MENU_ALLERGENS} from '../shared/menu-allergens.ts';
 import {chickenKatsuCurryExample, katsuCurrySauceExample} from '../shared/menu-recipes.ts';
 
