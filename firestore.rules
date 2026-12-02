@@ -236,6 +236,15 @@ service cloud.firestore {
     match /menu_product_specs/{record=**} { allow read, write: if false; }
     match /menu_product_evidence/{record=**} { allow read, write: if false; }
     match /menu_requests/{record=**} { allow read, write: if false; }
+    // Kitchen Safety: server-only, immutable records written through /api/admin/workspace.
+    match /ks_equipment/{record=**} { allow read, write: if false; }
+    match /ks_checklists/{record=**} { allow read, write: if false; }
+    match /ks_checklist_versions/{record=**} { allow read, write: if false; }
+    match /ks_records/{record=**} { allow read, write: if false; }
+    match /ks_actions/{record=**} { allow read, write: if false; }
+    match /ks_reviews/{record=**} { allow read, write: if false; }
+    match /ks_product_storage/{record=**} { allow read, write: if false; }
+    match /ks_settings/{record=**} { allow read, write: if false; }
 
     match /orders/{orderId} {
       // The server validates the seven-day window, quantities, prices and permissions.
