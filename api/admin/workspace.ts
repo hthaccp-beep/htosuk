@@ -12,6 +12,8 @@ import {helpAction} from '../../server/help-service.ts';
 import {HelpError} from '../../server/help-validation.ts';
 import {menuAction} from '../../server/menu-service.ts';
 import {MenuError} from '../../server/menu-validation.ts';
+import {kitchenAction,KitchenError} from '../../server/kitchen-safety-service.ts';
+import {kitchenRemindersCron} from '../../server/kitchen-reminders-cron.ts';
 import {reserveEmailSend} from '../../server/email-rate-limit.ts';
 import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
 import {supplierCaseAction} from '../../server/supplier-case-service.ts';
@@ -35,6 +37,7 @@ import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
 
 export default async function handler(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
+ if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
  if(req.method!=='POST')return res.status(405).json({error:'POST required.'});
  const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
  if(!token)return res.status(401).json({error:'Please sign in.'});
@@ -70,6 +73,10 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   if(typeof action==='string'&&action.startsWith('menu-')){
    try{return res.status(200).json(await menuAction(db,uid,req.body));}
    catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof MenuError?e.status:500).json({error:databaseErrorMessage(e,e instanceof MenuError?e.message:'Unable to complete this recipe action. Your edits are still available; please retry.')});}
+  }
+  if(typeof action==='string'&&action.startsWith('ks-')){
+   try{return res.status(200).json(await kitchenAction(db,uid,req.body));}
+   catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof KitchenError?e.status:500).json({error:databaseErrorMessage(e,e instanceof KitchenError?e.message:'Kitchen Safety could not save or load this. Your entries are still on screen; please retry.')});}
   }
   if(action==='catalog-preview'||action==='catalog-commit'){
    try{return res.status(200).json(await supplierCatalogImport(db,uid,req.body));}

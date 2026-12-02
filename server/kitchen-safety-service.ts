@@ -1,0 +1,712 @@
+import type {Firestore, Transaction} from 'firebase-admin/firestore';
+import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
+import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
+import {createAuditLogEntry} from './audit-log-service.ts';
+import {
+  PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
+  processKinds, documentCategories, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
+  type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
+  type KitchenRecord, type Review, type Schedule, type Storage,
+} from '../shared/kitchen-safety.ts';
+
+// Kitchen Safety records live in server-only collections (Firestore rules deny all client access).
+// Every write goes through this service so records stay immutable and branch-scoped.
+export class KitchenError extends Error { status:number; constructor(message:string, status=400){super(message);this.status=status;} }
+const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos'};
+type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[];photos?:unknown};
+
+const idPattern = /^[A-Za-z0-9_-]{1,80}$/;
+export function ksId(value:unknown, label='Record'):string {
+  if (typeof value!=='string' || !idPattern.test(value)) throw new KitchenError(`${label} reference is invalid.`);
+  return value;
+}
+function text(value:unknown, label:string, max:number, required=false):string {
+  if (value!=null && typeof value!=='string') throw new KitchenError(`${label} must be text.`);
+  const v = (value as string||'').trim();
+  if (required && !v) throw new KitchenError(`${label} is required.`);
+  if (v.length>max) throw new KitchenError(`${label} must be ${max} characters or fewer.`);
+  return v;
+}
+function optionalNumber(value:unknown, label:string):number|null {
+  if (value==null || value==='') return null;
+  const n = typeof value==='number'?value:Number(value);
+  if (!Number.isFinite(n) || n<-80 || n>300) throw new KitchenError(`${label} must be a number between -80 and 300.`);
+  return Math.round(n*10)/10;
+}
+function reading(value:unknown, label='Temperature'):number {
+  const n = optionalNumber(value,label);
+  if (n==null) throw new KitchenError(`${label} is required.`);
+  return n;
+}
+function oneOf<T extends string>(value:unknown, options:Record<T,string>, label:string):T {
+  if (typeof value!=='string' || !(value in options)) throw new KitchenError(`Choose a valid ${label}.`);
+  return value as T;
+}
+function time(value:unknown, label:string):string {
+  if (value==null || value==='') return '';
+  if (!validTime(value)) throw new KitchenError(`${label} must be a time like 08:30.`);
+  return value;
+}
+function observedAt(value:unknown, now:string):string {
+  if (typeof value!=='string' || !Number.isFinite(Date.parse(value))) throw new KitchenError('Enter the time the check was actually made.');
+  const t = Date.parse(value), n = Date.parse(now);
+  if (t>n+5*60_000) throw new KitchenError('The check time cannot be in the future.');
+  if (t<n-48*3600_000) throw new KitchenError('Checks older than 48 hours cannot be entered. Record a note in a corrective action instead.');
+  return new Date(t).toISOString();
+}
+
+function allowed(ctx:Ctx, permission:string) { return checkUserActionPermission(ctx.user, permission, ctx.roles); }
+function needs(ctx:Ctx, permission:string, message='Your account does not have access to this Kitchen Safety action.') {
+  if (!allowed(ctx,'view_kitchen_safety') || !allowed(ctx,permission)) throw new KitchenError(message,403);
+}
+async function branchFor(ctx:Ctx, value:unknown) {
+  const branchId = ksId(value,'Branch');
+  if (!hasBranchScope(ctx.user,branchId)) throw new KitchenError('This branch is outside your account’s access.',403);
+  const branch = (await ctx.tx.get(ctx.db.doc(`branches/${branchId}`))).data();
+  if (!branch || branch.active===false) throw new KitchenError('Choose an active branch.',404);
+  return {branchId, branchName:String(branch.name||branchId)};
+}
+function audit(ctx:Ctx, action:string, entityId:string, branchId:string, details:Record<string,unknown>) {
+  ctx.audits.push(createAuditLogEntry({userId:ctx.uid,userEmail:String((ctx.user as any).username||''),userName:ctx.name,action,entityType:'KITCHEN_SAFETY',entityId,branchId,details}));
+}
+const clean = <T,>(value:T):T => JSON.parse(JSON.stringify(value));
+const appliesTo = (c:Checklist, branchId:string) => !c.branchIds.length || c.branchIds.includes(branchId);
+const checklistInScope = (user:AuthenticatedUser, c:Checklist) => { const mine = assignedBranches(user); return mine===null || c.branchIds.length>0 && c.branchIds.every(id=>mine.includes(id)); };
+
+// ---------- validation of setup ----------
+function validWindows(value:unknown):DueWindow[] {
+  if (!Array.isArray(value) || value.length>8) throw new KitchenError('Add up to eight daily check times.');
+  const names = new Set<string>();
+  return value.map((w:any) => {
+    const name = text(w?.name,'Check name',40,true);
+    if (names.has(name.toLowerCase())) throw new KitchenError('Each daily check needs a different name.');
+    names.add(name.toLowerCase());
+    const dueFrom = time(w?.dueFrom,'Due from'), dueBy = time(w?.dueBy,'Due by');
+    if (!dueBy) throw new KitchenError(`Set a due-by time for “${name}”.`);
+    if (dueFrom && dueFrom>=dueBy) throw new KitchenError(`“${name}” must start before its due-by time.`);
+    return {name, dueFrom, dueBy};
+  });
+}
+function validSchedule(value:any):Schedule {
+  const frequency = oneOf(value?.frequency??'NONE', frequencies, 'frequency');
+  const weekdays = frequency==='WEEKLY' ? [...new Set((Array.isArray(value?.weekdays)?value.weekdays:[]).filter((d:unknown)=>Number.isInteger(d)&&(d as number)>=0&&(d as number)<=6))].sort() as number[] : [];
+  if (frequency==='WEEKLY' && !weekdays.length) throw new KitchenError('Choose at least one weekday.');
+  const monthDay = frequency==='MONTHLY' ? Number(value?.monthDay) : null;
+  if (frequency==='MONTHLY' && !(Number.isInteger(monthDay) && monthDay!>=1 && monthDay!<=31)) throw new KitchenError('Choose a day of the month from 1 to 31.');
+  const dueFrom = frequency==='NONE'?'':time(value?.dueFrom,'Due from'), dueBy = frequency==='NONE'?'':time(value?.dueBy,'Due by');
+  if (frequency!=='NONE' && !dueBy) throw new KitchenError('Set a due-by time so missed and overdue checks can be shown.');
+  if (dueFrom && dueBy && dueFrom>=dueBy) throw new KitchenError('The due window must start before its due-by time.');
+  return {frequency, weekdays, monthDay, dueFrom, dueBy, responsibleRole:frequency==='NONE'?'':text(value?.responsibleRole,'Responsible role',40)};
+}
+function validItems(value:unknown):ChecklistItem[] {
+  if (!Array.isArray(value) || !value.length || value.length>80) throw new KitchenError('A checklist needs between 1 and 80 checks.');
+  const ids = new Set<string>();
+  return value.map((item:any) => {
+    const id = ksId(item?.id,'Check');
+    if (ids.has(id)) throw new KitchenError('Each check needs its own reference.');
+    ids.add(id);
+    const answer = oneOf(item?.answer, answerTypes, 'answer type');
+    const numeric = answer==='NUMBER' || answer==='TEMPERATURE';
+    const draftMin = numeric?optionalNumber(item?.draftMin,'Draft minimum'):null, draftMax = numeric?optionalNumber(item?.draftMax,'Draft maximum'):null;
+    if (draftMin!=null && draftMax!=null && draftMin>draftMax) throw new KitchenError('A draft minimum cannot be above its maximum.');
+    return {id, section:text(item?.section,'Section',60), label:text(item?.label,'Check wording',200,true), answer, required:item?.required!==false,
+      expected:answer==='YES_NO'&&item?.expected==='NO'?'NO':'YES', draftMin, draftMax, supplement:item?.supplement===true} as ChecklistItem;
+  });
+}
+
+// ---------- reads ----------
+async function listChecklists(ctx:Ctx):Promise<Checklist[]> {
+  const page = await ctx.tx.get(ctx.db.collection(C.checklists).orderBy('__name__').limit(200));
+  return page.docs.map(d=>({...d.data(),id:d.id}) as Checklist);
+}
+async function listEquipment(ctx:Ctx, branchId:string):Promise<Equipment[]> {
+  const page = await ctx.tx.get(ctx.db.collection(C.equipment).where('branchId','==',branchId).limit(200));
+  return page.docs.map(d=>({...d.data(),id:d.id}) as Equipment).sort((a,b)=>a.name.localeCompare(b.name));
+}
+async function recordsFor(ctx:Ctx, branchId:string, date:string):Promise<KitchenRecord[]> {
+  const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).where('date','==',date).limit(500));
+  return page.docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
+}
+async function deliveryLimits(ctx:Ctx):Promise<DeliveryLimits> {
+  const data = (await ctx.tx.get(ctx.db.doc(`${C.settings}/delivery_limits`))).data();
+  return {chilledMax:data?.chilledMax??null, frozenMax:data?.frozenMax??null, version:data?.version||0, updatedAt:data?.updatedAt||'', updatedByName:data?.updatedByName||''};
+}
+function date(value:unknown):string {
+  if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value+'T00:00:00Z'))) throw new KitchenError('Choose a valid date.');
+  return value;
+}
+
+// ---------- record creation ----------
+async function existingFor(ctx:Ctx, id:string) {
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.records}/${id}`));
+  if (!snap.exists) return null;
+  const record = snap.data() as KitchenRecord;
+  if (record.recordedBy!==ctx.uid) throw new KitchenError('This save reference is already used. Reload and try again.',409);
+  return {...record,id};
+}
+async function correctionTarget(ctx:Ctx, body:any, branchId:string, type:string) {
+  if (!body.correctsRecordId) return {correctsRecordId:'',correctionReason:''};
+  const correctsRecordId = ksId(body.correctsRecordId,'Corrected record');
+  const original = (await ctx.tx.get(ctx.db.doc(`${C.records}/${correctsRecordId}`))).data() as KitchenRecord|undefined;
+  if (!original || original.branchId!==branchId || original.type!==type) throw new KitchenError('The record being corrected was not found for this branch.',404);
+  if (original.correctsRecordId) throw new KitchenError('Correct the original record, not an earlier correction.');
+  return {correctsRecordId, correctionReason:text(body.correctionReason,'Reason for correction',500,true)};
+}
+const PHOTO_MAX = 3;
+/** Photos are optional evidence saved once with the record (never added or removed later). JPG or PNG, up to 700 KB each. */
+function validPhotos(value:unknown) {
+  if (value==null) return [];
+  if (!Array.isArray(value) || value.length>PHOTO_MAX) throw new KitchenError(`Add up to ${PHOTO_MAX} photos.`);
+  return value.map((p:any)=>{
+    if (!p || !['image/jpeg','image/png'].includes(p.mime)) throw new KitchenError('Photos must be JPG or PNG.');
+    return {...validFile(p),base64:p.base64 as string};
+  });
+}
+function finishRecord(ctx:Ctx, record:KitchenRecord, branchName:string, actionTitle:string) {
+  const photos = validPhotos(ctx.photos);
+  if (photos.length) {
+    record.photos = photos.map((p,i)=>({id:`${record.id}_p${i+1}`,mime:p.mime,bytes:p.bytes}));
+    photos.forEach((p,i)=>ctx.tx.create(ctx.db.doc(`${C.photos}/${record.id}_p${i+1}`),{base64:p.base64,recordId:record.id,branchId:record.branchId}));
+  }
+  if (record.exception) {
+    if (record.immediateAction.length<3) throw new KitchenError('Something needs attention. Describe what you did straight away before saving.');
+    const action:CorrectiveAction = {id:`a_${record.id}`,branchId:record.branchId,branchName,recordId:record.id,title:actionTitle,status:'OPEN',month:londonDate(ctx.now).slice(0,7),
+      openedAt:ctx.now,openedBy:ctx.uid,openedByName:ctx.name,closedAt:'',version:1,
+      events:[{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:'OPENED',text:record.immediateAction}]};
+    record.actionId = action.id;
+    ctx.tx.create(ctx.db.doc(`${C.actions}/${action.id}`), clean(action));
+  }
+  ctx.tx.create(ctx.db.doc(`${C.records}/${record.id}`), clean(record));
+  return record;
+}
+function baseRecord(ctx:Ctx, id:string, type:KitchenRecord['type'], branchId:string, branchName:string, at:string, body:any, correction:{correctsRecordId:string;correctionReason:string}):KitchenRecord {
+  const day = londonDate(at);
+  return {id,type,branchId,branchName,date:day,month:day.slice(0,7),observedAt:at,savedAt:ctx.now,recordedBy:ctx.uid,recordedByName:ctx.name,
+    notes:text(body.notes,'Notes',1000),exception:false,exceptionReasons:[],immediateAction:text(body.immediateAction,'What you did',1000),actionId:'',
+    slot:body.slot?text(body.slot,'Scheduled check',160):'',procedureStatus:PROCEDURE_STATUS,...correction};
+}
+
+async function saveRecord(ctx:Ctx, body:any) {
+  needs(ctx,'record_kitchen_checks');
+  const input = body.record || {};
+  const id = `r_${ksId(body.requestId,'Save')}`;
+  const existing = await existingFor(ctx,id);
+  if (existing) return {record:existing,duplicate:true};
+  const {branchId,branchName} = await branchFor(ctx,input.branchId);
+  const at = observedAt(input.observedAt,ctx.now);
+  ctx.photos = input.photos;
+  if (input.type==='TEMPERATURE') {
+    const equipmentId = ksId(input.equipmentId,'Equipment');
+    const eq = (await ctx.tx.get(ctx.db.doc(`${C.equipment}/${equipmentId}`))).data() as Equipment|undefined;
+    if (!eq || eq.branchId!==branchId || !eq.active || eq.kind==='PROBE') throw new KitchenError('Choose active equipment at this branch.',404);
+    const correction = await correctionTarget(ctx,input,branchId,'TEMPERATURE');
+    const value = reading(input.reading);
+    const record = baseRecord(ctx,id,'TEMPERATURE',branchId,branchName,at,input,correction);
+    Object.assign(record,{equipment:{id:equipmentId,name:eq.name,kind:eq.kind,draftMin:eq.draftMin,draftMax:eq.draftMax},reading:value});
+    if (outsideDraft(value,eq.draftMin,eq.draftMax)) record.exceptionReasons.push(`${value}°C is outside the draft limit (awaiting HACCP approval).`);
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`${eq.name}: ${value}°C needs follow-up`)};
+  }
+  if (input.type==='CHECKLIST') {
+    const checklistId = ksId(input.checklistId,'Checklist');
+    const snap = (await ctx.tx.get(ctx.db.doc(`${C.checklists}/${checklistId}`))).data() as Checklist|undefined;
+    if (!snap || !snap.active || !appliesTo(snap,branchId)) throw new KitchenError('This checklist is not in use at this branch.',404);
+    if (input.checklistVersion!==snap.version) throw new KitchenError('This checklist was updated while you were filling it in. Reopen it; nothing has been saved.',409);
+    const correction = await correctionTarget(ctx,input,branchId,'CHECKLIST');
+    const given = new Map<string,string>((Array.isArray(input.answers)?input.answers:[]).map((a:any)=>[String(a?.itemId),typeof a?.value==='string'?a.value.trim():'']));
+    const answers:Answer[] = snap.items.map(item => {
+      const value = given.get(item.id)||'';
+      if (!value && item.required) throw new KitchenError(`Answer “${item.label}”.`);
+      if (value && item.answer==='YES_NO' && !['YES','NO'].includes(value)) throw new KitchenError(`Answer “${item.label}” with Yes or No.`);
+      if (value && (item.answer==='NUMBER'||item.answer==='TEMPERATURE') && optionalNumber(value,item.label)==null) throw new KitchenError(`Enter a number for “${item.label}”.`);
+      if (value.length>500) throw new KitchenError(`“${item.label}” answer is too long.`);
+      return {itemId:item.id,section:item.section,label:item.label,answer:item.answer,value,exception:answerException(item,value)};
+    });
+    const record = baseRecord(ctx,id,'CHECKLIST',branchId,branchName,at,input,correction);
+    Object.assign(record,{checklist:{id:checklistId,version:snap.version,name:snap.name,kind:snap.kind},answers});
+    record.exceptionReasons = answers.filter(a=>a.exception).map(a=>`${a.label}: ${a.answer==='YES_NO'?(a.value==='YES'?'Yes':'No'):a.value}`);
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`${snap.name}: ${record.exceptionReasons.length===1?'1 item needs':`${record.exceptionReasons.length} items need`} follow-up`)};
+  }
+  if (input.type==='PROCESS') return saveProcess(ctx,id,input,branchId,branchName,at);
+  throw new KitchenError('Choose a temperature, checklist or process record.');
+}
+
+// ---------- cooking, reheating, cooling and probe calibration ----------
+async function processLimits(ctx:Ctx):Promise<ProcessLimits> {
+  const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/process_limits`))).data();
+  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
+}
+async function probeFor(ctx:Ctx, value:unknown, branchId:string, required:boolean) {
+  if (!value) { if (required) throw new KitchenError('Choose the probe being checked.'); return {probeId:'',probeName:''}; }
+  const probeId = ksId(value,'Probe');
+  const probe = (await ctx.tx.get(ctx.db.doc(`${C.equipment}/${probeId}`))).data() as Equipment|undefined;
+  if (!probe || probe.branchId!==branchId || probe.kind!=='PROBE') throw new KitchenError('Choose a probe registered at this branch.');
+  return {probeId,probeName:probe.name};
+}
+async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branchName:string, at:string) {
+  const kind = oneOf(input.process?.kind,processKinds,'process');
+  const p = input.process;
+  const limits = await processLimits(ctx);
+  const record = baseRecord(ctx,id,'PROCESS',branchId,branchName,at,input,{correctsRecordId:'',correctionReason:''});
+  if (kind==='COOLING') {
+    const step = oneOf(p.step,{START:'',CHECK:'',FINAL:''},'cooling step') as 'START'|'CHECK'|'FINAL';
+    const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
+    const value = reading(p.reading);
+    if (step==='START') {
+      const batch:CoolingBatch = {id:`c_${id}`,branchId,branchName,product:text(p.product,'Food being cooled',120,true),batch:text(p.batch,'Batch',60),method:text(p.method,'Cooling method',120),
+        status:'ACTIVE',startedAt:at,startReading:value,steps:[{recordId:id,step,at,reading:value,byName:ctx.name,exception:false}],finishedAt:'',stopReason:'',version:1};
+      record.process = {kind,product:batch.product,batch:batch.batch,method:batch.method,probeId,probeName,reading:value,reading2:null,step,coolingId:batch.id,elapsedMinutes:0,
+        draftMin:null,draftMax:limits.coolingTargetMax,draftMaxMinutes:limits.coolingMaxMinutes,draftTolerance:null};
+      ctx.tx.create(ctx.db.doc(`${C.cooling}/${batch.id}`),clean(batch));
+      return {record:finishRecord(ctx,record,branchName,''),cooling:batch};
+    }
+    const coolingId = ksId(p.coolingId,'Cooling batch');
+    const ref = ctx.db.doc(`${C.cooling}/${coolingId}`);
+    const batch = (await ctx.tx.get(ref)).data() as CoolingBatch|undefined;
+    if (!batch || batch.branchId!==branchId) throw new KitchenError('This cooling batch was not found at this branch.',404);
+    if (batch.status!=='ACTIVE') throw new KitchenError('This cooling batch is already finished.',409);
+    if (batch.version!==p.expectedVersion) throw new KitchenError('Someone else added a reading to this batch. Reopen it; nothing has been saved.',409);
+    const elapsed = Math.round((Date.parse(at)-Date.parse(batch.startedAt))/60000);
+    if (elapsed<0) throw new KitchenError('This reading is earlier than the start of cooling.');
+    const overTime = limits.coolingMaxMinutes!=null && elapsed>limits.coolingMaxMinutes;
+    const overTemp = outsideDraft(value,null,limits.coolingTargetMax);
+    if (step==='FINAL' && overTemp) record.exceptionReasons.push(`${value}°C at the end of cooling is above the draft target (awaiting HACCP approval).`);
+    if (overTime && overTemp) record.exceptionReasons.push(`Still ${value}°C after ${elapsed} minutes, longer than the draft cooling time (awaiting HACCP approval).`);
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    record.process = {kind,product:batch.product,batch:batch.batch,method:batch.method,probeId,probeName,reading:value,reading2:null,step,coolingId,elapsedMinutes:elapsed,
+      draftMin:null,draftMax:limits.coolingTargetMax,draftMaxMinutes:limits.coolingMaxMinutes,draftTolerance:null};
+    const next:CoolingBatch = {...batch,id:coolingId,version:batch.version+1,steps:[...batch.steps,{recordId:id,step,at,reading:value,byName:ctx.name,exception:record.exception}],
+      ...(step==='FINAL'?{status:'FINISHED',finishedAt:at}:{})};
+    const saved = finishRecord(ctx,record,branchName,`Cooling ${batch.product}: ${value}°C after ${elapsed} minutes needs follow-up`);
+    ctx.tx.set(ref,clean(next));
+    return {record:saved,cooling:next};
+  }
+  const correction = await correctionTarget(ctx,input,branchId,'PROCESS');
+  record.correctsRecordId = correction.correctsRecordId; record.correctionReason = correction.correctionReason;
+  const value = reading(p.reading, kind==='PROBE_CALIBRATION'?'Iced water reading':'Core temperature');
+  if (kind==='PROBE_CALIBRATION') {
+    const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,true);
+    const boil = optionalNumber(p.reading2,'Boiling water reading');
+    const tol = limits.probeTolerance;
+    if (tol!=null && Math.abs(value)>tol) record.exceptionReasons.push(`Iced water read ${value}°C, outside the draft tolerance of ±${tol}°C (awaiting HACCP approval).`);
+    if (tol!=null && boil!=null && Math.abs(boil-100)>tol) record.exceptionReasons.push(`Boiling water read ${boil}°C, outside the draft tolerance of ±${tol}°C (awaiting HACCP approval).`);
+    record.process = {kind,product:'',batch:'',method:'',probeId,probeName,reading:value,reading2:boil,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:tol};
+  } else {
+    const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
+    const min = kind==='COOKING'?limits.cookingMin:limits.reheatingMin;
+    if (outsideDraft(value,min,null)) record.exceptionReasons.push(`Core temperature ${value}°C is below the draft minimum (awaiting HACCP approval).`);
+    record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:'',probeId,probeName,reading:value,reading2:null,draftMin:min,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
+  }
+  if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+  record.exception = record.exceptionReasons.length>0;
+  const what = kind==='PROBE_CALIBRATION'?`Probe ${record.process.probeName}`:`${processKinds[kind]} ${record.process.product}`;
+  return {record:finishRecord(ctx,record,branchName,`${what}: needs follow-up`)};
+}
+async function coolingStop(ctx:Ctx, body:any) {
+  needs(ctx,'record_kitchen_checks');
+  const id = ksId(body.id,'Cooling batch');
+  const ref = ctx.db.doc(`${C.cooling}/${id}`);
+  const batch = (await ctx.tx.get(ref)).data() as CoolingBatch|undefined;
+  if (!batch || !hasBranchScope(ctx.user,batch.branchId)) throw new KitchenError('Cooling batch not found.',404);
+  if (batch.status!=='ACTIVE') throw new KitchenError('This cooling batch is already finished.',409);
+  if (batch.version!==body.expectedVersion) throw new KitchenError('This cooling batch changed elsewhere. Reopen it.',409);
+  const next:CoolingBatch = {...batch,id,status:'STOPPED',finishedAt:ctx.now,stopReason:text(body.reason,'Why cooling was stopped',300,true),version:batch.version+1};
+  audit(ctx,'KS_COOLING_STOPPED',id,batch.branchId,{reason:next.stopReason});
+  ctx.tx.set(ref,clean(next));
+  return {cooling:next};
+}
+async function reminders(ctx:Ctx, branchId:string):Promise<ReminderSettings> {
+  const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/reminders_${branchId}`))).data();
+  return d?{enabled:d.enabled===true,recipients:Array.isArray(d.recipients)?d.recipients:[],version:d.version||0,updatedAt:d.updatedAt||'',updatedByName:d.updatedByName||''}:emptyReminders();
+}
+const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+async function saveReminders(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const current = await reminders(ctx,branchId);
+  if (current.version!==body.expectedVersion) throw new KitchenError('These reminder settings changed elsewhere. Reopen them before saving.',409);
+  const raw = typeof body.recipients==='string'?body.recipients.split(/[,;\s]+/):Array.isArray(body.recipients)?body.recipients:[];
+  const recipients = [...new Set(raw.map((r:unknown)=>String(r).trim().toLowerCase()).filter(Boolean))] as string[];
+  if (recipients.length>10) throw new KitchenError('Use at most 10 email addresses.');
+  const bad = recipients.find(r=>r.length>254||!emailPattern.test(r));
+  if (bad) throw new KitchenError(`“${bad.slice(0,80)}” is not a valid email address.`);
+  const enabled = body.enabled===true;
+  if (enabled && !recipients.length) throw new KitchenError('Add at least one email address to turn on the daily summary.');
+  const next:ReminderSettings = {enabled,recipients,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  audit(ctx,'KS_REMINDERS_UPDATED',`reminders_${branchId}`,branchId,{enabled,recipients:recipients.length});
+  ctx.tx.set(ctx.db.doc(`${C.settings}/reminders_${branchId}`),clean({...next,kind:'reminders',branchId,updatedBy:ctx.uid}));
+  return {reminders:next};
+}
+async function saveProcessLimits(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  if (assignedBranches(ctx.user)!==null) throw new KitchenError('Only the owner or an all-branches manager can change workspace draft limits.',403);
+  const current = await processLimits(ctx);
+  if (current.version!==body.expectedVersion) throw new KitchenError('These limits changed elsewhere. Reopen them before saving.',409);
+  const minutes = body.coolingMaxMinutes==null||body.coolingMaxMinutes===''?null:Number(body.coolingMaxMinutes);
+  if (minutes!=null && !(Number.isInteger(minutes) && minutes>0 && minutes<=24*60)) throw new KitchenError('Cooling time must be whole minutes, up to 24 hours.');
+  const tol = optionalNumber(body.probeTolerance,'Probe tolerance');
+  if (tol!=null && (tol<0 || tol>10)) throw new KitchenError('Probe tolerance must be between 0 and 10°C.');
+  const next:ProcessLimits = {cookingMin:optionalNumber(body.cookingMin,'Cooking draft minimum'),reheatingMin:optionalNumber(body.reheatingMin,'Reheating draft minimum'),
+    coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  audit(ctx,'KS_PROCESS_LIMITS_UPDATED','process_limits','',{...next});
+  ctx.tx.set(ctx.db.doc(`${C.settings}/process_limits`),clean({...next,updatedBy:ctx.uid}));
+  return {processLimits:next};
+}
+
+// ---------- group dashboard, scores and inspection pack ----------
+async function branchesInScope(ctx:Ctx) {
+  const mine = assignedBranches(ctx.user);
+  if (mine===null) return (await ctx.tx.get(ctx.db.collection('branches').limit(60))).docs.filter(d=>d.data().active!==false).map(d=>({branchId:d.id,branchName:String(d.data().name||d.id)}));
+  const out:{branchId:string;branchName:string}[] = [];
+  for (const id of mine.slice(0,60)) { const b = (await ctx.tx.get(ctx.db.doc(`branches/${id}`))).data(); if (b && b.active!==false) out.push({branchId:id,branchName:String(b.name||id)}); }
+  return out;
+}
+async function dashboard(ctx:Ctx, body:any) {
+  const day = date(body.date);
+  const all = await listChecklists(ctx);
+  const rows = [];
+  for (const {branchId,branchName} of await branchesInScope(ctx)) {
+    const tasks = buildTasks(day,ctx.now,all.filter(c=>appliesTo(c,branchId)),await listEquipment(ctx,branchId),await recordsFor(ctx,branchId,day));
+    const open = await ctx.tx.get(ctx.db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
+    const cooling = await ctx.tx.get(ctx.db.collection(C.cooling).where('branchId','==',branchId).where('status','==','ACTIVE').limit(50));
+    rows.push({branchId,branchName,score:dayScore(day,tasks),overdue:tasks.filter(t=>t.status==='OVERDUE').map(t=>t.title),openActions:open.size,activeCooling:cooling.size});
+  }
+  return {date:day,branches:rows.sort((a,b)=>a.branchName.localeCompare(b.branchName))};
+}
+async function scores(ctx:Ctx, body:any) {
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const today = londonDate(ctx.now);
+  const days = Math.min(31,Math.max(1,Number(body.days)||7));
+  const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+  const equipment = await listEquipment(ctx,branchId);
+  const result:DayScore[] = [];
+  const people = new Map<string,{name:string;records:number;onTime:number;exceptionsRaised:number}>();
+  for (let i=days-1;i>=0;i--) {
+    const day = addDays(today,-i);
+    const records = await recordsFor(ctx,branchId,day);
+    const tasks = buildTasks(day,ctx.now,checklists,equipment,records);
+    result.push(dayScore(day,tasks));
+    for (const r of records.filter(r=>!r.correctsRecordId)) {
+      const p = people.get(r.recordedBy)||{name:r.recordedByName,records:0,onTime:0,exceptionsRaised:0};
+      p.records++; if (r.exception) p.exceptionsRaised++;
+      if (tasks.some(t=>t.recordId===r.id && t.status==='DONE')) p.onTime++;
+      people.set(r.recordedBy,p);
+    }
+  }
+  return {days:result,people:[...people.values()].sort((a,b)=>b.onTime-a.onTime||b.records-a.records)};
+}
+function month(value:unknown):string {
+  if (typeof value!=='string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new KitchenError('Choose a month.');
+  return value;
+}
+async function exportPack(ctx:Ctx, body:any) {
+  needs(ctx,'review_kitchen_records','Manager review access is required to download the inspection pack.');
+  const {branchId,branchName} = await branchFor(ctx,body.branchId);
+  const m = month(body.month);
+  const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).where('month','==',m).limit(5000));
+  const records = page.docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+  const actions = (await ctx.tx.get(ctx.db.collection(C.actions).where('branchId','==',branchId).where('month','==',m).limit(2000))).docs.map(d=>({...d.data(),id:d.id}) as CorrectiveAction);
+  const reviews = (await ctx.tx.get(ctx.db.collection(C.reviews).where('branchId','==',branchId).where('recordMonth','==',m).limit(5000))).docs.map(d=>d.data() as Review);
+  audit(ctx,'KS_INSPECTION_PACK_DOWNLOADED',`${branchId}_${m}`,branchId,{month:m,records:records.length});
+  return {branchName,month:m,generatedAt:ctx.now,generatedByName:ctx.name,records,actions,reviews,truncated:page.size>=5000};
+}
+
+// ---------- documents ----------
+const DOC_MAX_BYTES = 700*1024;
+function validFile(body:any) {
+  const mime = oneOf(body.mime,{'application/pdf':'','image/jpeg':'','image/png':''},'file type (PDF, JPG or PNG)');
+  if (typeof body.base64!=='string' || !body.base64 || body.base64.length>Math.ceil(DOC_MAX_BYTES/3)*4+4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.base64)) throw new KitchenError('Choose a PDF, JPG or PNG up to 700 KB.');
+  const head = atob(body.base64.slice(0,12));
+  const ok = mime==='application/pdf'?head.startsWith('%PDF-'):mime==='image/png'?head.charCodeAt(0)===137&&head.slice(1,4)==='PNG':head.charCodeAt(0)===255&&head.charCodeAt(1)===216;
+  if (!ok) throw new KitchenError('The file does not match its type. Choose a real PDF, JPG or PNG.');
+  return {mime,bytes:Math.floor(body.base64.length*3/4)-(body.base64.endsWith('==')?2:body.base64.endsWith('=')?1:0)};
+}
+const docApplies = (d:KitchenDocument, branchId:string) => !d.branchIds.length || d.branchIds.includes(branchId);
+async function documentList(ctx:Ctx, body:any) {
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const page = await ctx.tx.get(ctx.db.collection(C.documents).limit(500));
+  const docs = page.docs.map(d=>({...d.data(),id:d.id}) as KitchenDocument).filter(d=>docApplies(d,branchId));
+  return {documents:docs.sort((a,b)=>a.category.localeCompare(b.category)||a.title.localeCompare(b.title)||b.version-a.version)};
+}
+async function documentUpload(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const id = `d_${ksId(body.requestId,'Upload')}`;
+  if ((await ctx.tx.get(ctx.db.doc(`${C.documents}/${id}`))).exists) throw new KitchenError('This upload was already saved.',409);
+  const file = validFile(body);
+  const branchIds = [...new Set((Array.isArray(body.branchIds)?body.branchIds:[]).map((b:unknown)=>ksId(b,'Branch')))] as string[];
+  for (const b of branchIds) await branchFor(ctx,b);
+  if (assignedBranches(ctx.user)!==null && !branchIds.length) throw new KitchenError('Choose the branches this document is for.',403);
+  let docKey = id, version = 1, previous:KitchenDocument|undefined;
+  if (body.replacesId) {
+    const prevId = ksId(body.replacesId,'Document');
+    previous = (await ctx.tx.get(ctx.db.doc(`${C.documents}/${prevId}`))).data() as KitchenDocument|undefined;
+    if (!previous || previous.supersededBy) throw new KitchenError('Replace the latest version of this document.',409);
+    const mine = assignedBranches(ctx.user);
+    if (mine!==null && (!previous.branchIds.length || previous.branchIds.some(b=>!mine.includes(b)))) throw new KitchenError('This document is used at branches outside your access.',403);
+    docKey = previous.docKey; version = previous.version+1;
+  }
+  const doc:KitchenDocument = {id,docKey,title:text(body.title,'Title',120,true),category:documentCategories.includes(body.category)?body.category:'Other',branchIds,
+    fileName:text(body.fileName,'File name',150,true),mime:file.mime,bytes:file.bytes,version,uploadedAt:ctx.now,uploadedByName:ctx.name,supersededBy:''};
+  audit(ctx,'KS_DOCUMENT_UPLOADED',id,branchIds[0]||'',{title:doc.title,version});
+  if (previous) ctx.tx.set(ctx.db.doc(`${C.documents}/${previous.id}`),clean({...previous,supersededBy:id}));
+  ctx.tx.create(ctx.db.doc(`${C.documents}/${id}`),clean({...doc,uploadedBy:ctx.uid}));
+  ctx.tx.create(ctx.db.doc(`${C.files}/${id}`),{base64:body.base64});
+  return {document:doc};
+}
+async function documentDownload(ctx:Ctx, body:any) {
+  const id = ksId(body.id,'Document');
+  const doc = (await ctx.tx.get(ctx.db.doc(`${C.documents}/${id}`))).data() as KitchenDocument|undefined;
+  const mine = assignedBranches(ctx.user);
+  if (!doc || (mine!==null && doc.branchIds.length>0 && !doc.branchIds.some(b=>mine.includes(b)))) throw new KitchenError('Document not found.',404);
+  const file = (await ctx.tx.get(ctx.db.doc(`${C.files}/${id}`))).data();
+  return {document:{...doc,id},base64:file?.base64||''};
+}
+
+// ---------- allergens (read-only view of Menu & Recipes) ----------
+async function allergenMatrix(ctx:Ctx) {
+  const page = await ctx.tx.get(ctx.db.collection('menu_recipes').limit(300));
+  // A dish counts as reviewed only while its approval stands. Menu & Recipes sets allergenReopenedAt when a linked product or spec changes.
+  const reviewed = (r:any) => r.allergenStatus==='reviewed' && !(r.allergenReopenedAt && String(r.allergenReopenedAt)>=String(r.allergenReviewedAt||''));
+  const dishes = page.docs.map(d=>({id:d.id,...d.data()} as any)).filter(r=>r.kind==='dish').map(r=>({
+    id:r.id,code:String(r.code||''),name:String(r.name||''),category:String(r.category||''),status:r.status==='approved'?'approved':'draft',
+    allergenStatus:reviewed(r)?'reviewed':'not_reviewed',allergenReviewedByName:String(r.allergenReviewedByName||''),allergenReviewedAt:String(r.allergenReviewedAt||''),
+    allergens:Object.fromEntries(ALLERGENS.map(a=>[a,['CONTAINS','MAY_CONTAIN','FREE'].includes(r.allergens?.[a])&&reviewed(r)?r.allergens[a]:''])),
+  })).sort((a,b)=>a.category.localeCompare(b.category)||a.name.localeCompare(b.name));
+  return {allergens:ALLERGENS,dishes};
+}
+
+// ---------- deliveries (captured once at Orders > Receiving) ----------
+async function orderFor(ctx:Ctx, value:unknown) {
+  const orderId = ksId(value,'Order');
+  const order = (await ctx.tx.get(ctx.db.doc(`orders/${orderId}`))).data();
+  if (!order || order.status==='DRAFT') throw new KitchenError('This order was not found.',404);
+  if (!hasBranchScope(ctx.user,order.branchId) || !hasSupplierScope(ctx.user,order.supplierId)) throw new KitchenError('This order is outside your account’s access.',403);
+  const lines = [...(order.items||[]).map((i:any)=>({lineId:String(i.productId),name:String(i.productNameSnapshot||''),productId:String(i.productId)})),
+    ...(order.manualItems||[]).map((i:any)=>({lineId:String(i.id),name:String(i.description||''),productId:''}))].slice(0,150);
+  return {orderId, order, lines};
+}
+async function deliveryGet(ctx:Ctx, body:any) {
+  needs(ctx,'record_kitchen_checks');
+  const {orderId,order,lines} = await orderFor(ctx,body.orderId);
+  const records = (await ctx.tx.get(ctx.db.collection(C.records).where('orderId','==',orderId).limit(50))).docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+  const probes = (await listEquipment(ctx,order.branchId)).filter(e=>e.kind==='PROBE' && e.active).map(e=>({id:e.id,name:e.name}));
+  const storage:Record<string,Storage> = {};
+  for (const line of lines.filter(l=>l.productId)) {
+    const tag = (await ctx.tx.get(ctx.db.doc(`${C.storage}/${line.productId}`))).data();
+    if (tag?.storage) storage[line.lineId] = tag.storage;
+  }
+  return {orderId,branchId:order.branchId,supplierName:order.supplierNameSnapshot||'',lines:lines.map(({lineId,name})=>({lineId,name})),records,probes,storage,limits:await deliveryLimits(ctx)};
+}
+async function deliveryRecord(ctx:Ctx, body:any) {
+  needs(ctx,'record_kitchen_checks');
+  const id = `r_${ksId(body.requestId,'Save')}`;
+  const existing = await existingFor(ctx,id);
+  if (existing) return {record:existing,duplicate:true};
+  const {orderId,order,lines} = await orderFor(ctx,body.orderId);
+  const {branchId,branchName} = await branchFor(ctx,order.branchId);
+  const at = observedAt(body.observedAt,ctx.now);
+  ctx.photos = body.photos;
+  const probeId = body.probeId?ksId(body.probeId,'Probe'):'';
+  const probe = probeId?(await ctx.tx.get(ctx.db.doc(`${C.equipment}/${probeId}`))).data() as Equipment|undefined:undefined;
+  if (probeId && (!probe || probe.branchId!==branchId || probe.kind!=='PROBE')) throw new KitchenError('Choose a probe registered at this branch.');
+  const limits = await deliveryLimits(ctx);
+  const correction = await correctionTarget(ctx,body,branchId,'DELIVERY_TEMPERATURE');
+  const input = Array.isArray(body.lines)?body.lines:[];
+  if (!input.length || input.length>150) throw new KitchenError('Enter at least one chilled or frozen reading.');
+  const seen = new Set<string>();
+  const readings:DeliveryLine[] = input.map((l:any) => {
+    const line = lines.find(x=>x.lineId===l?.lineId);
+    if (!line) throw new KitchenError('A reading does not match an item on this order.');
+    if (seen.has(line.lineId)) throw new KitchenError(`“${line.name}” has more than one reading.`);
+    seen.add(line.lineId);
+    const storage = oneOf<Storage>(l.storage,storageLabels,'storage type');
+    const value = reading(l.reading,`${line.name} temperature`);
+    return {lineId:line.lineId,name:line.name,storage,reading:value,exception:outsideDraft(value,null,storage==='CHILLED'?limits.chilledMax:limits.frozenMax)};
+  });
+  const tags:Array<{productId:string;storage:Storage}> = [];
+  for (const r of readings) {
+    const productId = lines.find(l=>l.lineId===r.lineId)!.productId;
+    if (productId && !(await ctx.tx.get(ctx.db.doc(`${C.storage}/${productId}`))).exists) tags.push({productId,storage:r.storage});
+  }
+  const record = baseRecord(ctx,id,'DELIVERY_TEMPERATURE',branchId,branchName,at,body,correction);
+  Object.assign(record,{orderId,delivery:{orderId,supplierName:String(order.supplierNameSnapshot||''),probeId,probeName:probe?.name||'',lines:readings,draftChilledMax:limits.chilledMax,draftFrozenMax:limits.frozenMax}});
+  record.exceptionReasons = readings.filter(r=>r.exception).map(r=>`${r.name}: ${r.reading}°C is outside the draft ${storageLabels[r.storage].toLowerCase()} limit (awaiting HACCP approval).`);
+  if (body.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+  record.exception = record.exceptionReasons.length>0;
+  for (const tag of tags) ctx.tx.create(ctx.db.doc(`${C.storage}/${tag.productId}`),{storage:tag.storage,setAt:ctx.now,setBy:ctx.uid,setByName:ctx.name,source:id});
+  return {record:finishRecord(ctx,record,branchName,`Delivery from ${record.delivery!.supplierName||'supplier'}: temperature needs follow-up`)};
+}
+
+// ---------- setup ----------
+async function saveEquipment(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const input = body.equipment||{};
+  const id = ksId(input.id,'Equipment');
+  const ref = ctx.db.doc(`${C.equipment}/${id}`);
+  const current = (await ctx.tx.get(ref)).data() as Equipment|undefined;
+  if ((current?.version||0)!==body.expectedVersion) throw new KitchenError('This equipment changed elsewhere. Reopen it before saving.',409);
+  const {branchId} = await branchFor(ctx,input.branchId);
+  if (current && current.branchId!==branchId) throw new KitchenError('Equipment cannot move between branches. Add it at the new branch instead.');
+  const kind = oneOf(input.kind,equipmentKinds,'equipment type');
+  const draftMin = kind==='PROBE'?null:optionalNumber(input.draftMin,'Draft minimum'), draftMax = kind==='PROBE'?null:optionalNumber(input.draftMax,'Draft maximum');
+  if (draftMin!=null && draftMax!=null && draftMin>draftMax) throw new KitchenError('A draft minimum cannot be above its maximum.');
+  const next:Equipment = {id,branchId,name:text(input.name,'Name',80,true),kind,location:text(input.location,'Location',80),active:input.active!==false,
+    draftMin,draftMax,checks:kind==='PROBE'?[]:validWindows(input.checks||[]),responsibleRole:text(input.responsibleRole,'Responsible role',40),
+    version:(current?.version||0)+1,updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
+  audit(ctx,current?'KS_EQUIPMENT_UPDATED':'KS_EQUIPMENT_ADDED',id,branchId,{name:next.name,version:next.version,draftMin,draftMax});
+  ctx.tx.set(ref,clean(next));
+  return {equipment:next};
+}
+async function saveChecklist(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const input = body.checklist||{};
+  const id = ksId(input.id,'Checklist');
+  const ref = ctx.db.doc(`${C.checklists}/${id}`);
+  const current = (await ctx.tx.get(ref)).data() as Checklist|undefined;
+  if ((current?.version||0)!==body.expectedVersion) throw new KitchenError('This checklist changed elsewhere. Reopen it before saving.',409);
+  if (current && !checklistInScope(ctx.user,current)) throw new KitchenError('This checklist is used at branches outside your access. Ask the owner to change it.',403);
+  const branchIds = [...new Set((Array.isArray(input.branchIds)?input.branchIds:[]).map((b:unknown)=>ksId(b,'Branch')))] as string[];
+  for (const b of branchIds) await branchFor(ctx,b);
+  const next:Checklist = {id,name:text(input.name,'Checklist name',80,true),kind:oneOf(input.kind,checklistKinds,'checklist type'),branchIds,
+    items:validItems(input.items),schedule:validSchedule(input.schedule),active:input.active!==false,version:(current?.version||0)+1,
+    procedureStatus:PROCEDURE_STATUS,changeNote:text(input.changeNote,'What changed',300,!!current),updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
+  if (!checklistInScope(ctx.user,next)) throw new KitchenError('Choose the branches this checklist is for. Only the owner can create checklists for every branch.',403);
+  audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchIds[0]||'',{name:next.name,version:next.version,changeNote:next.changeNote});
+  ctx.tx.set(ref,clean(next));
+  ctx.tx.create(ctx.db.doc(`${C.versions}/${id}_v${next.version}`),clean({...next,checklistId:id}));
+  return {checklist:next};
+}
+async function saveLimits(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  if (assignedBranches(ctx.user)!==null) throw new KitchenError('Only the owner or an all-branches manager can change workspace draft limits.',403);
+  const current = await deliveryLimits(ctx);
+  if (current.version!==body.expectedVersion) throw new KitchenError('These limits changed elsewhere. Reopen them before saving.',409);
+  const next:DeliveryLimits = {chilledMax:optionalNumber(body.chilledMax,'Chilled draft maximum'),frozenMax:optionalNumber(body.frozenMax,'Frozen draft maximum'),version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  audit(ctx,'KS_DELIVERY_LIMITS_UPDATED','delivery_limits','',{chilledMax:next.chilledMax,frozenMax:next.frozenMax,version:next.version});
+  ctx.tx.set(ctx.db.doc(`${C.settings}/delivery_limits`),clean({...next,updatedBy:ctx.uid}));
+  return {limits:next};
+}
+
+// ---------- review and corrective actions ----------
+async function review(ctx:Ctx, body:any) {
+  needs(ctx,'review_kitchen_records','Manager review access is required.');
+  const recordId = ksId(body.recordId);
+  const record = (await ctx.tx.get(ctx.db.doc(`${C.records}/${recordId}`))).data() as KitchenRecord|undefined;
+  if (!record || !hasBranchScope(ctx.user,record.branchId)) throw new KitchenError('Record not found.',404);
+  const ref = ctx.db.doc(`${C.reviews}/${recordId}`);
+  if ((await ctx.tx.get(ref)).exists) throw new KitchenError('This record has already been reviewed.',409);
+  const result:Review = {id:recordId,recordId,recordMonth:record.month||record.date?.slice(0,7)||'',branchId:record.branchId,reviewedAt:ctx.now,reviewedBy:ctx.uid,reviewedByName:ctx.name,notes:text(body.notes,'Review notes',1000)};
+  audit(ctx,'KS_RECORD_REVIEWED',recordId,record.branchId,{});
+  ctx.tx.create(ref,clean(result));
+  return {review:result};
+}
+async function actionUpdate(ctx:Ctx, body:any, close:boolean) {
+  if (close) needs(ctx,'review_kitchen_records','Manager review access is required to close a corrective action.');
+  else needs(ctx,'record_kitchen_checks');
+  const id = ksId(body.id,'Corrective action');
+  const ref = ctx.db.doc(`${C.actions}/${id}`);
+  const action = (await ctx.tx.get(ref)).data() as CorrectiveAction|undefined;
+  if (!action || !hasBranchScope(ctx.user,action.branchId)) throw new KitchenError('Corrective action not found.',404);
+  if (action.version!==body.expectedVersion) throw new KitchenError('This corrective action changed elsewhere. Reopen it.',409);
+  if (action.status!=='OPEN') throw new KitchenError('This corrective action is already closed.',409);
+  const note = text(body.text,close?'Outcome':'Note',1000,true);
+  const next:CorrectiveAction = {...action,id,version:action.version+1,events:[...action.events,{at:ctx.now,by:ctx.uid,byName:ctx.name,kind:close?'CLOSED':'NOTE',text:note}],
+    ...(close?{status:'CLOSED',closedAt:ctx.now}:{})};
+  if (close) audit(ctx,'KS_ACTION_CLOSED',id,action.branchId,{recordId:action.recordId});
+  ctx.tx.set(ref,clean(next));
+  return {action:next};
+}
+
+export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
+  const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
+    'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save'];
+  if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown Kitchen Safety action.');
+  const action = body.action as string;
+  return db.runTransaction(async tx => {
+    const profile = (await tx.get(db.doc(`users/${uid}`))).data();
+    const roles = (await tx.get(db.doc('settings/role_permissions'))).data()?.map || {};
+    const user = {...profile,id:uid} as AuthenticatedUser;
+    const ctx:Ctx = {db,tx,uid,user,roles,name:String(profile?.displayName||profile?.username||'HTOS user'),now:now(),audits:[]};
+    needs(ctx,'view_kitchen_safety');
+    let result:any;
+    if (action==='ks-setup') {
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
+        permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
+    }
+    else if (action==='ks-today') {
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const day = date(body.date);
+      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      const equipment = await listEquipment(ctx,branchId);
+      const records = await recordsFor(ctx,branchId,day);
+      const open = await ctx.tx.get(db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
+      result = {date:day,now:ctx.now,tasks:buildTasks(day,ctx.now,checklists,equipment,records),openActions:open.size,recordCount:records.length};
+    }
+    else if (action==='ks-records') {
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const records = await recordsFor(ctx,branchId,date(body.date));
+      const reviews:Record<string,Review> = {};
+      for (const r of records) { const snap = await tx.get(db.doc(`${C.reviews}/${r.id}`)); if (snap.exists) reviews[r.id] = snap.data() as Review; }
+      result = {records,reviews};
+    }
+    else if (action==='ks-record-get') {
+      const id = ksId(body.id);
+      const record = (await tx.get(db.doc(`${C.records}/${id}`))).data() as KitchenRecord|undefined;
+      if (!record || !hasBranchScope(user,record.branchId)) throw new KitchenError('Record not found.',404);
+      const corrections = (await tx.get(db.collection(C.records).where('correctsRecordId','==',id).limit(20))).docs.map(d=>({...d.data(),id:d.id}));
+      const reviewSnap = await tx.get(db.doc(`${C.reviews}/${id}`));
+      const actionSnap = record.actionId?await tx.get(db.doc(`${C.actions}/${record.actionId}`)):null;
+      result = {record:{...record,id},corrections,review:reviewSnap.exists?reviewSnap.data():null,action:actionSnap?.exists?{...actionSnap.data(),id:record.actionId}:null};
+    }
+    else if (action==='ks-actions') {
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const status = body.status==='CLOSED'?'CLOSED':'OPEN';
+      const page = await tx.get(db.collection(C.actions).where('branchId','==',branchId).where('status','==',status).limit(200));
+      result = {actions:page.docs.map(d=>({...d.data(),id:d.id}) as CorrectiveAction).sort((a,b)=>b.openedAt.localeCompare(a.openedAt))};
+    }
+    else if (action==='ks-checklist-versions') {
+      const id = ksId(body.id,'Checklist');
+      const page = await tx.get(db.collection(C.versions).where('checklistId','==',id).limit(200));
+      result = {versions:page.docs.map(d=>d.data()).sort((a:any,b:any)=>b.version-a.version)};
+    }
+    else if (action==='ks-record') result = await saveRecord(ctx,body);
+    else if (action==='ks-delivery-get') result = await deliveryGet(ctx,body);
+    else if (action==='ks-delivery-record') result = await deliveryRecord(ctx,body);
+    else if (action==='ks-review') result = await review(ctx,body);
+    else if (action==='ks-action-note') result = await actionUpdate(ctx,body,false);
+    else if (action==='ks-action-close') result = await actionUpdate(ctx,body,true);
+    else if (action==='ks-equipment-save') result = await saveEquipment(ctx,body);
+    else if (action==='ks-checklist-save') result = await saveChecklist(ctx,body);
+    else if (action==='ks-limits-save') result = await saveLimits(ctx,body);
+    else if (action==='ks-process-limits-save') result = await saveProcessLimits(ctx,body);
+    else if (action==='ks-cooling-stop') result = await coolingStop(ctx,body);
+    else if (action==='ks-cooling-active') {
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const page = await tx.get(db.collection(C.cooling).where('branchId','==',branchId).where('status','==','ACTIVE').limit(50));
+      result = {cooling:page.docs.map(d=>({...d.data(),id:d.id})).sort((a:any,b:any)=>a.startedAt.localeCompare(b.startedAt))};
+    }
+    else if (action==='ks-dashboard') result = await dashboard(ctx,body);
+    else if (action==='ks-scores') result = await scores(ctx,body);
+    else if (action==='ks-export') result = await exportPack(ctx,body);
+    else if (action==='ks-doc-list') result = await documentList(ctx,body);
+    else if (action==='ks-doc-upload') result = await documentUpload(ctx,body);
+    else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
+    else if (action==='ks-allergens') result = await allergenMatrix(ctx);
+    else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
+    else if (action==='ks-photo') {
+      const id = ksId(body.id,'Photo');
+      const photo = (await tx.get(db.doc(`${C.photos}/${id}`))).data();
+      if (!photo || !hasBranchScope(user,photo.branchId)) throw new KitchenError('Photo not found.',404);
+      result = {id,base64:photo.base64};
+    }
+    for (const entry of ctx.audits) tx.create(db.doc(`_audit_logs/${entry.id}`),clean(entry));
+    return result;
+  });
+}
