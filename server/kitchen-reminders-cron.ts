@@ -1,13 +1,14 @@
 import type {VercelRequest,VercelResponse} from '@vercel/node';
 import nodemailer from 'nodemailer';
 import {timingSafeEqual} from 'node:crypto';
-import {getAdmin} from '../firebase-admin.ts';
-import {getBranchEmailAccount} from '../admin/branch-email.ts';
-import {externalServiceEnabled} from '../../server/htos-runtime.ts';
-import {runKitchenReminders} from '../../server/kitchen-reminders.ts';
+import {getAdmin} from '../api/firebase-admin.ts';
+import {getBranchEmailAccount} from '../api/admin/branch-email.ts';
+import {externalServiceEnabled} from './htos-runtime.ts';
+import {runKitchenReminders} from './kitchen-reminders.ts';
 
-/** Daily Kitchen Safety summary emails. Called only by the Vercel cron, which sends the CRON_SECRET as a bearer token. */
-export default async function handler(req:VercelRequest, res:VercelResponse) {
+/** Daily Kitchen Safety summary emails, served from the workspace function (GET ?job=kitchen-reminders) so no extra Vercel function is needed.
+ * Called only by the Vercel cron, which sends the CRON_SECRET as a bearer token. */
+export async function kitchenRemindersCron(req:VercelRequest, res:VercelResponse) {
   res.setHeader('Cache-Control','no-store');
   const secret = process.env.CRON_SECRET;
   const given = String(req.headers.authorization||'');

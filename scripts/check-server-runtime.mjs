@@ -20,10 +20,10 @@ for(const [method,expected] of [['GET',405],['POST',401]]){
  assert.ok(body.error);
 }
 assert.equal(getApps().length,0,'Rejected requests must not initialise Firebase');
-const {default:cron}=await import('../api/cron/kitchen-reminders.ts');
+
 for(const headers of [{},{authorization:'Bearer wrong'}]){
  let status;
- await cron({method:'GET',headers},{setHeader(){},status(value){status=value;return this;},json(){return this;}});
+ await handler({method:'GET',headers,query:{job:'kitchen-reminders'}},{setHeader(){},status(value){status=value;return this;},json(){return this;}});
  assert.equal(status,401,'The reminder cron must refuse requests without the cron secret');
 }
 assert.equal(getApps().length,0,'Rejected cron requests must not initialise Firebase');

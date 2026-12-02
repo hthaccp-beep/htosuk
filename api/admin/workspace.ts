@@ -13,6 +13,7 @@ import {HelpError} from '../../server/help-validation.ts';
 import {menuAction} from '../../server/menu-service.ts';
 import {MenuError} from '../../server/menu-validation.ts';
 import {kitchenAction,KitchenError} from '../../server/kitchen-safety-service.ts';
+import {kitchenRemindersCron} from '../../server/kitchen-reminders-cron.ts';
 import {reserveEmailSend} from '../../server/email-rate-limit.ts';
 import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
 import {supplierCaseAction} from '../../server/supplier-case-service.ts';
@@ -36,6 +37,7 @@ import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
 
 export default async function handler(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
+ if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
  if(req.method!=='POST')return res.status(405).json({error:'POST required.'});
  const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
  if(!token)return res.status(401).json({error:'Please sign in.'});
