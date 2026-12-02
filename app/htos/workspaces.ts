@@ -19,18 +19,25 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceInfo> = {
 export const WORKSPACE_ORDER: WorkspaceId[] = ['orders', 'kitchen', 'menu'];
 
 // Kitchen Safety sections. They used to be a row of tabs; now they are the workspace menu.
-export interface KitchenSection {id: string; label: string; permission?: string; online?: boolean}
+export interface KitchenSection {id: string; label: string; group: 'kitchen'|'manage'; permission?: string; online?: boolean}
+/** Same order and groups as the KitchenOS validation site the owner approved the look of. */
+export const KITCHEN_GROUPS = {kitchen:'Your kitchen', manage:'Management'} as const;
 export const KITCHEN_SECTIONS: KitchenSection[] = [
-  {id:'today', label:'Today'},
-  {id:'record', label:'Record a check'},
-  {id:'actions', label:'Corrective actions', online:true},
-  {id:'records', label:'Records', online:true},
-  {id:'scores', label:'Scores', online:true},
-  {id:'documents', label:'Documents', online:true},
-  {id:'allergens', label:'Allergens', online:true},
-  {id:'pack', label:'Inspection pack', permission:'review_kitchen_records', online:true},
-  {id:'setup', label:'Setup', permission:'manage_kitchen_safety', online:true},
+  {id:'overview', label:'Overview', group:'kitchen', online:true},
+  {id:'today', label:'Daily HACCP', group:'kitchen'},
+  {id:'forms', label:'HACCP forms', group:'kitchen'},
+  {id:'cooling', label:'Live cooling', group:'kitchen', online:true},
+  {id:'record', label:'Temperatures & pH', group:'kitchen'},
+  {id:'deliveries', label:'Deliveries', group:'kitchen', online:true},
+  {id:'actions', label:'Corrective actions', group:'manage', online:true},
+  {id:'records', label:'Records & reports', group:'manage', online:true},
+  {id:'pack', label:'Inspection pack', group:'manage', permission:'review_kitchen_records', online:true},
+  {id:'documents', label:'Documents', group:'manage', online:true},
+  {id:'allergens', label:'Allergens', group:'manage', online:true},
+  {id:'scores', label:'Scores', group:'manage', online:true},
+  {id:'setup', label:'Setup', group:'manage', permission:'manage_kitchen_safety', online:true},
 ];
+export const KITCHEN_HOME_TAB = 'overview';
 
 export const MENU_SECTIONS = [
   {id:'dish', label:'Menu dishes'},

@@ -11,6 +11,8 @@ import '../app/htos/brand.css';
 import '../app/htos/polish.css';
 import '../app/htos/design5.css';
 import '../app/htos/invoice-cases.css';
+import '../app/htos/workspaces.css';
+import {KITCHEN_SECTIONS,KITCHEN_GROUPS} from '../app/htos/workspaces';
 
 // Offline preview: the real Kitchen Safety server logic runs against an in-memory store of synthetic records.
 // Nothing here connects to production. Limits are synthetic test values, not HACCP guidance.
@@ -50,7 +52,7 @@ async function seed(){
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'probe1',branchId:'b1',name:'Probe 1',kind:'PROBE',location:'Pass'}});
-  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',name:'Opening checks',kind:'OPENING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
     {id:'o1',section:'Kitchen',label:'Hand wash basins stocked with soap and paper towels',answer:'YES_NO'},
     {id:'o2',section:'Kitchen',label:'Work surfaces clean and sanitised',answer:'YES_NO'},
     {id:'o3',section:'Kitchen',label:'Drainage system running freely',answer:'YES_NO',supplement:true},
@@ -89,7 +91,8 @@ async function seed(){
   await call({action:'ks-doc-upload',requestId:'doc2',title:'Pest control visit report',category:'Pest control',branchIds:['b1'],fileName:'pest-visit-nov.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic\n%%EOF')});
   clock = NOW;
 }
-useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any});
+useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,
+  orders:[{id:'o1',status:'PLACED',branchId:'b1',supplierNameSnapshot:'Synthetic supplier',createdAt:NOW,deliveryDate:NOW.slice(0,10),items:[{},{},{}],manualItems:[]}] as any});
 const view = new URLSearchParams(location.search).get('view');
 const offline = new URLSearchParams(location.search).get('offline')==='1';
 seed().then(async()=>{
@@ -100,6 +103,20 @@ seed().then(async()=>{
     localStorage.setItem('htos-kitchen-queue',JSON.stringify([{id:'q1',label:'Sushi counter fridge temperature',queuedAt:clock,body:{action:'ks-record',requestId:'q1',record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'sushi',slot:'e:sushi:Morning',observedAt:clock,reading:4}},error:''}]));
     kitchenTransport.call = async () => { throw new TypeError('Failed to fetch'); };
   } else { localStorage.removeItem('htos-kitchen-queue'); }
-}).then(()=>createRoot(document.getElementById('root')!).render(<HashRouter><main className="h-content" style={{maxWidth:1180,margin:'0 auto'}}>
+}).then(()=>createRoot(document.getElementById('root')!).render(<HashRouter>{view==='delivery'?<main className="h-content" style={{maxWidth:1180,margin:'0 auto'}}>
   {view==='delivery'?<section className="h-dialog-inner ic-staff-report" style={{background:'#fff',borderRadius:16}}><h2>Upload document &amp; report delivery</h2><p className="h-muted">Preview of the new section only; the invoice upload and issue steps above it are unchanged.</p><DeliveryTemperatures orderId="o1"/></section>:<KitchenSafety/>}
-</main></HashRouter>));
+</main>:<PreviewShell/>}</HashRouter>));
+/** A stand-in for the real HTOS sidebar, built from the same section list and groups, so screenshots show the menu. */
+function PreviewShell(){
+  const tab=new URLSearchParams(location.hash.split('?')[1]||'').get('tab')||'overview';
+  const phone=window.innerWidth<700;
+  return <div className="h-app is-nav-expanded" style={{display:"flex",minHeight:"100vh"}}>
+    {!phone&&<aside className="h-sidebar" style={{position:'sticky',top:0,height:'100vh',width:236,flex:'none',background:'#22381f',padding:'18px 14px',overflow:'auto',boxSizing:'border-box'}}>
+      <div style={{color:'#fff',fontWeight:700,fontSize:18,margin:'4px 8px 10px'}}>HTOS</div>
+      <div className="h-workspace-label" style={{fontSize:11,padding:'8px 8px 0'}}>HTOS KITCHEN SAFETY</div>
+      <nav className="ws-kitchen" style={{display:'grid'}}>{KITCHEN_SECTIONS.map((t,i)=><React.Fragment key={t.id}>{t.group!==KITCHEN_SECTIONS[i-1]?.group&&<div className="h-nav-group">{KITCHEN_GROUPS[t.group]}</div>}
+        <a href={'#/?branch=b1&tab='+t.id} className={tab===t.id?'active':''} style={{display:'block',padding:'9px 12px',fontSize:13,textDecoration:'none'}}>{t.label}</a></React.Fragment>)}</nav>
+    </aside>}
+    <main className="h-content" style={{flex:1,minWidth:0,maxWidth:1180,margin:'0 auto',padding:phone?12:'24px 32px',boxSizing:'border-box'}}><KitchenSafety/></main>
+  </div>;
+}

@@ -39,7 +39,7 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
   const result=await ksSave({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,readingType,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},`${equipment.name}: ${value}°C`);
   onSaved(result.record);
  },'Temperature saved.');};
- return <Modal title={`${correcting?'Correct':'Record'} temperature · ${equipment.name}`} onClose={onClose}><form onSubmit={save}>
+ return <Modal title={`${correcting?'Correct':'Record'} temperature · ${equipment.name}`} wide className="ks-form-page" onClose={onClose}><form onSubmit={save}>
   <p className="h-muted">{equipmentKinds[equipment.kind]}{equipment.location?` · ${equipment.location}`:''} · {limitLabel(equipment.draftMin,equipment.draftMax)}</p>
   <CorrectionField correcting={correcting} reason={reason} setReason={setReason}/>
   <div className="h-form-grid"><Field label="Reading (°C)"><input type="number" inputMode="decimal" step="0.1" required value={reading} onChange={e=>setReading(e.target.value)} autoFocus/></Field>
@@ -64,7 +64,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
    answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},checklist.name);
   onSaved(result.record);
  },'Checklist saved.');};
- return <Modal title={`${correcting?'Correct':''} ${checklist.name}`.trim()} wide onClose={onClose}><form onSubmit={save}>
+ return <Modal title={`${correcting?'Correct':''} ${checklist.name}`.trim()} wide className="ks-form-page" onClose={onClose}><form onSubmit={save}>
   <p className="h-muted">Version {checklist.version} · Procedure awaiting HACCP approval</p>
   <CorrectionField correcting={correcting} reason={reason} setReason={setReason}/>
   {sections.map(section=><fieldset key={section} className="ks-section"><legend>{section||'Checks'}</legend>
@@ -212,7 +212,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   onSaved(result.record);
  },'Saved.');};
  const limitText=rice?(limits.riceMaxPh==null?'No draft pH maximum set':`Draft pH maximum ${limits.riceMaxPh}`):mode.kind==='HOT_HOLDING'?(limits.hotHoldMin==null?'No draft minimum set':`Draft minimum ${limits.hotHoldMin}°C`):mode.kind==='COOKING'?(limits.cookingMin==null?'No draft minimum set':`Draft minimum ${limits.cookingMin}°C`):mode.kind==='REHEATING'?(limits.reheatingMin==null?'No draft minimum set':`Draft minimum ${limits.reheatingMin}°C`):mode.kind==='PROBE_CALIBRATION'?(limits.probeTolerance==null?'No draft tolerance set':`Draft tolerance ±${limits.probeTolerance}°C`):`${limits.coolingTargetMax==null?'No draft target set':`Draft target ${limits.coolingTargetMax}°C`}${limits.coolingMaxMinutes==null?'':` within ${limits.coolingMaxMinutes} minutes`}`;
- return <Modal title={title} onClose={onClose}><form onSubmit={save}>
+ return <Modal title={title} wide className="ks-form-page" onClose={onClose}><form onSubmit={save}>
   <p className="h-muted">{limitText} · {AWAITING_HACCP}</p>
   {correcting&&<div className="h-notice"><p>Adding a correction. The original record stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field></div>}
   {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C`).join(' → ')}</strong></div></div>}
