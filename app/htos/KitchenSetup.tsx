@@ -17,13 +17,12 @@ function RolePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
 
 export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onChanged:()=>void}){
  const [picking,setPicking]=useState(false);
- const fromTemplate=(t:WorkbookTemplate):Checklist=>({...newChecklist(),name:t.name,kind:t.kind,items:t.items.map(i=>({...i,id:newItemId(),draftMin:null,draftMax:null}))});
- const [equipment,setEquipment]=useState<Equipment|null>(null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
+  const [equipment,setEquipment]=useState<Equipment|null>(null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
  const user=useAppStore(s=>s.currentUser),roleName=useRoleName();
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
  const done=()=>{setEquipment(null);setChecklist(null);onChanged();};
  const newEquipment=():Equipment=>({id:newItemId(),branchId,name:'',kind:'FRIDGE',location:'',active:true,draftMin:null,draftMax:null,checks:[],responsibleRole:'',version:0,updatedAt:'',updatedBy:'',updatedByName:''});
- const newChecklist=():Checklist=>({id:newItemId(),name:'',kind:'OPENING',branchIds:[branchId],items:[],schedule:emptySchedule(),active:true,version:0,procedureStatus:'AWAITING_HACCP_APPROVAL',changeNote:'',updatedAt:'',updatedBy:'',updatedByName:''});
+ const newChecklist=():Checklist=>blankChecklist(branchId);
  return <div className="ks-setup">
   <Panel title="Equipment" subtitle="Fridges, freezers, hot holding and probes at this branch, with their daily check times." action={<Button onClick={()=>setEquipment(newEquipment())}>Add equipment</Button>}>
    {setup.equipment.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Name</th><th>Type</th><th>Draft limit</th><th>Daily checks</th><th/></tr></thead><tbody>{setup.equipment.map(e=><tr key={e.id}>
@@ -44,10 +43,13 @@ export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:strin
   <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>
   {equipment&&<EquipmentEditor value={equipment} onClose={()=>setEquipment(null)} onSaved={done}/>}
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}
-  {picking&&<TemplatePicker existing={setup.checklists.map(c=>c.name)} onClose={()=>setPicking(false)} onPick={t=>{setPicking(false);setChecklist(fromTemplate(t));}}/>}
+  {picking&&<TemplatePicker existing={setup.checklists.flatMap(c=>[c.name,c.templateKey||''])} onClose={()=>setPicking(false)} onPick={t=>{setPicking(false);setChecklist(checklistFromTemplate(t,branchId));}}/>}
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
  </div>;
 }
+export const blankChecklist=(branchId:string):Checklist=>({id:newItemId(),name:'',kind:'OPENING',branchIds:[branchId],items:[],schedule:emptySchedule(),active:true,version:0,procedureStatus:'AWAITING_HACCP_APPROVAL',changeNote:'',updatedAt:'',updatedBy:'',updatedByName:''});
+/** A new, unsaved checklist pre-filled from a workbook form. A manager checks it and saves it; nothing is saved here. */
+export const checklistFromTemplate=(t:WorkbookTemplate,branchId:string):Checklist=>({...blankChecklist(branchId),name:t.name,kind:t.kind,templateKey:t.key,items:t.items.map(i=>({...i,id:newItemId(),draftMin:null,draftMax:null}))});
 export function scheduleText(s:Schedule){
  if(s.frequency==='NONE')return 'Not scheduled';
  const when=s.frequency==='DAILY'?'Every day':s.frequency==='WEEKLY'?s.weekdays.map(d=>weekdayNames[d]).join(', '):`Day ${s.monthDay} of each month`;
@@ -80,7 +82,7 @@ function EquipmentEditor({value,onClose,onSaved}:{value:Equipment;onClose:()=>vo
  </form></Modal>;
 }
 
-function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:Checklist;branches:Branch[];global:boolean;onClose:()=>void;onSaved:()=>void}){
+export function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:Checklist;branches:Branch[];global:boolean;onClose:()=>void;onSaved:()=>void}){
  const action=useAction(),[c,setC]=useState<Checklist>(()=>({...value,changeNote:''})),[limits,setLimits]=useState<Record<string,{min:string;max:string}>>(()=>Object.fromEntries(value.items.map(i=>[i.id,{min:draft(i.draftMin),max:draft(i.draftMax)}])));
  const set=(patch:Partial<Checklist>)=>setC(x=>({...x,...patch}));
  const setItem=(id:string,patch:Partial<ChecklistItem>)=>set({items:c.items.map(i=>i.id===id?{...i,...patch}:i)});
@@ -130,9 +132,9 @@ function TemplatePicker({existing,onClose,onPick}:{existing:string[];onClose:()=
  return <Modal title="Start from the H&T workbook" wide onClose={onClose}>
   <p className="h-muted">These forms come from the H&amp;T HACCP workbook (HACCP Form2016.xlsx, printed September 2014). Picking one opens it in the editor so you can check the wording, choose branches and set a schedule before saving. Nothing is saved until you press Save. Every form stays “{AWAITING_HACCP}”.</p>
   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Form</th><th>How often (workbook)</th><th>Checks</th><th/></tr></thead><tbody>{WORKBOOK_TEMPLATES.map(t=><tr key={t.key}>
-   <td><strong>{t.name}</strong><small>{t.note}</small>{existing.includes(t.name)&&<Tag tone="amber">Already added</Tag>}</td><td>{t.frequency}</td><td>{t.items.length}</td>
+   <td><strong>{t.name}</strong><small>{t.note}</small>{(existing.includes(t.name)||existing.includes(t.key))&&<Tag tone="amber">Already added</Tag>}</td><td>{t.frequency}</td><td>{t.items.length}</td>
    <td className="number"><Button variant="secondary" onClick={()=>onPick(t)}>Use this form</Button></td></tr>)}</tbody></table></div>
-  <p className="h-muted">Fridge and bar fridge readings, hot food, cooling, sushi rice, deliveries and probe checks are recorded on the Record tab instead.</p>
+  <p className="h-muted">Fridge and bar fridge readings, hot food, cooling, sushi rice, deliveries and probe checks are recorded from HACCP forms, Temperatures & pH, Live cooling and Deliveries instead.</p>
   <div className="h-dialog-foot"><Button onClick={onClose}>Close</Button></div>
  </Modal>;
 }

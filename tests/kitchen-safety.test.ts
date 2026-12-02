@@ -467,3 +467,13 @@ test('delivery receipt: batch, use-by, packaging, thawing and decision are kept 
   const old = await save([{lineId:'p2',storage:'FROZEN',reading:-18}]);
   assert.equal(old.record.delivery.lines[0].packaging,'','older screens without receipt details still save');
 });
+
+test('a checklist remembers the workbook form it came from; unknown form keys are ignored', async () => {
+  const f = fixture();
+  const first = await f.checklist({templateKey:'opening'});
+  assert.equal(first.checklist.templateKey,'opening');
+  const second = await f.checklist({templateKey:'not-a-form',changeNote:'Reworded'},1);
+  assert.equal(second.checklist.templateKey,'opening');
+  const other = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'cl2',name:'Bar wipe-down',kind:'CLEANING',branchIds:['b1'],templateKey:'nope',items:[{id:'x',label:'Test',answer:'YES_NO'}],schedule:emptySchedule()}});
+  assert.equal(other.checklist.templateKey,undefined);
+});

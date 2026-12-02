@@ -1,3 +1,4 @@
+import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
 import type {Firestore, Transaction} from 'firebase-admin/firestore';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
@@ -612,6 +613,7 @@ async function saveChecklist(ctx:Ctx, body:any) {
   for (const b of branchIds) await branchFor(ctx,b);
   const next:Checklist = {id,name:text(input.name,'Checklist name',80,true),kind:oneOf(input.kind,checklistKinds,'checklist type'),branchIds,
     items:validItems(input.items),schedule:validSchedule(input.schedule),active:input.active!==false,version:(current?.version||0)+1,
+    templateKey:typeof input.templateKey==='string'&&WORKBOOK_TEMPLATES.some(t=>t.key===input.templateKey)?input.templateKey:current?.templateKey,
     procedureStatus:PROCEDURE_STATUS,changeNote:text(input.changeNote,'What changed',300,!!current),updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
   if (!checklistInScope(ctx.user,next)) throw new KitchenError('Choose the branches this checklist is for. Only the owner can create checklists for every branch.',403);
   audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchIds[0]||'',{name:next.name,version:next.version,changeNote:next.changeNote});
