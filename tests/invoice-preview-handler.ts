@@ -65,6 +65,20 @@ function makeRichExtractionCase():InvoiceCase {
  return attachInvoiceExtraction(base,base.documents[0].id,fx);
 }
 
+/** Supplier prints its own wording (with Chinese names), no codes and often no unit, like a cash-and-carry invoice. */
+function makeSupplierWordingCase():InvoiceCase {
+ const id='DEMO-ORDER-WORDING',base=extractionCase();
+ base.id=id;base.orderIds=[id];
+ base.documents=[{...base.documents[0],id:'sample-invoice-'+id,name:'SAMPLE-supplier-wording.png',mime:'image/png'}];
+ base.lines=base.lines.map(l=>({...l,orderId:id}));
+ const chinese=['大米','面条','酱油','蛋黄酱','姜'];
+ const fx=extractionFixture();
+ fx.reference='SAMPLE-AI-WORDING';fx.orderReferences=[id];
+ fx.rows=fx.rows.map((r,i)=>({...r,orderReference:id,code:null,description:r.description.toUpperCase()+' '+chinese[i],unit:i===0||i===3?r.unit:null}));
+ fx.net=fx.rows.reduce((s,r)=>s+(r.netAmount||0),0);fx.gross=fx.net;
+ return attachInvoiceExtraction(base,base.documents[0].id,fx);
+}
+
 function makeUnreadExtractionCase():InvoiceCase {
  const base=extractionCase();
  base.id='DEMO-ORDER-003';
@@ -111,6 +125,7 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
  const later=replacementDraft(rep);
  const initial:InvoiceCase[]=[
   makeRichExtractionCase(),
+  makeSupplierWordingCase(),
   sampleReviewed('DEMO-ORDER-001'),
   makeUnreadExtractionCase(),
   itemReviewSample(),
@@ -122,6 +137,7 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
   {...sampleDraft('DEMO-ORDER-DRAFT'),status:'DRAFT'},
  ];
  const cases=new Map<string,InvoiceCase>(initial.map(c=>[c.id,structuredClone(c)]));
+ let checkSettings={priceTolerancePence:2,priceTolerancePercent:0,autoApprove:false};
  const resolvedExtraRows=new Map<string,Set<string>>();
  const docBlobs=new Map<string,{name:string;mime:string;base64:string}>();
  const laterEvents=new Map<string,LaterDelivery[]>([[later.hostCaseId,[later]]]);
@@ -149,6 +165,11 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
     const ids:string[]=Array.isArray(body.orderIds)?body.orderIds:[];
     return {summaries:ids.map(id=>invoiceReceiptSummary(id,cases.get(id)))};
    }
+   if(action==='invoice-case-check-settings'||action==='invoice-case-check-settings-save'){
+    if(action==='invoice-case-check-settings-save')checkSettings={...checkSettings,...body.settings};
+    return {settings:checkSettings,canEdit:!options.isStaff()};
+   }
+   if(action==='invoice-case-reference-check')return {duplicate:null};
    if(action==='invoice-case-approvals'){
     return {records:structuredClone([...cases.values()].filter(c=>c.claim?.state==='DRAFT'||c.credits.some(n=>n.status==='DRAFT')))};
    }

@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import type {InvoiceCase} from '../../shared/invoice-case';
-import {creditNoteReport,creditReportPeriod,londonDate,type CreditReportRow,type CreditPeriod} from '../../shared/credit-note-report';
+import {creditNoteReport,creditReportPeriod,londonDate,type CreditReportRow,type CreditPeriod,type SupplierScore} from '../../shared/credit-note-report';
 import {Button,Field,Panel,money,day,api,csv} from './ui';
 import './credit-note-reports.css';
 
@@ -39,6 +39,9 @@ export function CreditNoteReports({branches,suppliers,loadPage=loadCreditPage,in
       ['Outstanding follow-ups are current balances, across all dates. Amounts are net GBP.'],
       ['Section','Uploaded / claim sent','Branch','Supplier','Invoice','Credit / claim reference','Items','Net GBP','Status','Approved at','Days waiting','Note'],
       ...report.notes.map(r=>row('Credit notes in period',r)),...report.undated.map(r=>row('Upload date unknown',r)),...report.followUps.map(r=>row('Current follow-up (all dates)',r)),...report.todo.map(r=>row('Accounts to-do (all dates)',r)),
+      [],
+      ['Supplier scorecard','Supplier','Invoices','With problems','Problem %','Claimed net GBP','Credited net GBP','Average days to credit'],
+      ...report.scorecard.map(s=>['Supplier scorecard',s.supplier,String(s.invoices),String(s.withProblems),String(s.problemPercent),(s.claimedPence/100).toFixed(2),(s.creditedPence/100).toFixed(2),s.avgDaysToCredit==null?'':String(s.avgDaysToCredit)]),
     ]);
   }
   return <section className="cr-report" aria-label="Credit note reports">
@@ -66,11 +69,24 @@ export function CreditNoteReports({branches,suppliers,loadPage=loadCreditPage,in
       <Panel title="Credit notes uploaded" subtitle="Grouped by upload date in UK time, not invoice date. Amounts exclude VAT."><CreditRows rows={report.notes} empty="No credit notes uploaded in this period."/></Panel>
       {!!report.undated.length&&<Panel title="Upload date needs checking" subtitle="These documents cannot be assigned to a daily or weekly report."><CreditRows rows={report.undated}/></Panel>}
       <Panel title="Outstanding follow-ups" subtitle="Current unsettled claims across all dates, including older claims. Approved credits and confirmed replacements reduce the balance; pending notes do not."><CreditRows rows={report.followUps} followUp empty="No outstanding claims in the loaded records."/></Panel>
-      <Panel title="Accounts to-do" subtitle="Invoices not checked yet, invoices on hold and credit notes waiting for a manager, oldest first."><CreditRows rows={report.todo} todo empty="Nothing waiting. Well done."/></Panel>
+      <Panel title="Accounts to-do" subtitle="Invoices not checked yet, invoices on hold, credit notes waiting for a manager, and claims with no credit after 7 days, oldest first."><CreditRows rows={report.todo} todo empty="Nothing waiting. Well done."/></Panel>
+      <Panel title="Supplier scorecard" subtitle="Invoices dated in this period: how often each supplier got something wrong, what was claimed and credited, and how long credits took."><SupplierScorecard rows={report.scorecard}/></Panel>
       <p className="cr-footnote">Read-only report. Credit approval and invoice approval are separate. Legacy order claims are not included.</p>
     </>}
   </section>;
 }
+function SupplierScorecard({rows}:{rows:SupplierScore[]}){
+  if(!rows.length)return <p className="h-muted">No checked invoices in this period.</p>;
+  return <div className="h-table-wrap"><table className="h-table cr-table"><thead><tr><th>Supplier</th><th>Invoices</th><th>With problems</th><th>Claimed (net)</th><th>Credited (net)</th><th>Average days to credit</th></tr></thead><tbody>{rows.map(r=><tr key={r.supplier}>
+    <td data-label="Supplier"><strong>{r.supplier}</strong></td>
+    <td data-label="Invoices">{r.invoices}</td>
+    <td data-label="With problems" className={r.problemPercent>=30?'cr-old':''}>{r.withProblems} ({r.problemPercent}%)</td>
+    <td data-label="Claimed (net)">{money(r.claimedPence/100)}</td>
+    <td data-label="Credited (net)">{money(r.creditedPence/100)}</td>
+    <td data-label="Average days to credit">{r.avgDaysToCredit==null?'–':r.avgDaysToCredit}</td>
+  </tr>)}</tbody></table></div>;
+}
+
 function CreditRows({rows,followUp=false,todo=false,empty='No records.'}:{rows:CreditReportRow[];followUp?:boolean;todo?:boolean;empty?:string}){
   const age=followUp||todo;
   if(!rows.length)return <p className="cr-empty">{empty}</p>;

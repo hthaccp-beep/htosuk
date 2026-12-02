@@ -1,5 +1,5 @@
 import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
-import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
+import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forgetSupplierMatch,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
 import {canApproveInvoiceCredits,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -79,6 +79,11 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   Object.assign(r,reviewBlankInvoiceRow(r,c,by,at,c.kind==='restore-blank-row'));detail=`Accounts ${c.kind==='restore-blank-row'?'reopened':'confirmed blank — not charged'} page ${c.page}, row ${c.row}: ${String(c.reason).trim()}`;
  }else if(c.kind==='confirm-reading-units'){
   Object.assign(r,confirmInvoiceRowUnits(r,c,by,at));detail='Accounts confirmed a document row in ordered units: '+String(c.reason).trim();
+ }else if(c.kind==='confirm-supplier-match'){
+  const line=r.lines.find(l=>l.id===c.lineId);
+  Object.assign(r,confirmSupplierMatch(r,c,by,at));detail=`Accounts matched invoice page ${c.page}, row ${c.row} to ${line?.name||'an ordered item'} and remembered the supplier's wording.`;
+ }else if(c.kind==='forget-supplier-match'){
+  Object.assign(r,forgetSupplierMatch(r,c));detail='Accounts removed a remembered supplier wording.';
  }else if(c.kind==='confirm-extra-row'||c.kind==='restore-extra-row'){
   const revert=c.kind==='restore-extra-row';
   Object.assign(r,confirmExtraInvoiceRow(r,c,by,at,revert));
@@ -152,6 +157,7 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   r.credits=r.credits.filter(n=>n.id!==credit.id);r.status=outstandingClaim(r)>0?'WAITING_CREDIT':'CREDIT_APPROVED';
  }else if(c.kind==='approve-invoice'){
   const problems=invoiceApprovalProblems(r);if(problems.length)fail(problems.join(' '));r.status='APPROVED';r.approvedAt=at;r.approvedBy=by;
+  if(c.auto===true)detail='Approved automatically when opened: every item, price, quantity and total matched the order (owner setting).';
  }else fail('This workflow action is not available.');
  r.version++;r.updatedAt=at;r.requests.push(c.requestId);r.audit.push({at,by,action:c.kind,details:detail});
  if(new TextEncoder().encode(JSON.stringify(r)).length>650000)fail('This review is too large. Ask the owner to archive earlier evidence before continuing.');

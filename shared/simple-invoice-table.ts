@@ -3,6 +3,8 @@ import {invoiceComparison} from './invoice-comparison.ts';
 import {currentExtraReviews,hasConfirmedExtraReview} from './invoice-unit-review.ts';
 import {lineDiscrepancy,type InvoiceCase} from './invoice-case.ts';
 import type {Product} from '../types.ts';
+import {sameWording} from './invoice-supplier-memory.ts';
+import {defaultInvoiceCheckSettings,withinPriceTolerance,type InvoiceCheckSettings} from './invoice-check-settings.ts';
 
 export type SimpleTableMark='DONE'|'FOLLOW';
 export type SimpleIssueTheme='price'|'detail'|'qty'|'matched';
@@ -33,6 +35,11 @@ export interface SimpleOrderedRow {
  qtyDiffers:boolean;
  unitCheckRequired:boolean;
  unitNote?:string;
+ /** Billed price differs from the agreed price only within the owner's rounding tolerance. */
+ priceWithinTolerance:boolean;
+ /** The AI paired an invoice row with this item but Accounts has not confirmed it yet (first time for this wording or unit). */
+ needsMatchConfirm:boolean;
+ matchReading?:{page:number;row:number;name:string;code?:string;unit:string;quantity?:number;price?:number;amount?:number};
  detailMismatch:boolean;
  mismatchReasons:string[];
  defaultMark:SimpleTableMark;
@@ -79,7 +86,7 @@ export interface TableTotalsCheck {
 
 const norm=(value:string|undefined)=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
 
-export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Product[]):SimpleInvoiceTableModel{
+export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Product[],settings:InvoiceCheckSettings=defaultInvoiceCheckSettings):SimpleInvoiceTableModel{
  const compared=invoiceComparison(record);
  const extraReviews=currentExtraReviews(record);
  const ordered:SimpleOrderedRow[]=[];
@@ -98,11 +105,15 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
 
    const priceDisplay=r.priceDisplay??line.invoicePrice;
    const billedDisplay=r.billedDisplay??line.invoiceQuantity;
-   const priceDiffers=hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&Math.round(r.expectedPrice*100)!==Math.round(priceDisplay*100);
+   const priceExactDiffers=hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&Math.round(r.expectedPrice*100)!==Math.round(priceDisplay*100);
+   const priceWithinTolerance=priceExactDiffers&&withinPriceTolerance(r.expectedPrice!,priceDisplay!,settings);
+   const priceDiffers=priceExactDiffers&&!priceWithinTolerance;
    const codeDiffers=Boolean(reading?.code&&line.code&&norm(reading.code)!==norm(line.code));
-   const nameDiffers=Boolean(reading?.name&&norm(reading.name)!==norm(line.name));
+   // Supplier wording (case, punctuation, translations, plurals) is shown in details but is not a problem by itself.
+   const nameDiffers=Boolean(reading?.name&&norm(reading.name)!==norm(line.name)&&!sameWording(reading.name,line.name));
    const unitCheckRequired=Boolean(r.unitCheckRequired);
-   const detailMismatch=priceDiffers||codeDiffers||nameDiffers||r.differingWording.length>0||unitCheckRequired;
+   const needsMatchConfirm=(!!r.suggestedMatch||unitCheckRequired)&&(r.readings?.length||0)===1;
+   const detailMismatch=priceDiffers||codeDiffers||unitCheckRequired||!!r.suggestedMatch;
 
    const hasDamage=issues.some(i=>i.kind==='DAMAGED');
    const hasMissing=issues.some(i=>i.kind==='MISSING')||(r.received!=null&&r.received<line.ordered&&!issues.some(i=>i.kind==='OUT_OF_STOCK'));
@@ -136,9 +147,9 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    if(hasOutOfStock)statusParts.push('Out of stock');
    if(hasIncorrect)statusParts.push('Incorrect');
    if(priceDiffers)statusParts.push('Price');
-   if(codeDiffers||nameDiffers)statusParts.push('ID / Name');
+   if(codeDiffers)statusParts.push('ID / Name');
    if(unitCheckRequired)statusParts.push('Pack / Unit');
-   const allQuantitiesAndPriceAgree=!detailMismatch&&!unitCheckRequired&&hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&Math.round(r.expectedPrice*100)===Math.round(priceDisplay*100)&&billedDisplay!=null&&billedDisplay===line.ordered&&r.received===line.ordered;
+   const allQuantitiesAndPriceAgree=!detailMismatch&&!unitCheckRequired&&hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&!priceDiffers&&billedDisplay!=null&&billedDisplay===line.ordered&&r.received===line.ordered;
    if(!statusParts.length){
     if(r.suggestedMatch)statusParts.push('Confirm match');
     else if(r.matches)statusParts.push('Matched');
@@ -152,16 +163,16 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    const hasFollowIssue=statusParts.some(s=>s!=='Matched'&&s!=='AI matched (confirm)')||line.resolution==='CLAIM'||line.resolution==='HOLD';
    const defaultMark:SimpleTableMark=(isResolvedAccept||isAiCleanMatch||(!hasFollowIssue&&!r.attention&&!unitCheckRequired))?'DONE':'FOLLOW';
    const statusTone:SimpleOrderedRow['statusTone']=hasDamage||hasMissing||hasIncorrect?'danger':isAiCleanMatch?'ok':(detailMismatch||hasOutOfStock||defaultMark==='FOLLOW')?'warn':'ok';
-   const issueTheme:SimpleIssueTheme=hasDamage||hasMissing||hasIncorrect||hasOutOfStock?'qty':priceDiffers?'price':codeDiffers||nameDiffers||r.differingWording.length>0||unitCheckRequired?'detail':'matched';
+   const issueTheme:SimpleIssueTheme=hasDamage||hasMissing||hasIncorrect||hasOutOfStock?'qty':priceDiffers?'price':codeDiffers||unitCheckRequired||r.suggestedMatch?'detail':'matched';
 
-   let creditEstimatePence=disc.known?disc.totalPence:0;
+   let creditEstimatePence=disc.known?(priceWithinTolerance?disc.totalPence-disc.pricePence:disc.totalPence):0;
    const canEstimateFallback=!disc.known&&!unitCheckRequired&&!r.readingStale&&!r.suggestedMatch&&priceDisplay!=null&&billedDisplay!=null;
    if(canEstimateFallback){
     const badQty=issues.filter(i=>i.kind==='DAMAGED'||i.kind==='INCORRECT').reduce((s,i)=>s+(i.quantity||0),0);
     const usableQty=r.received!=null?Math.max(0,r.received-badQty):billedDisplay;
     const qtyDiff=Math.max(0,billedDisplay-usableQty);
     const qtyPence=Math.round(qtyDiff*priceDisplay*100);
-    const priceOver=hasKnownAgreedPrice(line.expectedPrice)?Math.max(0,priceDisplay-line.expectedPrice):0;
+    const priceOver=hasKnownAgreedPrice(line.expectedPrice)&&!priceWithinTolerance?Math.max(0,priceDisplay-line.expectedPrice):0;
     const pricePence=Math.round(Math.min(usableQty,billedDisplay)*priceOver*100);
     creditEstimatePence=qtyPence+pricePence;
    }
@@ -192,6 +203,9 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
     qtyDiffers,
     unitCheckRequired,
     unitNote,
+    priceWithinTolerance,
+    needsMatchConfirm,
+    ...(needsMatchConfirm&&reading?{matchReading:{page:reading.page,row:reading.row,name:reading.name,...(reading.code?{code:reading.code}:{}),unit:reading.unit,...(reading.quantity!=null?{quantity:reading.quantity}:{}),...(reading.price!=null?{price:reading.price}:{}),...(reading.amount!=null?{amount:reading.amount}:{})}}:{}),
     detailMismatch,
     mismatchReasons,
     defaultMark,

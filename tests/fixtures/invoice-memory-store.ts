@@ -2,7 +2,7 @@
 export function invoiceMemoryStore(initial:Iterable<[string,any]>,persist?:(entries:[string,any][])=>void){
  const data=new Map<string,any>(structuredClone([...initial])),reads:string[]=[];let serial=Promise.resolve();
  const snap=(path:string)=>{reads.push(path);return {exists:data.has(path),data:()=>structuredClone(data.get(path))};};
- const doc=(path:string):any=>({path,get:async()=>snap(path),collection:(n:string)=>coll(path+'/'+n)});
+ const doc=(path:string):any=>({path,get:async()=>snap(path),set:async(v:any)=>{data.set(path,structuredClone(v));},collection:(n:string)=>coll(path+'/'+n)});
  // Minimal equality queries for list screens: where(field,'==',value), orderBy(document id), limit, get.
  const query=(path:string,filters:[string,any][]=[],max=Infinity):any=>({
   where:(field:string,op:string,value:any)=>{if(op!=='==')throw Error('Only equality queries are supported offline.');return query(path,[...filters,[field,value]],max);},

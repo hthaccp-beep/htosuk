@@ -1,3 +1,4 @@
+import {readSupplierMemory,withSupplierMemory} from './invoice-supplier-memory-store.ts';
 import {createHash} from 'node:crypto';
 import {attachInvoiceExtraction} from '../shared/invoice-extraction.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
@@ -38,7 +39,8 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
   }
   if(!open||record.version!==body.expectedVersion)throw new InvoiceCaseError('This review is locked or changed. Reload before recovering.',409);
   if(job?.state!=='RESULT_REQUIRES_RECOVERY'||!job.result?.draft||job.documentId!==document.id||job.caseId!==record.id)throw new InvoiceCaseError('No completed result is available for recovery.',409);
-  const at=new Date().toISOString(),next=attachInvoiceExtraction(record,document.id,job.result.draft);
+  const memory=await readSupplierMemory(tx,db,record.supplierId);
+  const at=new Date().toISOString(),next=attachInvoiceExtraction(withSupplierMemory(record,memory),document.id,job.result.draft);
   next.version++;next.updatedAt=at;next.audit.push({at,by:uid,action:'recover-invoice-reading',details:'Recovered the saved reading without another AI call; existing manual figures preserved.'});
   if(JSON.stringify(next).length>650000)throw new InvoiceCaseError('This review is too large for a reading draft.');
   tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,clean(next));
@@ -81,7 +83,8 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
    const [snapshot,profile,roles]=await Promise.all([tx.get(ref),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
    const current=snapshot.data() as InvoiceCase,accounts=assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},current,started.document.id);
    if(current.version!==started.record.version)throw new InvoiceCaseError('The review changed while AI was reading. Its result is retained for recovery; no figures were overwritten.',409);
-   const at=new Date().toISOString(),next=attachInvoiceExtraction(current,started.document.id,result!.draft);
+   const memory=await readSupplierMemory(tx,db,current.supplierId);
+   const at=new Date().toISOString(),next=attachInvoiceExtraction(withSupplierMemory(current,memory),started.document.id,result!.draft);
    next.version++;next.updatedAt=at;next.audit.push({at,by:uid,action:'read-invoice-draft',details:'AI extraction retained as an unapproved draft.'});
    if(JSON.stringify(next).length>650000)throw new InvoiceCaseError('This review is too large for an AI draft.');
    tx.set(ref.collection('revisions').doc(String(current.version)),clean(current));tx.set(ref,clean(next));

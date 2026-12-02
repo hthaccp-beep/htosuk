@@ -7,6 +7,8 @@ import {FieldPath} from 'firebase-admin/firestore';
 import {emptyInvoiceCase,canReviewInvoices,invoiceScope,filterInvoiceCases,type InvoiceCase,type InvoiceDocument} from '../shared/invoice-case.ts';
 import {outgoingOrderPartitions} from '../shared/order-scope.ts';
 import {applyInvoiceCommand,assertInvoiceAccess,assertApproverAccess,isInvoiceAccounts,isInvoiceApprover,staffCase,InvoiceCaseError} from './invoice-case-validation.ts';
+import {readSupplierMemory,withSupplierMemory,writeSupplierMemoryIfChanged} from './invoice-supplier-memory-store.ts';
+import {sanitiseInvoiceCheckSettings} from '../shared/invoice-check-settings.ts';
 import {pendingApprovals} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 
@@ -56,6 +58,16 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   }
   return {summaries};
  }
+ if(body.action==='invoice-case-check-settings'||body.action==='invoice-case-check-settings-save'){
+  const owner=user.role==='CREATOR'||user.role==='GM';
+  if(!isInvoiceAccounts(user,roles)&&!isInvoiceApprover(user,roles)&&!owner)throw new InvoiceCaseError('Accounts review permission is required.',403);
+  const settingsRef=db.collection('settings').doc('invoice_check');
+  if(body.action==='invoice-case-check-settings')return {settings:sanitiseInvoiceCheckSettings((await settingsRef.get()).data()),canEdit:owner};
+  if(!owner)throw new InvoiceCaseError('Only the owner or GM can change the invoice check rules.',403);
+  const settings=sanitiseInvoiceCheckSettings(body.settings);
+  await settingsRef.set({...settings,updatedAt:new Date().toISOString(),updatedBy:uid});
+  return {settings,canEdit:true};
+ }
  if(body.action==='invoice-case-approvals'){
   if(!isInvoiceApprover(user,roles))throw new InvoiceCaseError('Approver permission is required.',403);
   const partitions=outgoingOrderPartitions(user);
@@ -89,6 +101,16 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   const page=ordered.slice(0,100);return {records:page,more:more||ordered.length>100,cursor:page.at(-1)?.id||null};
  }
  const caseId=id(body.caseId),ref=db.collection('_invoice_cases').doc(caseId);
+ if(body.action==='invoice-case-reference-check'){
+  // Early duplicate warning. Saving still reserves the reference atomically.
+  const snap=await ref.get();if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
+  const record=snap.data() as InvoiceCase;assertInvoiceAccess(user,roles,record,true);
+  const reference=typeof body.reference==='string'?body.reference.trim().slice(0,120):'';
+  if(!reference)return {duplicate:null};
+  const found=await db.collection('_invoice_case_references').doc(referenceKey(record.supplierId,reference)).get();
+  const other=found.exists&&found.data()?.caseId!==caseId?String(found.data()?.caseId||''):'';
+  return {duplicate:other?{caseId:other,reference}:null};
+ }
  if(body.action==='invoice-case-document'){
   const snap=await ref.get();if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
   const record=snap.data() as InvoiceCase;access(user,roles,record);
@@ -103,7 +125,10 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   const u={...freshUser.data(),id:uid},p=freshRoles.data()?.map||{},order={...orderSnap.data(),id:caseId};
   if(!snap.exists&&(!orderSnap.exists||order.status!=='PLACED'))throw new InvoiceCaseError('Choose a placed order.');
   if(!snap.exists&&(order.invoiceVerification||order.deliveryCheck||order.supplierCase))throw new InvoiceCaseError('This order has an existing check. Continue in its original review to preserve its history.');
-  const record:InvoiceCase=snap.exists?snap.data():emptyInvoiceCase(order,new Date().toISOString());access(u,p,record);
+  const stored:InvoiceCase=snap.exists?snap.data():emptyInvoiceCase(order,new Date().toISOString());access(u,p,stored);
+  // Accounts always works with the supplier's latest remembered wording; staff never see it.
+  const accountsUser=isInvoiceAccounts(u,p),memory=accountsUser?await readSupplierMemory(tx,db,stored.supplierId):[];
+  const record:InvoiceCase=accountsUser?withSupplierMemory(stored,memory):stored;
   if(body.action==='invoice-case-get')return {record:view(u,p,record)};
   if(body.action==='invoice-case-upload'){
    const account=canReviewInvoices(u,p)&&checkUserActionPermission(u,'view_prices',p);
@@ -134,6 +159,7 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   for(const item of refs){const found=await tx.get(item.ref);if(found.exists&&found.data().caseId!==caseId)throw new InvoiceCaseError(`This ${item.type} reference is already linked to another review.`);}
   if(staleInvoiceRef&&staleSnap?.exists&&staleSnap.data()?.caseId===caseId)tx.delete(staleInvoiceRef);
   for(const item of refs)tx.set(item.ref,{caseId,value:item.value});
-  tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,clean(next));return {record:view(u,p,next)};
+  if(accountsUser)writeSupplierMemoryIfChanged(tx,db,next.supplierId,memory,record,next,next.updatedAt||new Date().toISOString());
+  tx.set(ref.collection('revisions').doc(String(record.version)),clean(stored));tx.set(ref,clean(next));return {record:view(u,p,next)};
  });
 }

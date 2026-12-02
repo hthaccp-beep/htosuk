@@ -1,4 +1,10 @@
-import type {InvoiceCase} from './invoice-case.ts';
+import {lineDiscrepancy,type InvoiceCase} from './invoice-case.ts';
+
+/** Days after a claim is sent before Accounts is reminded to chase the supplier. */
+export const CHASE_AFTER_DAYS=7;
+
+/** How each supplier performed in the period. */
+export interface SupplierScore {supplier:string;invoices:number;withProblems:number;problemPercent:number;claimedPence:number;creditedPence:number;avgDaysToCredit?:number}
 
 export type CreditPeriod = 'daily' | 'weekly' | 'monthly';
 export interface CreditReportRow {
@@ -30,12 +36,25 @@ const daysBetween=(from:string,to:string)=>{if(!from||!to)return undefined;const
 export function creditNoteReport(records:InvoiceCase[],period:{from:string;to:string},today=londonDate(new Date().toISOString())){
   const notes:CreditReportRow[]=[],undated:CreditReportRow[]=[],followUps:CreditReportRow[]=[],todo:CreditReportRow[]=[];
   const summary={creditCount:0,creditNetPence:0,creditNetComplete:true,claimsSent:0,claimsSentNetPence:0};
+  const scores=new Map<string,SupplierScore&{creditDays:number[]}>();
+  const score=(supplier:string)=>{let s=scores.get(supplier);if(!s){s={supplier,invoices:0,withProblems:0,problemPercent:0,claimedPence:0,creditedPence:0,creditDays:[]};scores.set(supplier,s);}return s;};
+  const inPeriod=(d:string)=>!!d&&d>=period.from&&d<=period.to;
   const unique=new Map<string,InvoiceCase>();
   for(const r of records)if(!unique.has(r.id)||unique.get(r.id)!.version<r.version)unique.set(r.id,r);
   for(const r of unique.values()){
     const base={caseId:r.id,branch:r.branchName,supplier:r.supplierName,invoice:r.invoiceReference||'Reference not confirmed'};
     const names=(ids:string[])=>[...new Set(ids.map(id=>r.lines.find(l=>l.id===id)?.name||'Item to confirm'))];
     const seen=new Set<string>();
+    // Scorecard: invoices dated in the period, and whether the supplier got something wrong.
+    const invoiceDay=r.invoiceDate||londonDate(r.receipt.submittedAt||'');
+    if(inPeriod(invoiceDay)&&r.receipt.submittedAt){
+      const s=score(r.supplierName);s.invoices++;
+      if(r.claim||r.receipt.issues.length||r.lines.some(l=>l.resolution==='CLAIM'||lineDiscrepancy(r,l).hasDifference))s.withProblems++;
+    }
+    for(const n of r.credits.filter(n=>n.status==='APPROVED'&&inPeriod(londonDate(n.approvedAt||'')))){
+      const s=score(r.supplierName);s.creditedPence+=n.lines.reduce((t,l)=>t+(validPence(l.netPence)?l.netPence:0),0);
+      const days=daysBetween(londonDate(r.claim?.sentAt||''),londonDate(n.approvedAt||''));if(days!=null)s.creditDays.push(days);
+    }
     for(const n of r.credits){
       if(seen.has(n.id))continue;seen.add(n.id);
       const doc=r.documents.find(d=>d.id===n.documentId&&d.kind==='CREDIT');
@@ -53,11 +72,14 @@ export function creditNoteReport(records:InvoiceCase[],period:{from:string;to:st
     }
     if(r.claim){
       const sent=londonDate(r.claim.sentAt||'');
-      if(r.claim.state==='SENT'&&sent&&sent>=period.from&&sent<=period.to){summary.claimsSent++;summary.claimsSentNetPence+=r.claim.lines.reduce((s,l)=>s+(validPence(l.netPence)?l.netPence:0),0);}
+      if(r.claim.state==='SENT'&&sent&&sent>=period.from&&sent<=period.to){const value=r.claim.lines.reduce((s,l)=>s+(validPence(l.netPence)?l.netPence:0),0);summary.claimsSent++;summary.claimsSentNetPence+=value;score(r.supplierName).claimedPence+=value;}
       const pending=r.claim.lines.filter(l=>![l.netPence,l.creditedPence,l.replacementPence].every(validPence)||l.netPence-l.creditedPence-l.replacementPence!==0);
       if(pending.length){
         const known=pending.every(l=>[l.netPence,l.creditedPence,l.replacementPence].every(validPence)&&l.netPence>=l.creditedPence+l.replacementPence);
         followUps.push({...base,id:r.id+':claim',date:londonDate(r.claim.sentAt||''),reference:r.claim.id,items:names(pending.map(l=>l.lineId)),netPence:known?pending.reduce((s,l)=>s+l.netPence-l.creditedPence-l.replacementPence,0):undefined,status:r.status==='HOLD'?'On hold':r.claim.state==='SENT'?'Awaiting credit / replacement':r.claim.state==='UNCERTAIN'?'Claim delivery to confirm':r.claim.state==='SENDING'?'Claim sending':r.claim.state==='DRAFT'?'Waiting for manager approval':r.claim.state==='APPROVED'?'Approved, email not sent':'Claim not sent',ageDays:daysBetween(londonDate(r.claim.sentAt||r.claim.preparedAt||''),today)});
+        // Reminder: a sent claim with no credit after a week goes on the Accounts to-do list.
+        const waited=daysBetween(sent,today);
+        if(r.claim.state==='SENT'&&r.status!=='HOLD'&&waited!=null&&waited>=CHASE_AFTER_DAYS)todo.push({...base,id:r.id+':chase',date:sent,reference:r.claim.id,items:names(pending.map(l=>l.lineId)),netPence:known?pending.reduce((s,l)=>s+l.netPence-l.creditedPence-l.replacementPence,0):undefined,status:'Chase supplier: no credit note yet',note:`Claim sent ${waited} days ago`,ageDays:waited,overdue:true});
       }
     }
     // Accounts to-do that is not a claim balance: holds and invoices nobody has checked yet.
@@ -70,5 +92,6 @@ export function creditNoteReport(records:InvoiceCase[],period:{from:string;to:st
     }
   }
   const oldestFirst=(a:CreditReportRow,b:CreditReportRow)=>(b.ageDays??-1)-(a.ageDays??-1)||a.id.localeCompare(b.id);
-  return {notes:notes.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)),undated,followUps:followUps.sort(oldestFirst),todo:todo.sort(oldestFirst),summary};
+  const scorecard:SupplierScore[]=[...scores.values()].map(({creditDays,...s})=>({...s,problemPercent:s.invoices?Math.round(s.withProblems*100/s.invoices):0,...(creditDays.length?{avgDaysToCredit:Math.round(creditDays.reduce((a,b)=>a+b,0)/creditDays.length)}:{})})).sort((a,b)=>b.problemPercent-a.problemPercent||b.claimedPence-a.claimedPence||a.supplier.localeCompare(b.supplier));
+  return {notes:notes.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)),undated,followUps:followUps.sort(oldestFirst),todo:todo.sort(oldestFirst),summary,scorecard};
 }
