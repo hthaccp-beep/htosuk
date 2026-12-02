@@ -1,6 +1,6 @@
 import {api} from './ui';
 import {useAppStore} from '../../store';
-import {AWAITING_HACCP,type Checklist,type DeliveryLimits,type Equipment} from '../../shared/kitchen-safety';
+import {AWAITING_HACCP,type Checklist,type DeliveryLimits,type Equipment,type ProcessLimits} from '../../shared/kitchen-safety';
 
 /** Kitchen Safety calls go to the server only; records are never written from the browser. */
 export const kitchenTransport = {call:(body:Record<string,unknown>):Promise<any> => api('/api/admin/workspace', body, {notifyChange:false})};
@@ -16,8 +16,72 @@ export const ukTime = (iso:string) => iso?new Date(iso).toLocaleTimeString('en-G
 export const SAFETY_NOTE = `Every limit shown is a draft (${AWAITING_HACCP}). Saving a record is not a pass, a food release or proof of compliance. Records cannot be edited; add a correction instead.`;
 export const numberOrNull = (value:string) => value.trim()===''?null:Number(value);
 
-export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;permissions:string[]}
+export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;processLimits:ProcessLimits;permissions:string[];offline?:boolean}
 export function useRoleName(){
  const roles=useAppStore(s=>s.roles);
  return (id:string)=>!id?'Anyone on shift':roles.find(r=>r.id===id)?.name||id.charAt(0)+id.slice(1).toLowerCase();
 }
+
+// ---------- offline saving ----------
+// Records saved without a connection wait on this device and upload later with the same save reference,
+// so a retry can never create a second record. The server still checks every rule when they arrive.
+export interface QueuedSave {id:string;label:string;queuedAt:string;body:Record<string,unknown>;error:string}
+const QUEUE_KEY = 'htos-kitchen-queue';
+const listeners = new Set<()=>void>();
+let cachedQueue:QueuedSave[]|null = null;
+function readQueue():QueuedSave[] {
+  if (cachedQueue) return cachedQueue;
+  try { const v = JSON.parse(localStorage.getItem(QUEUE_KEY)||'[]'); cachedQueue = Array.isArray(v)?v:[]; } catch { cachedQueue = []; }
+  return cachedQueue!;
+}
+function writeQueue(next:QueuedSave[]) {
+  cachedQueue = next;
+  try { localStorage.setItem(QUEUE_KEY,JSON.stringify(next)); } catch { /* storage full or blocked: keep in memory for this visit */ }
+  listeners.forEach(l=>l());
+}
+export const kitchenQueue = {
+  get:readQueue,
+  subscribe:(l:()=>void)=>{listeners.add(l);return()=>{listeners.delete(l);};},
+  discard:(id:string)=>writeQueue(readQueue().filter(q=>q.id!==id)),
+};
+export function isNetworkError(e:unknown) {
+  if (typeof navigator!=='undefined' && navigator.onLine===false) return true;
+  const message = e instanceof Error?e.message:String(e);
+  return e instanceof TypeError || /failed to fetch|networkerror|load failed|network-request-failed|network request failed/i.test(message);
+}
+/** Save a record, or keep it on this device if there is no connection. */
+export async function ksSave(body:Record<string,unknown>, label:string):Promise<{queued:true}|any> {
+  try { return await ks(body); }
+  catch (e) {
+    if (!isNetworkError(e)) throw e;
+    writeQueue([...readQueue().filter(q=>q.id!==body.requestId),{id:String(body.requestId),label,queuedAt:new Date().toISOString(),body,error:''}]);
+    return {queued:true};
+  }
+}
+let flushing = false;
+export async function flushKitchenQueue() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    for (const item of [...readQueue()]) {
+      try { await ks(item.body); writeQueue(readQueue().filter(q=>q.id!==item.id)); }
+      catch (e) {
+        if (isNetworkError(e)) break;
+        writeQueue(readQueue().map(q=>q.id===item.id?{...q,error:e instanceof Error?e.message:'Could not be saved.'}:q));
+      }
+    }
+  } finally { flushing = false; }
+}
+if (typeof window!=='undefined') window.addEventListener('online',()=>{void flushKitchenQueue();});
+
+/** The last setup loaded for a branch, so checks can still be recorded without a connection. */
+export const setupCache = {
+  get:(branchId:string)=>{ try { return JSON.parse(localStorage.getItem('htos-kitchen-setup:'+branchId)||'null'); } catch { return null; } },
+  set:(branchId:string, value:unknown)=>{ try { localStorage.setItem('htos-kitchen-setup:'+branchId,JSON.stringify(value)); } catch { /* ignore */ } },
+};
+
+/** The last checks list loaded for a branch and day, shown when there is no connection. */
+export const todayCache = {
+  get:(branchId:string, date:string)=>{ try { return JSON.parse(localStorage.getItem(`htos-kitchen-today:${branchId}:${date}`)||'null'); } catch { return null; } },
+  set:(branchId:string, date:string, value:unknown)=>{ try { localStorage.setItem(`htos-kitchen-today:${branchId}:${date}`,JSON.stringify({savedAt:new Date().toISOString(),data:value})); } catch { /* ignore */ } },
+};

@@ -1,9 +1,9 @@
 import React,{useEffect,useState} from 'react';
 import {can,useAppStore} from '../../store';
 import {Button,Field,Tag,useAction} from './ui';
-import {ks,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
+import {ks,ksSave,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
 import {AWAITING_HACCP,outsideDraft,storageLabels,type DeliveryLimits,type KitchenRecord,type Storage} from '../../shared/kitchen-safety';
-import {RecordBody} from './KitchenForms';
+import {OfflineQueueBanner,RecordBody} from './KitchenForms';
 import './kitchen-safety.css';
 
 interface DeliveryData {orderId:string;supplierName:string;lines:{lineId:string;name:string}[];records:KitchenRecord[];probes:{id:string;name:string}[];storage:Record<string,Storage>;limits:DeliveryLimits}
@@ -25,7 +25,7 @@ export function DeliveryTemperatures({orderId}:{orderId:string}){
 function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const load=useAction(),save=useAction();
  const [data,setData]=useState<DeliveryData|null>(null),[rows,setRows]=useState<Record<string,Row>>({}),[probeId,setProbe]=useState(''),[observed,setObserved]=useState(localNow);
- const [notes,setNotes]=useState(''),[immediate,setImmediate]=useState(''),[concern,setConcern]=useState(false),[requestId,setRequestId]=useState(newRequestId),[correcting,setCorrecting]=useState<KitchenRecord|null>(null),[reason,setReason]=useState('');
+ const [notes,setNotes]=useState(''),[immediate,setImmediate]=useState(''),[concern,setConcern]=useState(false),[requestId,setRequestId]=useState(newRequestId),[correcting,setCorrecting]=useState<KitchenRecord|null>(null),[reason,setReason]=useState(''),[queued,setQueued]=useState<''|'saved'|'queued'>('');
  const refresh=()=>void load.run(async()=>{
   const next:DeliveryData=await ks({action:'ks-delivery-get',orderId});
   setData(next);
@@ -37,11 +37,13 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
  const chosen=data.lines.filter(l=>rows[l.lineId]?.include);
  const limit=(s:Storage)=>s==='CHILLED'?data.limits.chilledMax:data.limits.frozenMax;
  const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage));});
- const submit=()=>void save.run(async()=>{
-  await ks({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,
-   lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading)}))});
-  setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);refresh();
- },'Delivery temperatures saved.');
+ const submit=()=>void save.run(async()=>{setQueued('');
+  const result=await ksSave({action:'ks-delivery-record',requestId,orderId,probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,
+   lines:chosen.map(l=>({lineId:l.lineId,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading)}))},`Delivery temperatures · ${data.supplierName}`);
+  setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);
+  if(result?.queued){setRows(rs=>Object.fromEntries(Object.entries(rs).map(([k,v])=>[k,{...v,reading:''}])));setQueued('queued');return;}
+  setQueued('saved');refresh();
+ },'');
  const latest=data.records.filter(r=>!r.correctsRecordId);
  return <div className="ks-delivery-body">
   {data.records.map(r=><details key={r.id} className="ks-card" open={data.records.length===1}><summary><strong>{r.correctsRecordId?'Correction':'Saved reading'}</strong> · {ukDateTime(r.observedAt)} · {r.recordedByName} {r.exception&&<Tag tone="red">Follow-up</Tag>}</summary><RecordBody record={r}/>
@@ -64,5 +66,7 @@ function DeliveryTemperatureForm({orderId}:{orderId:string}){
    <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery temperatures'}</Button>
   </>}
   {save.feedback}
+  {queued==='saved'&&<div className="h-notice success" role="status">Delivery temperatures saved.</div>}
+  {queued==='queued'&&<><div className="h-notice" role="status">No connection. The readings are kept on this device and will upload automatically.</div><OfflineQueueBanner/></>}
  </div>;
 }

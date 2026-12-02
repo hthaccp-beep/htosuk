@@ -1,8 +1,8 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
-import {ks,newRequestId,localNow,toIso,ukDateTime,SAFETY_NOTE} from './kitchenApi';
-import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,
-  type Checklist,type CorrectiveAction,type Equipment,type KitchenRecord,type Review} from '../../shared/kitchen-safety';
+import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,SAFETY_NOTE} from './kitchenApi';
+import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,
+  type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type ProcessKind,type ProcessLimits,type Review} from '../../shared/kitchen-safety';
 
 export function SafetyNote(){return <p className="ks-safety" role="note">{SAFETY_NOTE}</p>;}
 
@@ -27,13 +27,14 @@ function CorrectionField({correcting,reason,setReason}:{correcting?:KitchenRecor
  return <div className="h-notice"><p>You are adding a correction to the record saved {ukDateTime(correcting.savedAt)} by {correcting.recordedByName}. The original stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field></div>;
 }
 
-export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,onSaved}:{branchId:string;equipment:Equipment;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r:KitchenRecord)=>void}){
+export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,onSaved}:{branchId:string;equipment:Equipment;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const [observed,setObserved]=useState(localNow),[reading,setReading]=useState(''),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
  const value=reading.trim()===''?null:Number(reading);
  const outside=value!=null&&Number.isFinite(value)&&outsideDraft(value,equipment.draftMin,equipment.draftMax);
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
-  const result=await ks({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}});
+  if((outside||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
+  const result=await ksSave({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}},`${equipment.name}: ${value}°C`);
   onSaved(result.record);
  },'Temperature saved.');};
  return <Modal title={`${correcting?'Correct':'Record'} temperature · ${equipment.name}`} onClose={onClose}><form onSubmit={save}>
@@ -47,15 +48,16 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
  </form></Modal>;
 }
 
-export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onSaved}:{branchId:string;checklist:Checklist;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r:KitchenRecord)=>void}){
+export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onSaved}:{branchId:string;checklist:Checklist;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const [answers,setAnswers]=useState<Record<string,string>>({}),[observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
  const flagged=checklist.items.filter(i=>answerException(i,answers[i.id]||''));
  const sections=[...new Set(checklist.items.map(i=>i.section||''))];
  const set=(id:string,value:string)=>setAnswers(a=>({...a,[id]:value}));
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
-  const result=await ks({action:'ks-record',requestId,record:{type:'CHECKLIST',branchId,checklistId:checklist.id,checklistVersion:checklist.version,slot,observedAt:toIso(observed),
-   answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}});
+  if((flagged.length>0||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
+  const result=await ksSave({action:'ks-record',requestId,record:{type:'CHECKLIST',branchId,checklistId:checklist.id,checklistVersion:checklist.version,slot,observedAt:toIso(observed),
+   answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}},checklist.name);
   onSaved(result.record);
  },'Checklist saved.');};
  return <Modal title={`${correcting?'Correct':''} ${checklist.name}`.trim()} wide onClose={onClose}><form onSubmit={save}>
@@ -77,7 +79,8 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
  </form></Modal>;
 }
 
-export function recordTitle(r:KitchenRecord){return r.type==='CHECKLIST'?r.checklist?.name||'Checklist':r.type==='TEMPERATURE'?`${r.equipment?.name}: ${r.reading}°C`:`Delivery · ${r.delivery?.supplierName||''}`;}
+export function recordTitle(r:KitchenRecord){return r.type==='CHECKLIST'?r.checklist?.name||'Checklist':r.type==='TEMPERATURE'?`${r.equipment?.name}: ${r.reading}°C`:r.type==='PROCESS'?processTitle(r):`Delivery · ${r.delivery?.supplierName||''}`;}
+function processTitle(r:KitchenRecord){const p=r.process!;return p.kind==='PROBE_CALIBRATION'?`Probe check · ${p.probeName}`:p.kind==='COOLING'?`Cooling ${p.product} · ${coolingSteps[p.step||'START'].toLowerCase()} ${p.reading}°C`:`${processKinds[p.kind]} ${p.product}: ${p.reading}°C`;}
 export function RecordBody({record}:{record:KitchenRecord}){
  return <div className="ks-record-body">
   <div className="h-review-meta"><div><small>TYPE</small><strong>{recordTypes[record.type]}</strong></div><div><small>CHECK MADE</small><strong>{ukDateTime(record.observedAt)}</strong></div><div><small>SAVED</small><strong>{ukDateTime(record.savedAt)} by {record.recordedByName}</strong></div><div><small>PROCEDURE</small><strong>Awaiting HACCP approval</strong></div></div>
@@ -86,6 +89,14 @@ export function RecordBody({record}:{record:KitchenRecord}){
   {record.type==='CHECKLIST'&&<table className="h-table"><thead><tr><th>Check (version {record.checklist?.version})</th><th>Answer</th></tr></thead><tbody>{record.answers?.map(a=><tr key={a.itemId}><td>{a.section&&<small>{a.section}</small>}{a.label}</td><td>{a.answer==='YES_NO'?(a.value==='YES'?'Yes':a.value==='NO'?'No':'—'):a.value||'—'} {a.exception&&<Tag tone="red">Follow-up</Tag>}</td></tr>)}</tbody></table>}
   {record.type==='DELIVERY_TEMPERATURE'&&<><p>Order {record.delivery?.orderId} · {record.delivery?.supplierName}{record.delivery?.probeName?` · Probe: ${record.delivery.probeName}`:''}</p>
    <table className="h-table"><thead><tr><th>Item</th><th>Storage</th><th className="number">Reading</th></tr></thead><tbody>{record.delivery?.lines.map(l=><tr key={l.lineId}><td>{l.name}</td><td>{storageLabels[l.storage]}</td><td className="number">{l.reading}°C {l.exception&&<Tag tone="red">Outside draft limit</Tag>}</td></tr>)}</tbody></table></>}
+  {record.type==='PROCESS'&&record.process&&<table className="h-table"><tbody>
+   <tr><th>Process</th><td>{processKinds[record.process.kind]}{record.process.step?` · ${coolingSteps[record.process.step]}`:''}</td></tr>
+   {record.process.product&&<tr><th>Food</th><td>{record.process.product}{record.process.batch?` · batch ${record.process.batch}`:''}{record.process.method?` · ${record.process.method}`:''}</td></tr>}
+   <tr><th>{record.process.kind==='PROBE_CALIBRATION'?'Iced water':'Reading'}</th><td>{record.process.reading}°C{record.process.elapsedMinutes!=null&&record.process.step!=='START'?` after ${record.process.elapsedMinutes} minutes`:''}</td></tr>
+   {record.process.reading2!=null&&<tr><th>Boiling water</th><td>{record.process.reading2}°C</td></tr>}
+   {record.process.probeName&&<tr><th>Probe</th><td>{record.process.probeName}</td></tr>}
+   <tr><th>Draft limit (as saved)</th><td>{record.process.kind==='PROBE_CALIBRATION'?(record.process.draftTolerance==null?'No draft tolerance set':`±${record.process.draftTolerance}°C`):record.process.kind==='COOLING'?`${record.process.draftMax==null?'No target set':`Target ${record.process.draftMax}°C`}${record.process.draftMaxMinutes==null?'':` within ${record.process.draftMaxMinutes} minutes`}`:record.process.draftMin==null?'No draft minimum set':`At least ${record.process.draftMin}°C`} · {AWAITING_HACCP}</td></tr>
+  </tbody></table>}
   {record.exception&&<div className="ks-exception"><strong>Needs follow-up</strong><ul>{record.exceptionReasons.map(r=><li key={r}>{r}</li>)}</ul><p>Done straight away: {record.immediateAction}</p></div>}
   {record.notes&&<p>Notes: {record.notes}</p>}
  </div>;
@@ -127,3 +138,61 @@ export function RecordDetail({id,permissions,onClose,onCorrect}:{id:string;permi
   </>}
  </Modal>;
 }
+
+export function OfflineQueueBanner(){
+ const queue=useSyncExternalStore(kitchenQueue.subscribe,kitchenQueue.get,kitchenQueue.get);
+ const [busy,setBusy]=useState(false);
+ useEffect(()=>{if(queue.length&&navigator.onLine)void flushKitchenQueue();},[]);
+ if(!queue.length)return null;
+ const failed=queue.filter(q=>q.error),waiting=queue.length-failed.length;
+ return <div className="ks-queue" role="status">
+  {waiting>0&&<div className="ks-row"><span><strong>{waiting} {waiting===1?'check is':'checks are'} saved on this device</strong> and will upload when you are back online. Keep this device until then.</span><Button variant="secondary" busy={busy} onClick={async()=>{setBusy(true);try{await flushKitchenQueue();}finally{setBusy(false);}}}>Upload now</Button></div>}
+  {failed.map(q=><div key={q.id} className="ks-row ks-queue-failed"><span><strong>{q.label}</strong> (saved {ukDateTime(q.queuedAt)}) was not accepted: {q.error}</span><Button variant="quiet" onClick={()=>{if(window.confirm('Remove this unsent check from this device? It was never saved to HTOS.'))kitchenQueue.discard(q.id);}}>Remove</Button></div>)}
+ </div>;
+}
+
+type ProcessMode = {kind:Exclude<ProcessKind,'COOLING'>}|{kind:'COOLING';step:'START'}|{kind:'COOLING';step:'CHECK'|'FINAL';batch:CoolingBatch};
+export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSaved}:{branchId:string;mode:ProcessMode;probes:Equipment[];limits:ProcessLimits;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
+ const action=useAction(),[requestId]=useState(newRequestId);
+ const batch=mode.kind==='COOLING'&&mode.step!=='START'?mode.batch:null;
+ const [product,setProduct]=useState(correcting?.process?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
+ const [probeId,setProbe]=useState(correcting?.process?.probeId||''),[value,setValue]=useState(''),[value2,setValue2]=useState('');
+ const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState('');
+ const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
+ const elapsed=batch?Math.round((Date.parse(toIso(observed))-Date.parse(batch.startedAt))/60000):0;
+ const reasons:string[]=[];
+ if(n!=null&&Number.isFinite(n)){
+  if(mode.kind==='COOKING'&&outsideDraft(n,limits.cookingMin,null))reasons.push(`${n}°C is below the draft cooking minimum.`);
+  if(mode.kind==='REHEATING'&&outsideDraft(n,limits.reheatingMin,null))reasons.push(`${n}°C is below the draft reheating minimum.`);
+  if(mode.kind==='PROBE_CALIBRATION'&&limits.probeTolerance!=null&&(Math.abs(n)>limits.probeTolerance||n2!=null&&Math.abs(n2-100)>limits.probeTolerance))reasons.push('A reading is outside the draft probe tolerance.');
+  if(batch&&outsideDraft(n,null,limits.coolingTargetMax)&&(mode.kind==='COOLING'&&mode.step==='FINAL'||limits.coolingMaxMinutes!=null&&elapsed>limits.coolingMaxMinutes))reasons.push(`${n}°C after ${elapsed} minutes is outside the draft cooling target.`);
+ }
+ const title=mode.kind==='COOLING'?(mode.step==='START'?'Start cooling':`${coolingSteps[mode.step]} reading · ${batch!.product}`):`${correcting?'Correct ':''}${processKinds[mode.kind]}`;
+ const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
+  if((reasons.length||concern)&&immediate.trim().length<3)throw new Error('Describe what you did straight away before saving.');
+  const process=mode.kind==='COOLING'?{kind:'COOLING',step:mode.step,coolingId:batch?.id,expectedVersion:batch?.version,product,batch:batchNo,method,probeId,reading:n}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:n2};
+  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason}};
+  // Cooling steps depend on the batch's latest state, so they are never queued offline.
+  const result=mode.kind==='COOLING'?await ks(body):await ksSave(body,title);
+  onSaved(result.record);
+ },'Saved.');};
+ const limitText=mode.kind==='COOKING'?(limits.cookingMin==null?'No draft minimum set':`Draft minimum ${limits.cookingMin}°C`):mode.kind==='REHEATING'?(limits.reheatingMin==null?'No draft minimum set':`Draft minimum ${limits.reheatingMin}°C`):mode.kind==='PROBE_CALIBRATION'?(limits.probeTolerance==null?'No draft tolerance set':`Draft tolerance ±${limits.probeTolerance}°C`):`${limits.coolingTargetMax==null?'No draft target set':`Draft target ${limits.coolingTargetMax}°C`}${limits.coolingMaxMinutes==null?'':` within ${limits.coolingMaxMinutes} minutes`}`;
+ return <Modal title={title} onClose={onClose}><form onSubmit={save}>
+  <p className="h-muted">{limitText} · {AWAITING_HACCP}</p>
+  {correcting&&<div className="h-notice"><p>Adding a correction. The original record stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field></div>}
+  {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C`).join(' → ')}</strong></div></div>}
+  {mode.kind!=='PROBE_CALIBRATION'&&!batch&&<div className="h-form-grid"><Field label="Food"><input required maxLength={120} value={product} onChange={e=>setProduct(e.target.value)} placeholder="e.g. Chicken katsu"/></Field><Field label="Batch (optional)"><input maxLength={60} value={batchNo} onChange={e=>setBatchNo(e.target.value)}/></Field></div>}
+  {mode.kind==='COOLING'&&mode.step==='START'&&<Field label="Cooling method (optional)"><input maxLength={120} value={method} onChange={e=>setMethod(e.target.value)} placeholder="e.g. Shallow trays in the walk-in"/></Field>}
+  <div className="h-form-grid">
+   <Field label={mode.kind==='PROBE_CALIBRATION'?'Iced water reading (°C)':'Core temperature (°C)'}><input type="number" step="0.1" inputMode="decimal" required value={value} onChange={e=>setValue(e.target.value)} autoFocus/></Field>
+   {mode.kind==='PROBE_CALIBRATION'&&<Field label="Boiling water reading (°C, optional)"><input type="number" step="0.1" inputMode="decimal" value={value2} onChange={e=>setValue2(e.target.value)}/></Field>}
+   <Field label={mode.kind==='PROBE_CALIBRATION'?'Probe being checked':'Probe used (optional)'}><select required={mode.kind==='PROBE_CALIBRATION'} value={probeId} onChange={e=>setProbe(e.target.value)}><option value="">{mode.kind==='PROBE_CALIBRATION'?'Choose a probe':'Not recorded'}</option>{probes.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+  </div>
+  <div className="h-form-grid"><Field label="Time of the reading"><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field><Field label="Notes (optional)"><input maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)}/></Field></div>
+  {mode.kind!=='COOLING'||mode.step!=='START'?<ExceptionFields exception={reasons.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} reasons={reasons}/>:null}
+  {mode.kind==='COOLING'&&mode.step==='FINAL'&&<p className="h-muted">Finishing cooling records the last reading. It does not release the food or close any corrective action.</p>}
+  <SafetyNote/>{action.feedback}
+  <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>{mode.kind==='COOLING'&&mode.step==='START'?'Start cooling':mode.kind==='COOLING'&&mode.step==='FINAL'?'Save final reading':'Save'}</Button></div>
+ </form></Modal>;
+}
+export type {ProcessMode};

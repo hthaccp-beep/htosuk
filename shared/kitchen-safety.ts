@@ -181,10 +181,11 @@ export function buildTasks(date:string, nowIso:string, checklists:Checklist[], e
 }
 
 /** Completion of scheduled checks for one day. This is a measure of record-keeping, not of food safety or compliance. */
-export interface DayScore {date:string;scheduled:number;onTime:number;late:number;missed:number;open:number}
+/** open = not yet due or still inside its window. Overdue checks can no longer be on time, so they count against the score. */
+export interface DayScore {date:string;scheduled:number;onTime:number;late:number;missed:number;overdue:number;open:number}
 export function dayScore(date:string, tasks:Task[]):DayScore {
   const c = (s:TaskStatus[]) => tasks.filter(t=>s.includes(t.status)).length;
-  return {date,scheduled:tasks.length,onTime:c(['DONE']),late:c(['DONE_LATE']),missed:c(['MISSED']),open:c(['UPCOMING','DUE','OVERDUE','FUTURE'])};
+  return {date,scheduled:tasks.length,onTime:c(['DONE']),late:c(['DONE_LATE']),missed:c(['MISSED']),overdue:c(['OVERDUE']),open:c(['UPCOMING','DUE','FUTURE'])};
 }
 export const scorePercent = (scores:DayScore[]) => { const due = scores.reduce((n,s)=>n+s.scheduled-s.open,0); return due?Math.round(100*scores.reduce((n,s)=>n+s.onTime,0)/due):null; };
 export function addDays(date:string, days:number):string { const d = new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }

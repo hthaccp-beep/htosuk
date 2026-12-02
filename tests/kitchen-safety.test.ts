@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
-import {buildTasks, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {buildTasks, dayScore, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
 const NOW = '2026-12-02T10:00:00.000Z';
@@ -304,4 +304,12 @@ test('allergen matrix: blank or unreviewed allergen data shows as unknown, never
   assert.equal(soup.allergens.Milk,'CONTAINS');
   assert.equal(soup.allergens.Eggs,'');
   assert.equal(soup.allergens.Celery,'');
+});
+
+test('record-keeping score counts overdue checks as not on time and ignores checks not yet due', () => {
+  const t = (status:string) => ({slot:status,kind:'TEMPERATURE',title:'',window:'',dueFrom:'',dueBy:'',responsibleRole:'',status,recordId:'',exception:false}) as any;
+  const s = dayScore('2026-12-02',[t('DONE'),t('DONE_LATE'),t('OVERDUE'),t('UPCOMING'),t('DUE')]);
+  assert.deepEqual({onTime:s.onTime,late:s.late,overdue:s.overdue,open:s.open},{onTime:1,late:1,overdue:1,open:2});
+  assert.equal(scorePercent([s]),33);
+  assert.equal(scorePercent([dayScore('2026-12-02',[t('UPCOMING')])]),null);
 });
