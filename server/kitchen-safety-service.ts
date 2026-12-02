@@ -5,7 +5,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
-  processKinds, documentCategories, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
+  processKinds, washMethods, documentCategories, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage,
 } from '../shared/kitchen-safety.ts';
@@ -240,7 +240,7 @@ async function saveRecord(ctx:Ctx, body:any) {
 // ---------- cooking, reheating, cooling and probe calibration ----------
 async function processLimits(ctx:Ctx):Promise<ProcessLimits> {
   const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/process_limits`))).data();
-  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,hotHoldMin:d?.hotHoldMin??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,riceMaxPh:d?.riceMaxPh??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
+  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,hotHoldMin:d?.hotHoldMin??null,coldHoldMax:d?.coldHoldMax??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,riceMaxPh:d?.riceMaxPh??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
 }
 async function probeFor(ctx:Ctx, value:unknown, branchId:string, required:boolean) {
   if (!value) { if (required) throw new KitchenError('Choose the probe being checked.'); return {probeId:'',probeName:''}; }
@@ -311,6 +311,12 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
     record.exception = record.exceptionReasons.length>0;
     return {record:finishRecord(ctx,record,branchName,`Sushi rice ${record.process.batch}: needs follow-up`)};
   }
+  if (kind==='FOOD_WASHING') {
+    record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:washMethods[oneOf(p.method,washMethods,'washing method')],probeId:'',probeName:'',reading:null,reading2:null,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`Food washing ${record.process.product}: needs follow-up`)};
+  }
   const value = reading(p.reading, kind==='PROBE_CALIBRATION'?'Iced water reading':'Core temperature');
   if (kind==='PROBE_CALIBRATION') {
     const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,true);
@@ -325,9 +331,14 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
     record.process = {kind,product:'',batch:'',method:text(p.method,'Reference method',120),probeId,probeName,reading:value,reading2:boil,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:tol,...(outcome?{outcome}:{})};
   } else {
     const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
-    const min = kind==='COOKING'?limits.cookingMin:kind==='HOT_HOLDING'?limits.hotHoldMin:limits.reheatingMin;
+    // Spot checks, vacuum packing and sous vide have no workspace draft limit yet, so only a staff concern flags them.
+    const min = kind==='COOKING'?limits.cookingMin:kind==='HOT_HOLDING'?limits.hotHoldMin:kind==='REHEATING'?limits.reheatingMin:null;
+    const max = kind==='COLD_HOLDING'?limits.coldHoldMax:null;
     if (outsideDraft(value,min,null)) record.exceptionReasons.push(`${kind==='HOT_HOLDING'?'Hot holding':'Core'} temperature ${value}°C is below the draft minimum (awaiting HACCP approval).`);
-    record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:'',probeId,probeName,reading:value,reading2:null,draftMin:min,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
+    if (outsideDraft(value,null,max)) record.exceptionReasons.push(`Cold holding temperature ${value}°C is above the draft maximum (awaiting HACCP approval).`);
+    // Sous vide: reading2 is the water bath temperature.
+    const bath = kind==='SOUS_VIDE'?optionalNumber(p.reading2,'Water bath temperature'):null;
+    record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:'',probeId,probeName,reading:value,reading2:bath,draftMin:min,draftMax:max,draftMaxMinutes:null,draftTolerance:null};
   }
   if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
   record.exception = record.exceptionReasons.length>0;
@@ -381,7 +392,7 @@ async function saveProcessLimits(ctx:Ctx, body:any) {
   const ph = body.riceMaxPh==null||body.riceMaxPh===''?null:Number(body.riceMaxPh);
   if (ph!=null && !(Number.isFinite(ph) && ph>0 && ph<14)) throw new KitchenError('Sushi rice draft pH maximum must be between 0 and 14.');
   const next:ProcessLimits = {cookingMin:optionalNumber(body.cookingMin,'Cooking draft minimum'),reheatingMin:optionalNumber(body.reheatingMin,'Reheating draft minimum'),
-    hotHoldMin:optionalNumber(body.hotHoldMin,'Hot holding draft minimum'),riceMaxPh:ph==null?null:Math.round(ph*100)/100,coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+    hotHoldMin:optionalNumber(body.hotHoldMin,'Hot holding draft minimum'),coldHoldMax:optionalNumber(body.coldHoldMax,'Cold holding draft maximum'),riceMaxPh:ph==null?null:Math.round(ph*100)/100,coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
   audit(ctx,'KS_PROCESS_LIMITS_UPDATED','process_limits','',{...next});
   ctx.tx.set(ctx.db.doc(`${C.settings}/process_limits`),clean({...next,updatedBy:ctx.uid}));
   return {processLimits:next};

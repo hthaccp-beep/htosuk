@@ -434,6 +434,21 @@ test('workbook forms, hot holding, sushi rice, probe outcome and fridge reading 
   const removed = await rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,outcome:'REMOVED'},{immediateAction:'Using probe 2'});
   assert.match(removed.record.exceptionReasons.join(),/removed from use/);
   await assert.rejects(rec({kind:'PROBE_CALIBRATION',probeId:'pr1',reading:0,outcome:'MAYBE'}),/probe outcome/);
+  // Leafe-style record types.
+  assert.equal((await rec({kind:'COLD_HOLDING',product:'Salmon',reading:9})).record.exception,false,'no cold holding maximum yet');
+  await f.run('owner',{action:'ks-process-limits-save',expectedVersion:1,hotHoldMin:63,riceMaxPh:4.3,coldHoldMax:8});
+  await assert.rejects(rec({kind:'COLD_HOLDING',product:'Salmon',reading:9}),/Describe what you did/);
+  const warmCold = await rec({kind:'COLD_HOLDING',product:'Salmon',reading:9},{immediateAction:'Moved to walk-in'});
+  assert.match(warmCold.record.exceptionReasons[0],/Cold holding temperature 9°C is above the draft maximum/);
+  assert.equal((await rec({kind:'COLD_HOLDING',product:'Salmon',reading:8})).record.exception,false);
+  for (const kind of ['SPOT_CHECK','VACUUM_PACKING']) assert.equal((await rec({kind,product:'Chicken thigh',reading:40})).record.exception,false,`${kind} has no draft limit`);
+  const sv = await rec({kind:'SOUS_VIDE',product:'Duck breast',reading:58,reading2:60});
+  assert.equal(sv.record.process.reading2,60);
+  const washed = await rec({kind:'FOOD_WASHING',product:'Lettuce',method:'RUNNING_WATER'});
+  assert.equal(washed.record.process.reading,null);
+  assert.equal(washed.record.process.method,'Clean running water');
+  await assert.rejects(rec({kind:'FOOD_WASHING',product:'Lettuce',method:'RINSED'}),/washing method/);
+  await assert.rejects(rec({kind:'FOOD_WASHING',method:'RUNNING_WATER'}),/Food is required/);
 });
 
 test('cooling: readings must be in order and a rise in temperature always flags', async () => {

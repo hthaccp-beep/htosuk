@@ -21,8 +21,10 @@ export const frequencies: Record<Frequency,string> = {NONE:'Not scheduled',DAILY
 export const weekdayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 export type RecordType = 'CHECKLIST'|'TEMPERATURE'|'DELIVERY_TEMPERATURE'|'PROCESS';
 export const recordTypes: Record<RecordType,string> = {CHECKLIST:'Checklist',TEMPERATURE:'Temperature',DELIVERY_TEMPERATURE:'Delivery temperature',PROCESS:'Cooking, cooling and probes'};
-export type ProcessKind = 'COOKING'|'REHEATING'|'HOT_HOLDING'|'COOLING'|'PROBE_CALIBRATION'|'RICE_PH';
-export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',HOT_HOLDING:'Hot holding',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration',RICE_PH:'Sushi rice pH and temperature'};
+export type ProcessKind = 'COOKING'|'REHEATING'|'HOT_HOLDING'|'COLD_HOLDING'|'SPOT_CHECK'|'COOLING'|'PROBE_CALIBRATION'|'RICE_PH'|'VACUUM_PACKING'|'SOUS_VIDE'|'FOOD_WASHING';
+export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',HOT_HOLDING:'Hot holding',COLD_HOLDING:'Cold holding',SPOT_CHECK:'Spot check',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration',RICE_PH:'Sushi rice pH and temperature',VACUUM_PACKING:'Vacuum packing',SOUS_VIDE:'Sous vide',FOOD_WASHING:'Food washing'};
+/** Food washing records how produce was washed. It has no temperature. */
+export const washMethods: Record<string,string> = {RUNNING_WATER:'Clean running water',PRODUCE_WASH:'Approved produce wash',PRE_WASHED:'Bought ready to eat (not washed)'};
 export type Session = 'AM'|'PM';
 export const sessions: Record<Session,string> = {AM:'AM',PM:'PM'};
 /** What a fridge or freezer reading measured. Air, food and the unit's setpoint are different measurements. */
@@ -71,7 +73,9 @@ export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading
   /** Receipt details from the workbook's receipt forms. Optional: older records have none. */
   batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[]}
 export interface ProcessDetail {
-  kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;reading:number;reading2:number|null;
+  kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;
+  /** Null only for food washing, which has no temperature. */
+  reading:number|null;reading2:number|null;
   step?:CoolingStep;coolingId?:string;elapsedMinutes?:number;draftMin:number|null;draftMax:number|null;draftMaxMinutes:number|null;draftTolerance:number|null;
   /** Sushi rice: reading is the pH, reading2 the temperature. */
   session?:Session;acidifiedAt?:string;calibrationRef?:string;
@@ -82,7 +86,7 @@ export interface CoolingBatch {
   startedAt:string;startReading:number;steps:{recordId:string;step:CoolingStep;at:string;reading:number;byName:string;exception:boolean}[];
   finishedAt:string;stopReason:string;version:number;
 }
-export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;hotHoldMin:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;riceMaxPh:number|null;version:number;updatedAt:string;updatedByName:string}
+export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;hotHoldMin:number|null;coldHoldMax:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;riceMaxPh:number|null;version:number;updatedAt:string;updatedByName:string}
 export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string}
 export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier approval','Pest control','Other'];
 export interface KitchenRecord {

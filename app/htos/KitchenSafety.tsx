@@ -7,7 +7,7 @@ import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,u
 import {ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
 import {KitchenSetup} from './KitchenSetup';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
-import {checklistKinds,equipmentKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
+import {checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskStatus} from '../../shared/kitchen-safety';
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
@@ -22,7 +22,7 @@ export default function KitchenSafety(){
  const [params,setParams]=useSearchParams();
  const branchId=params.get('branch')||(branches.length===1?branches[0].id:'');
  const asked=params.get('tab')||KITCHEN_HOME_TAB,tab=asked==='all'?'overview':asked;
- const [setup,setSetup]=useState<KitchenSetupData|null>(null),[recording,setRecording]=useState<Recording|null>(null),[detail,setDetail]=useState(''),[version,setVersion]=useState(0);
+ const [done,setDone]=useState<{id:string;title:string}|null>(null),[setup,setSetup]=useState<KitchenSetupData|null>(null),[recording,setRecording]=useState<Recording|null>(null),[detail,setDetail]=useState(''),[version,setVersion]=useState(0);
  const load=useAction();
  const go=(next:Record<string,string>)=>setParams(old=>{const p=new URLSearchParams(old);for(const [k,v] of Object.entries(next))v?p.set(k,v):p.delete(k);return p;});
  const refresh=useCallback(()=>{if(!branchId)return;setSetup(null);void load.run(async()=>{
@@ -31,13 +31,21 @@ export default function KitchenSafety(){
  },'');},[branchId]);
  useEffect(refresh,[refresh]);
  useEffect(()=>{const back=()=>{if(setup?.offline)refresh();};window.addEventListener('online',back);return()=>window.removeEventListener('online',back);},[setup?.offline,refresh]);
- const saved=(r?:KitchenRecord)=>{setRecording(null);setVersion(v=>v+1);if(r)setDetail(r.id);};
+ const saved=(r?:KitchenRecord)=>{
+  // In an opening or closing routine, go straight to the next fridge, then the checklist.
+  const next=recording?.kind==='TEMPERATURE'?recording.then:undefined;
+  setVersion(v=>v+1);
+  if(next?.length){const [first,...rest]=next;setRecording(first.kind==='TEMPERATURE'?{...first,then:[...(first.then||[]),...rest]}:first);return;}
+  setRecording(null);
+  if(r&&r.exception)setDetail(r.id);else setDone(r?{id:r.id,title:recordTitle(r)}:{id:'',title:'Saved on this device. It will upload when you are back online.'});
+ };
  const can=(p:string)=>!!setup?.permissions.includes(p);
  const branchPicker=branches.length>1&&<select aria-label="Branch" value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
  return <>
   <Heading eyebrow="HTOS KITCHEN SAFETY" title={KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'Kitchen Safety'} scope={branchPicker}>{intro[tab]||'Kitchen Safety'}{branchId&&tab!=='overview'?` · ${branches.find(b=>b.id===branchId)?.name}`:''}</Heading>
   <SafetyNote/>
   <OfflineQueueBanner/>
+  {done&&<div className="h-notice lf-saved" role="status"><span>✓ Record submitted: <strong>{done.title}</strong></span>{done.id&&<Button variant="quiet" onClick={()=>{setDetail(done.id);setDone(null);}}>View</Button>}<Button variant="quiet" onClick={()=>setDone(null)}>Close</Button></div>}
   {tab==='overview'?<KitchenOverview branchId={branchId} go={go} canRecord={canUser(user,'record_kitchen_checks')}/>
    :!branches.length?<Empty title="No branches available">Ask your administrator to check your branch access.</Empty>
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in to see its checks.</Empty>
@@ -50,7 +58,7 @@ export default function KitchenSafety(){
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
-    {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording}/>}
+    {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} go={go}/>}
     {tab==='actions'&&!setup.offline&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
     {tab==='records'&&!setup.offline&&<Records key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
     {!setup.offline&&<>
@@ -61,8 +69,8 @@ export default function KitchenSafety(){
     </>}
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh}/>}
    </>}
-  {recording?.kind==='TEMPERATURE'&&<TemperatureForm branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
-  {recording?.kind==='CHECKLIST'&&<ChecklistForm branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} progress={recording.progress} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  {recording?.kind==='CHECKLIST'&&<ChecklistForm key={recording.checklist.id} branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {detail&&setup&&<RecordDetail id={detail} permissions={setup.permissions} onClose={()=>{setDetail('');setVersion(v=>v+1);}} onCorrect={r=>{
    setDetail('');
@@ -107,6 +115,41 @@ function dayGroup(t:Task,setup:KitchenSetupData):typeof DAY_GROUPS[number]['id']
  if(kind==='OPENING')return 'opening';if(kind==='CLOSING')return 'closing';if(kind==='CLEANING')return 'cleaning';
  const by=t.dueBy||t.dueFrom;return by&&by<='12:00'?'opening':'later';
 }
+/** Leafe-style opening and closing routines: one tile each, red until every check in it is done, green when it is. */
+function routineTasks(id:'opening'|'closing',tasks:Task[],setup:KitchenSetupData){
+ return tasks.filter(t=>id==='opening'?dayGroup(t,setup)==='opening':dayGroup(t,setup)==='closing'||t.kind==='TEMPERATURE'&&(t.dueFrom||t.dueBy)>='16:00');
+}
+function Routines({tasks,setup,waiting,canRecord,start,onRecord}:{tasks:Task[];setup:KitchenSetupData;waiting:Set<string>;canRecord:boolean;start:(t:Task)=>void;onRecord:(r:Recording)=>void}){
+ const [open,setOpen]=useState<'opening'|'closing'|null>(null);
+ const doneT=(t:Task)=>!!t.recordId||waiting.has(t.slot);
+ const routines=(['opening','closing'] as const).map(id=>{const list=routineTasks(id,tasks,setup);return {id,label:id==='opening'?'Opening routine':'Closing routine',list,done:list.filter(doneT).length};}).filter(r=>r.list.length);
+ if(!routines.length)return null;
+ const r=routines.find(x=>x.id===open);
+ const temps=r?r.list.filter(t=>t.kind==='TEMPERATURE'):[],lists=r?r.list.filter(t=>t.kind!=='TEMPERATURE'):[];
+ const walk=()=>{
+  const todo=temps.filter(t=>!doneT(t)&&['DUE','OVERDUE','UPCOMING'].includes(t.status));
+  const recs:Recording[]=todo.flatMap((t,i)=>{const e=setup.equipment.find(x=>x.id===t.equipmentId);return e?[{kind:'TEMPERATURE' as const,equipment:e,slot:t.slot,progress:`${i+1} of ${todo.length}`}]:[];});
+  // After the last fridge, go straight on to the routine's checklists that are still to do.
+  const next:Recording[]=lists.filter(t=>!doneT(t)&&['DUE','OVERDUE','UPCOMING'].includes(t.status)).flatMap(t=>{const c=setup.checklists.find(x=>x.id===t.checklistId);return c?[{kind:'CHECKLIST' as const,checklist:c,slot:t.slot}]:[];});
+  const all=[...recs,...next];
+  if(!all.length)return;
+  setOpen(null);
+  const [first,...rest]=all;
+  onRecord(first.kind==='TEMPERATURE'?{...first,then:rest}:first);
+ };
+ return <>
+  <div className="lf-routines ks-pad-x">{routines.map(x=>{const complete=x.done===x.list.length;return <button key={x.id} type="button" className={`lf-routine ${complete?'ok':'bad'}`} onClick={()=>setOpen(x.id)}>
+   <span className="lf-icon" aria-hidden="true">{x.id==='opening'?'🌅':'🌙'}</span><span><strong>{x.label}</strong><small>{complete?'All done':`${x.done} of ${x.list.length} done`}</small></span></button>;})}</div>
+  {r&&<Modal title={r.label} wide className="ks-form-page lf-form" onClose={()=>setOpen(null)}>
+   <p className="h-muted">Walk round the fridges first, then tick off the checklist.</p>
+   <div className="lf-tiles">
+    {temps.length>0&&<div className={`lf-tile big ${temps.every(doneT)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||temps.every(doneT)} onClick={walk}><span className="lf-icon" aria-hidden="true">🧊</span><span>Fridge and freezer temperatures<small>{temps.filter(doneT).length} of {temps.length} done{temps.every(doneT)?'':' · one after another'}</small></span></button></div>}
+    {lists.map(t=><div key={t.slot} className={`lf-tile big ${doneT(t)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||doneT(t)} onClick={()=>{setOpen(null);start(t);}}><span className="lf-icon" aria-hidden="true">✅</span><span>{t.title}<small>{doneT(t)?'Done':t.window}</small></span></button></div>)}
+   </div>
+   {canRecord&&r.done<r.list.length&&<div className="h-dialog-foot"><Button onClick={walk}>Start {r.label.toLowerCase()}</Button></div>}
+  </Modal>}
+ </>;
+}
 function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onOpen:(id:string)=>void;go:(next:Record<string,string>)=>void}){
  const [date,setDate]=useState(today()),[data,setData]=useState<{tasks:Task[];openActions:number;recordCount:number}|null>(null),load=useAction(),roleName=useRoleName();
  const [lateNow,setLateNow]=useState<string[]>([]),[cachedAt,setCachedAt]=useState('');
@@ -137,6 +180,7 @@ function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:Kitche
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
+   <Routines tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord}/>
    <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
    {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Setup.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
@@ -153,31 +197,41 @@ function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:Kitche
  </Panel>;
 }
 
-function RecordTab({setup,onRecord}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void}){
+const equipmentIcon:Record<string,string>={FRIDGE:'🧊',FREEZER:'❄️',HOT_HOLD:'🔥',DISHWASHER:'🫧',PROBE:'🌡️',OTHER:'🌡️'};
+function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;go:(next:Record<string,string>)=>void}){
  const equipment=setup.equipment.filter(e=>e.active&&e.kind!=='PROBE'),probes=setup.equipment.filter(e=>e.active&&e.kind==='PROBE');
  const canRecord=setup.permissions.includes('record_kitchen_checks');
  if(!canRecord)return <Empty title="View only">Your account can view records but not add them.</Empty>;
  const L=setup.processLimits;
- const food=[
-  {mode:{kind:'COOKING'} as ProcessMode,name:'Cooking',hint:L.cookingMin==null?'No draft minimum set':`Draft core minimum ${L.cookingMin}°C`},
-  {mode:{kind:'REHEATING'} as ProcessMode,name:'Reheating',hint:L.reheatingMin==null?'No draft minimum set':`Draft core minimum ${L.reheatingMin}°C`},
-  {mode:{kind:'HOT_HOLDING'} as ProcessMode,name:'Hot holding',hint:L.hotHoldMin==null?'No draft minimum set':`Draft minimum ${L.hotHoldMin}°C`},
-  {mode:{kind:'RICE_PH'} as ProcessMode,name:'Sushi rice pH',hint:L.riceMaxPh==null?'pH and temperature · no draft maximum set':`pH and temperature · draft pH at most ${L.riceMaxPh}`},
-  {mode:{kind:'PROBE_CALIBRATION'} as ProcessMode,name:'Probe check',hint:probes.length?(L.probeTolerance==null?'Iced and boiling water · no draft tolerance set':`Iced and boiling water · draft ±${L.probeTolerance}°C`):'Add a probe in Setup first',disabled:!probes.length},
+ const food:{kind:ProcessMode['kind'];icon:string;hint:string;disabled?:boolean}[]=[
+  {kind:'COOKING',icon:'🍳',hint:L.cookingMin==null?'No draft minimum set':`At least ${L.cookingMin}°C`},
+  {kind:'REHEATING',icon:'♨️',hint:L.reheatingMin==null?'No draft minimum set':`At least ${L.reheatingMin}°C`},
+  {kind:'HOT_HOLDING',icon:'🔥',hint:L.hotHoldMin==null?'No draft minimum set':`At least ${L.hotHoldMin}°C`},
+  {kind:'COLD_HOLDING',icon:'🧊',hint:L.coldHoldMax==null?'No draft maximum set':`At most ${L.coldHoldMax}°C`},
+  {kind:'SPOT_CHECK',icon:'🔎',hint:'Any food, any time'},
+  {kind:'COOLING',icon:'⏬',hint:'Begin cooling and add readings'},
+  {kind:'RICE_PH',icon:'🍣',hint:L.riceMaxPh==null?'pH and temperature':`pH at most ${L.riceMaxPh}`},
+  {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Setup first',disabled:!probes.length},
+  {kind:'VACUUM_PACKING',icon:'📦',hint:'Food temperature when packed'},
+  {kind:'SOUS_VIDE',icon:'🛁',hint:'Core and water bath'},
+  {kind:'FOOD_WASHING',icon:'💧',hint:'Fruit, salad and vegetables'},
  ];
- return <div className="ks-two">
-  <Panel title="Record temperature" subtitle="Fridges, freezers, cold display and bar fridges at this branch. Note whether it is a food, air or setpoint reading.">
-   {equipment.length?<ul className="ks-rows ks-pad-x">{equipment.map(e=><FormRow key={e.id} title={e.name} detail={`${equipmentKinds[e.kind]}${e.location?` · ${e.location}`:''} · ${limitLabel(e.draftMin,e.draftMax)}`} action="Record" onOpen={()=>onRecord({kind:'TEMPERATURE',equipment:e})}/>)}</ul>:<p className="ks-pad h-muted">No equipment yet. A manager can add it in Setup.</p>}
-  </Panel>
-  <Panel title="Food temperature and pH" subtitle="Cooking, reheating, hot holding, sushi rice pH and probe checks.">
-   <ul className="ks-rows ks-pad-x">{food.map(f=><FormRow key={f.name} title={f.name} detail={f.hint} action="Record" disabled={f.disabled} onOpen={()=>onRecord({kind:'PROCESS',mode:f.mode})}/>)}</ul>
+ const groups=[{title:'Fridges and freezers',kinds:['FRIDGE','FREEZER','OTHER']},{title:'Dishwashers and glasswashers',kinds:['DISHWASHER']},{title:'Hot holding units',kinds:['HOT_HOLD']}];
+ return <div className="ks-page">
+  {groups.map(g=>{const list=equipment.filter(e=>g.kinds.includes(e.kind));return list.length>0&&<Panel key={g.title} title={g.title} subtitle="Tap a unit to record its temperature.">
+   <div className="lf-tiles lf-pad">{list.map(e=><div key={e.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'TEMPERATURE',equipment:e})}><span className="lf-icon" aria-hidden="true">{equipmentIcon[e.kind]}</span><span>{e.name}<small>{limitLabel(e.draftMin,e.draftMax)}</small></span></button></div>)}</div>
+  </Panel>;})}
+  {!equipment.length&&<Panel title="Fridges, freezers and washers"><p className="ks-pad h-muted">No equipment yet. A manager can add it in Setup.</p></Panel>}
+  <Panel title="Food checks" subtitle="Pick the check, then the food, then the reading.">
+   <div className="lf-tiles lf-pad">{food.map(f=><div key={f.kind} className={`lf-tile ${f.disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={f.disabled}
+    onClick={()=>f.kind==='COOLING'?go({tab:'cooling'}):onRecord({kind:'PROCESS',mode:{kind:f.kind} as ProcessMode})}><span className="lf-icon" aria-hidden="true">{f.icon}</span><span>{f.kind==='RICE_PH'?'Sushi rice pH':processKinds[f.kind]}<small>{f.hint}</small></span></button></div>)}</div>
   </Panel>
  </div>;
 }
 
 function LiveCooling({branchId,canRecord,onRecord}:{branchId:string;canRecord:boolean;onRecord:(r:Recording)=>void}){
  return <div className="ks-page">
-  {canRecord&&<div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}>Start cooling record</Button></div>}
+  {canRecord&&<div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}>Begin cooling</Button></div>}
   <Cooling branchId={branchId} onRecord={onRecord}/>
  </div>;
 }
@@ -186,8 +240,8 @@ function Cooling({branchId,onRecord}:{branchId:string;onRecord:(r:Recording)=>vo
  const [batches,setBatches]=useState<CoolingBatch[]|null>(null),[stopping,setStopping]=useState<CoolingBatch|null>(null),[version,setVersion]=useState(0),load=useAction();
  useEffect(()=>{void load.run(async()=>setBatches((await ks({action:'ks-cooling-active',branchId})).cooling),'');},[branchId,version]);
  const mins=(b:CoolingBatch)=>Math.max(0,Math.round((Date.now()-Date.parse(b.startedAt))/60000));
- return <Panel title="Cooling in progress" subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">
-  {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?<Empty title="Nothing is cooling right now">Start a cooling record when you take the first reading.</Empty>
+ return <Panel title={batches?`Currently cooling (${batches.length})`:'Currently cooling'} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">
+  {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?<Empty title="Nothing is cooling right now">Press Begin cooling when you take the first reading.</Empty>
    :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}</div>
     <div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'CHECK',batch:b}})}>Add reading</Button><Button variant="secondary" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'FINAL',batch:b}})}>Final reading</Button><Button variant="quiet" onClick={()=>setStopping(b)}>Stop</Button></div></li>)}</ul>}
   {stopping&&<StopCooling batch={stopping} onClose={()=>setStopping(null)} onDone={()=>{setStopping(null);setVersion(v=>v+1);}}/>}
