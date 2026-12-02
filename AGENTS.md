@@ -16,6 +16,7 @@ The user requires a visible version for every production update, starting at 8.0
 - For every subsequent production update, run `npm run version:next` once before the final build. Versions progress 8.01, 8.02, 8.03, etc.
 - Do not increment for preview builds, tests, a retry of the same release, or a discussion without app changes.
 - Preserve the same version across all builds of a release. Verify the version on the live app after deployment.
+- After merging a release, check GitHub for a Vercel `Production` deployment of the merge commit (`repos/{owner}/{repo}/deployments`). On 2 Dec 2026 Vercel missed the merge of 9.38 and no production build started. If none appears within 10 minutes, merge a small follow-up PR titled `Release <same version>: redeploy` (no version bump) to start it again, then verify `/app-version.json` on htosuk.vercel.app.
 - Keep the version visible on sign-in, the workspace header and the navigation drawer/sidebar, including phones.
 
 # Testing and database-read budget
