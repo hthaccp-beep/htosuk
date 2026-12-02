@@ -34,6 +34,12 @@ test('offline full flow: locked missing/damage report, separate and combined rep
  const originalDocument=structuredClone(memory.data.get('_invoice_case_documents/'+uploaded.documentId+'/parts/0'));
  assert.ok(originalDocument);
  assert.equal(get().lines[0].received,8);
+ // Stock & Waste: the submitted report adds what arrived to branch stock once, leaving out damaged goods.
+ const stockIn=memory.data.get(`stock_branches/${draft.branchId}/movements/delivery_${draft.id}`);
+ assert.ok(stockIn,'submitting the delivery report adds a stock delivery');
+ assert.equal(stockIn.at,get().receipt.submittedAt);
+ const usable=get().lines.reduce((s:number,l:any)=>s+(l.received||0),0)-get().receipt.issues.filter((i:any)=>['DAMAGED','INCORRECT'].includes(i.kind)).reduce((s:number,i:any)=>s+(i.quantity||0),0);
+ assert.equal(stockIn.lines.reduce((s:number,l:any)=>s+l.cases+l.packs,0),usable);
  assert.match(invoiceItemReview(get())[0].reports.join(' '),/Missing.*2 bags/);
  assert.match(invoiceItemReview(get())[2].reports.join(' '),/Damaged.*1 cases/);
  await assert.rejects(()=>command('save-receipt',{receipt},sampleStaff.id),/submitted/);

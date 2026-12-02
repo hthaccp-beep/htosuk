@@ -10,6 +10,7 @@ import {applyInvoiceCommand,assertInvoiceAccess,assertApproverAccess,isInvoiceAc
 import {readSupplierMemory,withSupplierMemory,writeSupplierMemoryIfChanged} from './invoice-supplier-memory-store.ts';
 import {sanitiseInvoiceCheckSettings} from '../shared/invoice-check-settings.ts';
 import {pendingApprovals} from '../shared/invoice-case.ts';
+import {deliveryFromCase} from '../shared/stock.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 
 const clean=(v:any)=>JSON.parse(JSON.stringify(v));
@@ -160,6 +161,9 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   if(staleInvoiceRef&&staleSnap?.exists&&staleSnap.data()?.caseId===caseId)tx.delete(staleInvoiceRef);
   for(const item of refs)tx.set(item.ref,{caseId,value:item.value});
   if(accountsUser)writeSupplierMemoryIfChanged(tx,db,next.supplierId,memory,record,next,next.updatedAt||new Date().toISOString());
+  // Stock & Waste: what staff confirmed arrived goes into branch stock once, when the delivery report is submitted.
+  const stockIn=!record.receipt.submittedAt&&next.receipt.submittedAt?deliveryFromCase(next):null;
+  if(stockIn)tx.set(db.collection('stock_branches').doc(next.branchId).collection('movements').doc(stockIn.id),clean(stockIn));
   tx.set(ref.collection('revisions').doc(String(record.version)),clean(stored));tx.set(ref,clean(next));return {record:view(u,p,next)};
  });
 }
