@@ -494,6 +494,10 @@ export type Permission =
   | 'edit_menu_recipes'
   | 'approve_menu_recipes'
   | 'manage_product_specs'
+  | 'view_stock'
+  | 'count_stock'
+  | 'approve_stock_counts'
+  | 'record_waste'
   | 'place_orders'
   | 'view_reports'
   | 'view_global_data' // NEW: Can see all branches/global context
@@ -535,7 +539,7 @@ export interface PermissionDefinition {
   id: Permission;
   label: string;
   description: string;
-  group: 'Operations' | 'Administration' | 'System' | 'Menu & Recipes';
+  group: 'Operations' | 'Administration' | 'System' | 'Menu & Recipes' | 'Stock & Waste';
 }
 
 export type RolePermissions = Record<string, Permission[]>;
@@ -577,7 +581,7 @@ export interface AuditLogEntry {
   userEmail: string;
   userName: string;
   action: string;
-  entityType: 'ORDER' | 'USER' | 'PRICE' | 'BRANCH' | 'SUPPLIER' | 'CREDIT_CLAIM' | 'SYSTEM';
+  entityType: 'ORDER' | 'USER' | 'PRICE' | 'BRANCH' | 'SUPPLIER' | 'CREDIT_CLAIM' | 'SYSTEM' | 'STOCK';
   entityId: string;
   branchId?: string;
   details: Record<string, any>;

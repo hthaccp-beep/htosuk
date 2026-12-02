@@ -236,6 +236,8 @@ service cloud.firestore {
     match /menu_product_specs/{record=**} { allow read, write: if false; }
     match /menu_product_evidence/{record=**} { allow read, write: if false; }
     match /menu_requests/{record=**} { allow read, write: if false; }
+    // Stock & Waste: server-only, written through /api/admin/workspace (includes counts, movements and waste subcollections).
+    match /stock_branches/{record=**} { allow read, write: if false; }
 
     match /orders/{orderId} {
       // The server validates the seven-day window, quantities, prices and permissions.
