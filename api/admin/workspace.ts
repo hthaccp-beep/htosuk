@@ -77,7 +77,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   }
   if(typeof action==='string'&&action.startsWith('ks-')){
    try{return res.status(200).json(await kitchenAction(db,uid,req.body));}
-   catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof KitchenError?e.status:500).json({error:databaseErrorMessage(e,e instanceof KitchenError?e.message:'Kitchen Safety could not save or load this. Your entries are still on screen; please retry.')});}
+   catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof KitchenError?e.status:500).json({error:databaseErrorMessage(e,e instanceof KitchenError?e.message:'HACCP could not save or load this. Your entries are still on screen; please retry.')});}
   }
   if(typeof action==='string'&&action.startsWith('stock-')){
    try{return res.status(200).json(await stockAction(db,uid,req.body));}

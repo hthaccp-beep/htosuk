@@ -12,6 +12,7 @@ import {checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskSt
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
 import {can as canUser} from '../../store';
+import {WasteLog} from './StockWaste';
 import './kitchen-safety.css';
 
 const tone:Record<TaskStatus,string> = {DONE:'green',DONE_LATE:'amber',UPCOMING:'',DUE:'amber',OVERDUE:'red',MISSED:'red',FUTURE:''};
@@ -42,14 +43,15 @@ export default function KitchenSafety(){
  const can=(p:string)=>!!setup?.permissions.includes(p);
  const branchPicker=branches.length>1&&<select aria-label="Branch" value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
  return <>
-  <Heading eyebrow="HTOS KITCHEN SAFETY" title={KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'Kitchen Safety'} scope={branchPicker}>{intro[tab]||'Kitchen Safety'}{branchId&&tab!=='overview'?` · ${branches.find(b=>b.id===branchId)?.name}`:''}</Heading>
+  <Heading eyebrow="HTOS HACCP" title={KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'HACCP'} scope={branchPicker}>{intro[tab]||'HACCP'}{branchId&&tab!=='overview'?` · ${branches.find(b=>b.id===branchId)?.name}`:''}</Heading>
   <SafetyNote/>
   <OfflineQueueBanner/>
   {done&&<div className="h-notice lf-saved" role="status"><span>✓ Record submitted: <strong>{done.title}</strong></span>{done.id&&<Button variant="quiet" onClick={()=>{setDetail(done.id);setDone(null);}}>View</Button>}<Button variant="quiet" onClick={()=>setDone(null)}>Close</Button></div>}
   {tab==='overview'?<KitchenOverview branchId={branchId} go={go} canRecord={canUser(user,'record_kitchen_checks')}/>
    :!branches.length?<Empty title="No branches available">Ask your administrator to check your branch access.</Empty>
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in to see its checks.</Empty>
-   :!setup?<>{load.feedback}{!load.error&&<p role="status">Loading Kitchen Safety…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
+   :tab==='waste'?(canUser(user,'view_stock')?<WasteLog branchId={branchId}/>:<Empty title="This section is not part of your access">Ask your administrator if your role needs the waste log.</Empty>)
+   :!setup?<>{load.feedback}{!load.error&&<p role="status">Loading HACCP…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
    :<>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
@@ -88,6 +90,7 @@ const intro:Record<string,string>={
  cooling:'Start a cooling batch and add a reading at each check.',
  record:'Fridges, freezers, cooking, reheating, hot holding, sushi rice pH and probes.',
  deliveries:'Receipt checks for this branch’s deliveries.',
+ waste:'Anything thrown away, over-prepped, dropped or given away.',
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
  pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',

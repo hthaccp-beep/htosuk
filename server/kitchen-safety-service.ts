@@ -57,7 +57,7 @@ function observedAt(value:unknown, now:string):string {
 }
 
 function allowed(ctx:Ctx, permission:string) { return checkUserActionPermission(ctx.user, permission, ctx.roles); }
-function needs(ctx:Ctx, permission:string, message='Your account does not have access to this Kitchen Safety action.') {
+function needs(ctx:Ctx, permission:string, message='Your account does not have access to this HACCP action.') {
   if (!allowed(ctx,'view_kitchen_safety') || !allowed(ctx,permission)) throw new KitchenError(message,403);
 }
 async function branchFor(ctx:Ctx, value:unknown) {
@@ -697,7 +697,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
   const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
     'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save'];
-  if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown Kitchen Safety action.');
+  if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
     const profile = (await tx.get(db.doc(`users/${uid}`))).data();

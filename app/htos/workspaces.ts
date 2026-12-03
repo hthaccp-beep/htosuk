@@ -12,8 +12,8 @@ export interface WorkspaceInfo {
 }
 
 export const WORKSPACES: Record<WorkspaceId, WorkspaceInfo> = {
-  orders: {id:'orders', name:'HTOS Orders', short:'Orders', description:'Place orders, receive deliveries, check invoices, stock and waste.', home:'/overview'},
-  kitchen: {id:'kitchen', name:'HTOS Kitchen Safety', short:'Kitchen Safety', description:'Daily HACCP checks, temperatures, corrective actions and the inspection pack.', home:'/kitchen'},
+  orders: {id:'orders', name:'HTOS Orders', short:'Orders', description:'Place orders, receive deliveries, check invoices and stock.', home:'/overview'},
+  kitchen: {id:'kitchen', name:'HTOS HACCP', short:'HACCP', description:'Daily checks, temperatures, waste log, corrective actions and the inspection pack.', home:'/kitchen'},
   menu: {id:'menu', name:'HTOS Menu & Recipes', short:'Menu & Recipes', description:'Standard recipes, allergen review and Team Menu Cards.', home:'/menu'},
 };
 export const WORKSPACE_ORDER: WorkspaceId[] = ['orders', 'kitchen', 'menu'];
@@ -29,6 +29,8 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'cooling', label:'Live cooling', group:'kitchen', online:true},
   {id:'record', label:'Temperatures & pH', group:'kitchen'},
   {id:'deliveries', label:'Deliveries', group:'kitchen', online:true},
+  // Waste moved here from Orders (owner, 3 Dec 2026). Uses the Stock & Waste permissions and server actions.
+  {id:'waste', label:'Waste log', group:'kitchen', permission:'view_stock', online:true},
   {id:'actions', label:'Corrective actions', group:'manage', online:true},
   {id:'records', label:'Records & reports', group:'manage', online:true},
   {id:'pack', label:'Inspection pack', group:'manage', permission:'review_kitchen_records', online:true},
@@ -59,6 +61,8 @@ export function workspaceForPath(pathname: string): WorkspaceId | null {
 /** For now only the owner and GMs can open Kitchen Safety and Menu & Recipes (owner decision, 2 Dec 2026). */
 export const EARLY_ACCESS_ROLES = ['CREATOR', 'GM'];
 export function hasEarlyAccess(role?: string | null): boolean { return !!role && EARLY_ACCESS_ROLES.includes(role); }
+/** The waste log lives in HACCP. People who cannot open HACCP yet keep it inside Stock in Orders. */
+export function wasteInHaccp(role?: string | null): boolean { return hasEarlyAccess(role); }
 
 /** Workspaces a person can open, in the fixed display order. */
 export function availableWorkspaces(access: {orders: boolean; kitchen: boolean; menu: boolean}): WorkspaceId[] {

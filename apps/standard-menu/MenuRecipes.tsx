@@ -83,7 +83,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
     await action.run(async()=>{
       await api(withRequest({action:'menu-allergen-approve',id:saved.id,expectedVersion:saved.version,expectedDependencyHash:saved.dependencyHash}));
       accept(await api({action:'menu-get',id:saved.id}));
-    },'Allergen list approved. Kitchen Safety now shows these allergens for this dish.');
+    },'Allergen list approved. HACCP now shows these allergens for this dish.');
   }
   const choose=(choice:ProductChoice)=>{
     if(!picker||!draft)return;

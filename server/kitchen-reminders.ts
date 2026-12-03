@@ -20,17 +20,17 @@ export function needsAttention(s:ReminderSummary) { return s.overdue.length>0 ||
 
 export function renderReminder(s:ReminderSummary) {
   const day = new Date(s.date+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'});
-  const subject = `Kitchen Safety: ${s.branchName}, ${day}${s.overdue.length?` (${s.overdue.length} overdue)`:''}`;
+  const subject = `HACCP: ${s.branchName}, ${day}${s.overdue.length?` (${s.overdue.length} overdue)`:''}`;
   const link = `${APP_URL}/kitchen?branch=${encodeURIComponent(s.branchId)}`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#1d2419;max-width:640px">
-<h2 style="font-size:18px;margin:0 0 8px">Kitchen Safety summary for ${esc(s.branchName)}</h2>
+<h2 style="font-size:18px;margin:0 0 8px">HACCP summary for ${esc(s.branchName)}</h2>
 <p style="margin:0 0 16px;color:#5b6555">${esc(day)}. Sent automatically by HTOS because something still needs attention.</p>
 ${s.overdue.length?`<h3 style="font-size:15px;color:#8a2f22">Overdue checks (${s.overdue.length})</h3><p>Past their due-by time with no record. They become missed at midnight.</p>${list(s.overdue.map(t=>`${t.title}, due by ${t.dueBy}`))}`:''}
 ${s.later.length?`<h3 style="font-size:15px">Still to do today (${s.later.length})</h3>${list(s.later.map(t=>`${t.title}, ${t.window}`))}`:''}
 ${s.actions.length?`<h3 style="font-size:15px">Open corrective actions (${s.actions.length})</h3>${list(s.actions.slice(0,20).map(a=>a.title))}${s.actions.length>20?`<p>And ${s.actions.length-20} more.</p>`:''}`:''}
 ${s.cooling.length?`<h3 style="font-size:15px">Cooling not finished (${s.cooling.length})</h3>${list(s.cooling.map(c=>`${c.product}${c.batch?` (${c.batch})`:''}, last reading ${c.steps.at(-1)?.reading}°C`))}`:''}
 ${s.late?`<p>${s.late} ${s.late===1?'check was':'checks were'} done late today.</p>`:''}
-<p><a href="${esc(link)}">Open Kitchen Safety</a></p>
+<p><a href="${esc(link)}">Open HACCP</a></p>
 <p style="font-size:12px;color:#6b5a2b;background:#fbf6e7;padding:8px 10px;border-radius:6px">Every limit in HTOS is a draft (${esc(AWAITING_HACCP)}). This email is a reminder about record keeping. It is not a food safety rating, a pass or proof of compliance.</p>
 </div>`;
   return {subject,html};
@@ -74,7 +74,7 @@ export async function runKitchenReminders(deps:ReminderDeps) {
       });
       if (!claimed) { results.push({branchId,status:'already'}); continue; }
       const {subject,html} = renderReminder(summary);
-      const mail:Mail = {from:{name:`${summary.branchName} Kitchen Safety`.replace(/[\r\n\x00-\x1f\x7f]/g,'').slice(0,120),address:from},to:s.recipients,cc:[],subject,html,attachments:[],disableFileAccess:true,disableUrlAccess:true};
+      const mail:Mail = {from:{name:`${summary.branchName} HACCP`.replace(/[\r\n\x00-\x1f\x7f]/g,'').slice(0,120),address:from},to:s.recipients,cc:[],subject,html,attachments:[],disableFileAccess:true,disableUrlAccess:true};
       const sent = await deps.deliver(mail,config);
       await deps.db.runTransaction(async tx => { tx.set(deps.db.doc(logId),{branchId,date,claimedAt:now,status:'SENT',accepted:sent.accepted.length,rejected:sent.rejected.length}); });
       results.push({branchId,status:'sent'});

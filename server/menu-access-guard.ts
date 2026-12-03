@@ -20,6 +20,6 @@ export function menuAccessChangeError(requester:Profile,existing:Profile|null,pa
   if(!same(before,after)||existing&&'permissionMode' in patch&&mode(existing)!==mode(next))return 'Only the workspace owner or GM can change Standard Menu permissions or permission inheritance.';
   const kitchenBefore=permissions(existing?.customPermissions).filter(p=>kitchenPermissions.has(p));
   const kitchenAfter=permissions(next.customPermissions).filter(p=>kitchenPermissions.has(p));
-  if(!same(kitchenBefore,kitchenAfter))return 'Only the workspace owner or GM can grant Kitchen Safety review or setup permissions.';
+  if(!same(kitchenBefore,kitchenAfter))return 'Only the workspace owner or GM can grant HACCP review or setup permissions.';
   return null;
 }

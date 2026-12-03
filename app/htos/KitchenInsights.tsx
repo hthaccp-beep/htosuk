@@ -74,12 +74,12 @@ function printPack(pack:Pack){
  if(!w) throw new Error('Your browser blocked the printable pack. Allow pop-ups for HTOS and try again.');
  const rows=packRows(pack);
  const actions=pack.actions.map(a=>`<tr><td>${esc(ukDateTime(a.openedAt))}</td><td>${esc(a.title)}</td><td>${esc(actionStages[actionStage(a)])}</td><td>${esc(a.events.map(e=>`${ukDateTime(e.at)} ${e.byName}: ${e.text}`).join(' | '))}</td></tr>`).join('');
- w.document.write(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>Kitchen Safety records ${esc(pack.branchName)} ${esc(pack.month)}</title>
+ w.document.write(`<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><title>HACCP records ${esc(pack.branchName)} ${esc(pack.month)}</title>
 <style>body{font:11px/1.45 system-ui,sans-serif;color:#1d2419;margin:24px}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:24px 0 8px}p{margin:0 0 6px}
 .note{background:#fbf6e7;border:1px solid #eadcae;padding:8px 10px;border-radius:6px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cfd6c7;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef2e8}
 tr.flag td{background:#fdf1ef}@media print{body{margin:0}button{display:none}}</style></head><body>
 <button onclick="window.print()">Print</button>
-<h1>Kitchen Safety records: ${esc(pack.branchName)}, ${esc(pack.month)}</h1>
+<h1>HACCP records: ${esc(pack.branchName)}, ${esc(pack.month)}</h1>
 <p>Generated ${esc(ukDateTime(pack.generatedAt))} by ${esc(pack.generatedByName)}. ${pack.records.length} records, ${pack.actions.length} corrective actions.</p>
 <p class="note">Every limit shown is a draft (${esc(AWAITING_HACCP)}). This pack lists records as saved. It is not a food safety rating or proof of compliance. Records cannot be edited; corrections appear as their own rows.</p>
 ${pack.truncated?'<p class="note"><b>This month has more than 5,000 records. Only the first 5,000 are listed.</b></p>':''}

@@ -544,7 +544,7 @@ export interface PermissionDefinition {
   id: Permission;
   label: string;
   description: string;
-  group: 'Operations' | 'Administration' | 'System' | 'Menu & Recipes' | 'Kitchen Safety' | 'Stock & Waste';
+  group: 'Operations' | 'Administration' | 'System' | 'Menu & Recipes' | 'HACCP' | 'Stock & Waste';
 }
 
 export type RolePermissions = Record<string, Permission[]>;
