@@ -57,7 +57,7 @@ test('access: Kitchen Safety needs its own permissions and branch scope', async 
   await assert.rejects(f.temp('viewer',3),{status:403});
   await assert.rejects(f.run('cook',{action:'ks-setup',branchId:'b2'}),{status:403});
   await assert.rejects(f.run('cook',{action:'ks-equipment-save',expectedVersion:0,equipment:{id:'eq9',branchId:'b1',name:'X',kind:'FRIDGE',checks:[]}}),{status:403});
-  await assert.rejects(f.run('owner',{action:'ks-unknown'}),/Unknown Kitchen Safety action/);
+  await assert.rejects(f.run('owner',{action:'ks-unknown'}),/Unknown HACCP action/);
   const setup = await f.run('cook',{action:'ks-setup',branchId:'b1'});
   assert.deepEqual(setup.permissions,['view_kitchen_safety','record_kitchen_checks']);
 });
@@ -212,7 +212,7 @@ test('today board lists the branch tasks from the server', async () => {
 test('only the owner or GM can grant Kitchen Safety review or setup', () => {
   const manager = {id:'m',role:'MANAGER'};
   const staff = {id:'s',role:'STAFF',permissionMode:'CUSTOM',customPermissions:['view_kitchen_safety']};
-  assert.match(menuAccessChangeError(manager,staff,{customPermissions:['view_kitchen_safety','manage_kitchen_safety']})||'',/Kitchen Safety/);
+  assert.match(menuAccessChangeError(manager,staff,{customPermissions:['view_kitchen_safety','manage_kitchen_safety']})||'',/HACCP/);
   assert.equal(menuAccessChangeError(manager,staff,{customPermissions:['view_kitchen_safety','record_kitchen_checks']}),null);
   assert.equal(menuAccessChangeError({id:'o',role:'CREATOR'},staff,{customPermissions:['manage_kitchen_safety']}),null);
 });

@@ -17,8 +17,8 @@ export function DeliveryTemperatures({orderId}:{orderId:string}){
  const [open,setOpen]=useState(false);
  if(!allowed)return null;
  return <section className="ic-section ks-delivery">
-  <h3>3. Delivery checks (Kitchen Safety)</h3>
-  <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in Kitchen Safety.</p>
+  <h3>3. Delivery checks (HACCP)</h3>
+  <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in HACCP.</p>
   {open?<DeliveryTemperatureForm orderId={orderId}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
  </section>;
 }

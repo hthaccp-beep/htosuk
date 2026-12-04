@@ -1,6 +1,7 @@
-import {useSearchParams} from 'react-router-dom';
+import {useNavigate,useSearchParams} from 'react-router-dom';
+import {wasteInHaccp} from './workspaces';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
-import {useAppStore} from '../../store';
+import {can as canUser,useAppStore} from '../../store';
 import {hasBranchScope} from '../../shared/order-scope';
 import {getCaseUnitLabel,getPackUnitLabel,isCaseQtyAllowed,isPackQtyAllowed,type Product} from '../../types';
 import {Button,Empty,Field,Heading,Modal,Panel,Tag,api,money,today,useAction} from './ui';
@@ -50,17 +51,21 @@ export default function StockWaste(){
  const refresh=useCallback(()=>{if(!branchId)return;setData(null);void load.run(async()=>setData(await st({action:'stock-overview',branchId})),'');},[branchId]);
  useEffect(refresh,[refresh]);
  const can=(p:string)=>!!data?.permissions.includes(p);
+ const moved=wasteInHaccp(user.role),navigate=useNavigate();
+ // Waste now lives in HACCP; old links to the waste tab follow it there.
+ useEffect(()=>{if(moved&&tab==='waste')navigate('/kitchen?'+new URLSearchParams({...(branchId?{branch:branchId}:{}),tab:'waste'}).toString(),{replace:true});},[moved,tab,branchId]);
+ const title=moved?'Stock':'Stock & Waste';
  const branchPicker=branches.length>1&&<select aria-label="Branch" value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
  return <>
-  <Heading eyebrow="STOCK & WASTE" title="Stock & Waste" scope={branchPicker}>Deliveries into stock, stock takes and the waste log for {branches.find(b=>b.id===branchId)?.name||'your branch'}.</Heading>
+  <Heading eyebrow={title.toUpperCase()} title={title} scope={branchPicker}>Deliveries into stock, stock takes{moved?'':' and the waste log'} for {branches.find(b=>b.id===branchId)?.name||'your branch'}.</Heading>
   {!branches.length?<Empty title="No branches available">Ask your administrator to check your branch access.</Empty>
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in.</Empty>
-   :!data?<>{load.feedback}{!load.error&&<p role="status">Loading Stock & Waste…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
+   :!data?<>{load.feedback}{!load.error&&<p role="status">Loading {title}…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
    :<>
-    <nav className="h-tabs" aria-label="Stock & Waste sections">{tabs.filter(t=>!t.permission||can(t.permission)).map(t=><button key={t.id} type="button" aria-current={t.id===tab?'page':undefined} className={t.id===tab?'active':''} onClick={()=>go({tab:t.id})}>{t.label}</button>)}</nav>
+    <nav className="h-tabs" aria-label={title+' sections'}>{tabs.filter(t=>(!t.permission||can(t.permission))&&!(moved&&t.id==='waste')).map(t=><button key={t.id} type="button" aria-current={t.id===tab?'page':undefined} className={t.id===tab?'active':''} onClick={()=>go({tab:t.id})}>{t.label}</button>)}</nav>
     {tab==='overview'&&<OverviewTab data={data} can={can} go={go}/>}
     {tab==='count'&&<CountTab key={branchId} branchId={branchId} data={data} can={can} onChanged={refresh}/>}
-    {tab==='waste'&&<WasteTab key={branchId} branchId={branchId} can={can} onChanged={refresh}/>}
+    {tab==='waste'&&!moved&&<WasteTab key={branchId} branchId={branchId} can={can} onChanged={refresh}/>}
     {tab==='deliveries'&&<DeliveriesTab key={branchId} branchId={branchId}/>}
     {tab==='setup'&&can('approve_stock_counts')&&<SetupTab key={branchId} branchId={branchId} data={data} onSaved={refresh}/>}
    </>}
@@ -68,7 +73,7 @@ export default function StockWaste(){
 }
 
 function OverviewTab({data,can,go}:{data:Overview;can:(p:string)=>boolean;go:(n:Record<string,string>)=>void}){
- const prices=can('view_prices');
+ const prices=can('view_prices'),moved=wasteInHaccp(useAppStore(s=>s.currentUser)?.role);
  return <>
   <div className="h-metrics">
    <div className="h-metric"><div><span>Last approved stock take</span></div><strong>{data.lastCount?new Date(data.lastCount.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'None yet'}</strong><small>{data.lastCount?`${data.lastCount.products} products · approved by ${data.lastCount.approvedByName}`:'The first approved count sets the starting point.'}</small></div>
@@ -80,7 +85,7 @@ function OverviewTab({data,can,go}:{data:Overview;can:(p:string)=>boolean;go:(n:
    <div className="sw-next">
     {data.openCount?<div><Tag tone={data.openCount.status==='SUBMITTED'?'amber':''}>{countStatusLabels[data.openCount.status]}</Tag><p>Stock take started {ukDateTime(data.openCount.startedAt)} by {data.openCount.startedByName}.{data.openCount.returnedNote&&<> Sent back: “{data.openCount.returnedNote}”</>}</p><Button onClick={()=>go({tab:'count'})}>Open stock take</Button></div>
      :can('count_stock')&&<div><p>No stock take in progress.</p><Button onClick={()=>go({tab:'count'})}>Start a stock take</Button></div>}
-    {can('record_waste')&&<div><p>Something thrown away, dropped or given away?</p><Button variant="secondary" onClick={()=>go({tab:'waste'})}>Record waste</Button></div>}
+    {can('record_waste')&&<div><p>Something thrown away, dropped or given away?</p><Button variant="secondary" onClick={()=>go({tab:'waste'})}>Record waste{moved?' in HACCP':''}</Button></div>}
    </div>
   </Panel>
  </>;
@@ -182,6 +187,12 @@ function CountReview({branchId,count,can,onDecided}:{branchId:string;count:Stock
 }
 
 // ---------- waste ----------
+/** The waste log on its own, as shown in the HACCP workspace. Same server actions and permissions as Stock & Waste. */
+export function WasteLog({branchId}:{branchId:string}){
+ const user=useAppStore(s=>s.currentUser);
+ return <WasteTab key={branchId} branchId={branchId} can={p=>canUser(user,p as any)} onChanged={()=>{}}/>;
+}
+
 type WasteRow = WasteEntry & {cancelled:{at:string;byName:string;reason:string}|null};
 function WasteTab({branchId,can,onChanged}:{branchId:string;can:(p:string)=>boolean;onChanged:()=>void}){
  const [from,setFrom]=useState(daysAgo(6)),[to,setTo]=useState(today());
