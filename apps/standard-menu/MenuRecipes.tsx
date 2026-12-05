@@ -8,6 +8,7 @@ import {DishAllergens} from './AllergenPanels';
 import {Button,Field,Empty,Modal,day,useAction} from '../../app/htos/ui';
 import {MenuProductPicker,ProductSpecifications} from './MenuProductPicker';
 import {RecipeCard} from './RecipeCard';
+import {MenuImport,MenuInfoPanel} from './MenuImport';
 import {useMenuApi,fileBase64} from './menuApi';
 import './menu-recipes.css';
 
@@ -26,7 +27,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
   const [draft,setDraft]=useState<RecipeContent|null>(initialRecipe||null),[saved,setSaved]=useState<Recipe|null>(null),[baseline,setBaseline]=useState('');
   const [issues,setIssues]=useState<string[]>([]),[sourceChanged,setSourceChanged]=useState(false),[opening,setOpening]=useState(false);
   const [picker,setPicker]=useState<{rowId:string;alternative:boolean;supplierId?:string}|null>(null),[spec,setSpec]=useState<ProductChoice|null>(null),[library,setLibrary]=useState(false),[preview,setPreview]=useState(false);
-  const [history,setHistory]=useState<any[]|null>(null);
+  const [history,setHistory]=useState<any[]|null>(null),[importing,setImporting]=useState(false);
   const [allergenSummary,setAllergenSummary]=useState<DishAllergenLine[]>([]),[allergenChanged,setAllergenChanged]=useState(false);
   const [showLibrary,setShowLibrary]=useState(!initialRecipe),[expandedRow,setExpandedRow]=useState(''),[detailsOpen,setDetailsOpen]=useState(false);
   const loadGeneration=useRef(0),listGeneration=useRef(0),request=useRef({id:crypto.randomUUID(),payload:''});
@@ -34,7 +35,9 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
   const gaps=draft?recipeGaps(draft):[];
   async function loadList(more=false) {
     const generation=++listGeneration.current;setListLoading(true);setListError('');
-    try{const result=await api({action:'menu-list',cursor:more?cursor:null});if(generation===listGeneration.current){setList(l=>more?[...new Map([...l,...result.recipes].map((x:RecipeSummary)=>[x.id,x])).values()]:result.recipes);setCursor(result.cursor);}}
+    // Load up to five pages (500 recipe summaries) so search covers the whole imported menu.
+    try{let next=more?cursor:null,all:RecipeSummary[]=[];for(let page=0;page<5;page++){const result=await api({action:'menu-list',cursor:next});all=[...all,...result.recipes];next=result.cursor;if(!next||generation!==listGeneration.current)break;}
+      if(generation===listGeneration.current){setList(l=>more?[...new Map([...l,...all].map((x:RecipeSummary)=>[x.id,x])).values()]:all);setCursor(next);}}
     catch(e){if(generation===listGeneration.current)setListError((e as Error).message);}finally{if(generation===listGeneration.current)setListLoading(false);}
   }
   useEffect(()=>{void loadList();return()=>{listGeneration.current++;loadGeneration.current++;};},[]);
@@ -98,7 +101,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
   return <div className="m-workspace">
     <div className="m-toolbar">
       <Button variant="secondary" aria-expanded={showLibrary} aria-controls="recipe-library" disabled={action.busy||opening} onClick={()=>setShowLibrary(v=>!v)}><BookOpen size={17}/>Recipes<ChevronDown size={15}/></Button>
-      <div className="m-actions"><Button variant="quiet" onClick={()=>setLibrary(true)}><FileText size={16}/>Product specifications</Button>{editable&&<Button variant="secondary" disabled={action.busy||opening} onClick={()=>start()}><Plus size={16}/>New recipe</Button>}</div>
+      <div className="m-actions"><Button variant="quiet" onClick={()=>setLibrary(true)}><FileText size={16}/>Product specifications</Button>{editable&&<Button variant="quiet" disabled={action.busy||opening} onClick={()=>setImporting(true)}>Import HT menu</Button>}{editable&&<Button variant="secondary" disabled={action.busy||opening} onClick={()=>start()}><Plus size={16}/>New recipe</Button>}</div>
     </div>
     {showLibrary&&<aside className="m-list" id="recipe-library" aria-label="Recipe library">
       <div className="m-library-tools">{!shownKind&&<div className="m-workspace-tabs" aria-label="Recipe types"><button aria-pressed={kind==='dish'} onClick={()=>setKind('dish')}>Menu dishes</button><button aria-pressed={kind==='preparation'} onClick={()=>setKind('preparation')}>Preparation recipes</button></div>}<label className="m-search"><Search size={16}/><input aria-label="Search loaded recipes" placeholder="Search loaded recipes" value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
@@ -114,6 +117,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
         <header className="m-editor-top"><div><h1>{draft.code&&<span>{draft.code} </span>}{draft.name||'New recipe'}</h1><p>{saved?`Version ${saved.version} · ${day(saved.updatedAt)}${dirty?' · Unsaved changes':''}`:'Unsaved draft'}</p></div><div className="m-actions"><Button variant="secondary" disabled={action.busy||opening} onClick={()=>action.run(async()=>{if(saved&&!dirty)accept(await api({action:'menu-get',id:saved.id}));setPreview(true);},'')}><Printer size={16}/>Card preview</Button>{editable&&<Button busy={action.busy} disabled={opening||(!dirty&&!sourceChanged)} onClick={()=>void persist()}><Save size={16}/>Save draft</Button>}</div></header>
         <div className="m-review-strip"><span>{saved?.status==='approved'&&!dirty&&!sourceChanged?'Recipe approved':saved?.chefApprovedAt&&!dirty?'Recipe: chef approved, awaiting manager':'Recipe: draft'}</span><span>{saved?.allergenStatus==='reviewed'&&!allergenChanged&&!dirty?'Allergens: approved':allergenChanged?'Allergens: need review again':'Allergens: not approved'}</span></div>
         {(sourceChanged||issues.length>0)&&<div className="h-notice error" role="alert"><strong>Review linked sources</strong><p>{sourceChanged?'A linked product, specification or preparation has changed. Check the recipe and save a new draft.':''}</p>{issues.map(i=><p key={i}>{i}</p>)}</div>}
+        {draft.menuInfo&&<MenuInfoPanel info={draft.menuInfo}/>}
         <div className={`m-dish-photo ${draft.photo?'has-photo':''}`}>
           {draft.photo?<img src={draft.photo} alt={`Plated ${draft.name||'recipe'}`}/>:<span>No dish photo yet</span>}
           {editable&&<div className="m-photo-actions"><label className="m-photo-upload"><ImagePlus size={16}/>{draft.photo?'Replace photo':'Add dish photo'}<input type="file" aria-label={draft.photo?'Replace dish photo':'Add dish photo'} accept="image/jpeg,image/png" disabled={action.busy||opening} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void action.run(async()=>{if(file.size>250*1024||!['image/jpeg','image/png'].includes(file.type))throw new Error('Choose a JPG or PNG photograph up to 250 KB.');change({photo:`data:${file.type};base64,${await fileBase64(file)}`});},'');}}/></label>{draft.photo&&<button disabled={action.busy||opening} onClick={()=>change({photo:''})}>Remove</button>}</div>}
@@ -125,7 +129,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
             <thead><tr><th scope="col">Ingredient</th><th scope="col">Quantity</th><th scope="col">Unit</th><th scope="col">Product Code</th><th scope="col">Product Name</th><th scope="col">Supplier</th></tr></thead>
             <tbody>{draft.ingredients.map((row,index)=><React.Fragment key={row.id}>
               <tr className="m-main-row">
-                <td data-label="Ingredient"><div className="m-ingredient-name">{editable?<input aria-label={`Ingredient ${index+1} name`} value={row.name} maxLength={160} disabled={action.busy||opening} onChange={e=>ingredient(row.id,{name:e.target.value})} placeholder="Ingredient name"/>:<strong>{row.name}</strong>}<button className="m-options" aria-label={`Options for ${row.name||`ingredient ${index+1}`}`} aria-expanded={expandedRow===row.id} aria-controls={`options-${row.id}`} onClick={()=>setExpandedRow(v=>v===row.id?'':row.id)}><ChevronDown size={16}/></button></div>{row.alternatives.length>0&&<small className="m-alternative-count">{row.alternatives.length} alternative{row.alternatives.length===1?'':'s'}</small>}</td>
+                <td data-label="Ingredient"><div className="m-ingredient-name">{editable?<input aria-label={`Ingredient ${index+1} name`} value={row.name} maxLength={160} disabled={action.busy||opening} onChange={e=>ingredient(row.id,{name:e.target.value})} placeholder="Ingredient name"/>:<strong>{row.name}</strong>}<button className="m-options" aria-label={`Options for ${row.name||`ingredient ${index+1}`}`} aria-expanded={expandedRow===row.id} aria-controls={`options-${row.id}`} onClick={()=>setExpandedRow(v=>v===row.id?'':row.id)}><ChevronDown size={16}/></button></div>{row.referenceCost!=null&&!row.preferred&&row.source==='product'&&<small className="m-reference-cost">Cost of HT: £{row.referenceCost.toFixed(2)} · awaiting supplier match</small>}{row.alternatives.length>0&&<small className="m-alternative-count">{row.alternatives.length} alternative{row.alternatives.length===1?'':'s'}</small>}</td>
                 <td data-label="Quantity"><input aria-label={`Quantity for ${row.name||`ingredient ${index+1}`}`} type="number" min="0.001" max="1000000" step="any" value={row.quantity??''} disabled={!editable||action.busy||opening} onChange={e=>ingredient(row.id,{quantity:amount(e.target.value)})} placeholder="Not set"/></td>
                 <td data-label="Unit"><Unit value={row.unit} disabled={!editable||action.busy||opening} label={`Unit for ${row.name||`ingredient ${index+1}`}`} onChange={v=>ingredient(row.id,{unit:v})}/></td>
                 <td data-label="Product Code" className="m-linked-cell">{row.source==='preparation'?'—':row.preferred?.itemCode||<span className="m-blank">—</span>}</td>
@@ -169,6 +173,7 @@ export function MenuRecipes({initialRecipe,kind:shownKind,onKindChange}: {initia
     {spec&&<ProductSpecifications product={spec} onClose={()=>setSpec(null)} onChanged={()=>setSourceChanged(true)}/>}
     {library&&<MenuProductPicker onChoose={product=>{setSpec(product);setLibrary(false);}} onClose={()=>setLibrary(false)}/>}
     {preview&&draft&&<RecipeCard recipe={dirty?draft:saved||draft} unsaved={dirty} sourceChanged={sourceChanged} allergens={allergenSummary} allergensApproved={saved?.allergenStatus==='reviewed'&&!allergenChanged&&!dirty} onClose={()=>setPreview(false)}/>}
+    {importing&&<MenuImport onClose={()=>setImporting(false)} onImported={()=>void loadList()}/>}
     {history&&<Modal title="Recipe version history" onClose={()=>setHistory(null)}><p>Latest 20 saved versions. Earlier recipe content is retained in the version archive.</p>{history.map(h=><div className="m-history" key={h.version}><strong>Version {h.version} · {h.status}</strong><span>{day(h.updatedAt)} · {h.updatedByName}</span></div>)}</Modal>}
   </div>;
 }
