@@ -1,5 +1,5 @@
 import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
-import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forgetSupplierMatch,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
+import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forgetSupplierMatch,rememberConfirmedPack,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
 import {canApproveInvoiceCredits,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -78,7 +78,7 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
  }else if(c.kind==='confirm-blank-row'||c.kind==='restore-blank-row'){
   Object.assign(r,reviewBlankInvoiceRow(r,c,by,at,c.kind==='restore-blank-row'));detail=`Accounts ${c.kind==='restore-blank-row'?'reopened':'confirmed blank — not charged'} page ${c.page}, row ${c.row}: ${String(c.reason).trim()}`;
  }else if(c.kind==='confirm-reading-units'){
-  Object.assign(r,confirmInvoiceRowUnits(r,c,by,at));detail='Accounts confirmed a document row in ordered units: '+String(c.reason).trim();
+  Object.assign(r,rememberConfirmedPack(confirmInvoiceRowUnits(r,c,by,at),c,by,at));detail='Accounts confirmed a document row in ordered units: '+String(c.reason).trim();
  }else if(c.kind==='confirm-supplier-match'){
   const line=r.lines.find(l=>l.id===c.lineId);
   Object.assign(r,confirmSupplierMatch(r,c,by,at));detail=`Accounts matched invoice page ${c.page}, row ${c.row} to ${line?.name||'an ordered item'} and remembered the supplier's wording.`;

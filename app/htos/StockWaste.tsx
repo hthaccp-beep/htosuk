@@ -249,7 +249,7 @@ function WasteForm({branchId,prices,onClose,onSaved}:{branchId:string;prices:boo
    </>:<>
     <Field label="Dish or prep"><input value={f.name} maxLength={80} placeholder="For example: chicken katsu curry" onChange={e=>set('name',e.target.value)}/></Field>
     <div className="sw-two"><Field label="Portions"><input type="number" inputMode="decimal" min="0" step="any" value={f.portions} onChange={e=>set('portions',e.target.value)}/></Field>
-     {prices&&<Field label="Estimated cost per portion (£)" hint="Optional. Recipe costs will replace this once Menu & Recipes is live."><input type="number" inputMode="decimal" min="0" step="0.01" value={f.costPerPortion} onChange={e=>set('costPerPortion',e.target.value)}/></Field>}</div>
+     {prices&&<Field label="Estimated cost per portion (£)" hint="Optional. Recipe costs will replace this once Menu is live."><input type="number" inputMode="decimal" min="0" step="0.01" value={f.costPerPortion} onChange={e=>set('costPerPortion',e.target.value)}/></Field>}</div>
    </>}
    <div className="sw-two"><Field label="Weight (kg)" hint="Optional, if you weighed it"><input type="number" inputMode="decimal" min="0" step="any" value={f.weightKg} onChange={e=>set('weightKg',e.target.value)}/></Field>
     <Field label="When"><input type="datetime-local" value={f.at} max={localNow()} onChange={e=>set('at',e.target.value)}/></Field></div>

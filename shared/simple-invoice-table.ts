@@ -3,7 +3,7 @@ import {invoiceComparison} from './invoice-comparison.ts';
 import {currentExtraReviews,hasConfirmedExtraReview} from './invoice-unit-review.ts';
 import {lineDiscrepancy,type InvoiceCase} from './invoice-case.ts';
 import type {Product} from '../types.ts';
-import {sameWording} from './invoice-supplier-memory.ts';
+import {rememberedPackSize,sameUnit,sameWording} from './invoice-supplier-memory.ts';
 import {defaultInvoiceCheckSettings,withinPriceTolerance,type InvoiceCheckSettings} from './invoice-check-settings.ts';
 
 export type SimpleTableMark='DONE'|'FOLLOW';
@@ -35,6 +35,8 @@ export interface SimpleOrderedRow {
  qtyDiffers:boolean;
  unitCheckRequired:boolean;
  unitNote?:string;
+ /** Supplier bills a smaller unit (e.g. Packet) than HTOS orders (e.g. Box): billed figures are shown converted. */
+ packNote?:string;
  /** Billed price differs from the agreed price only within the owner's rounding tolerance. */
  priceWithinTolerance:boolean;
  /** The AI paired an invoice row with this item but Accounts has not confirmed it yet (first time for this wording or unit). */
@@ -86,6 +88,31 @@ export interface TableTotalsCheck {
 
 const norm=(value:string|undefined)=>String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
 
+const pence=(n:number)=>Math.round(n*100);
+
+/**
+ * Converts a row the supplier billed in a smaller unit (80 Packet × £1.42) into the ordered unit (4 Box × £28.40).
+ * Uses the pack size Accounts saved for this supplier, or — when no pack is saved — only a whole-number pack that
+ * makes the billed total equal the agreed total, so it never hides a real price or quantity difference.
+ */
+export function packConversion(record:InvoiceCase,reading:{code?:string;name:string;unit:string}|undefined,line:InvoiceCase['lines'][number],billed:number|undefined,price:number|undefined,billedUnit?:string,settings:InvoiceCheckSettings=defaultInvoiceCheckSettings):{size:number;quantity:number;price:number;note:string;saved:boolean}|undefined{
+ // The unit the billed figures are printed in; already-converted figures carry the ordered unit and are left alone.
+ const unit=billedUnit&&billedUnit!=='Unit unclear'?billedUnit:'';
+ if(!reading||!unit||sameUnit(unit,line.unit)||billed==null||price==null||!(billed>0)||!(price>0))return undefined;
+ const saved=rememberedPackSize(record,{code:reading.code||null,description:reading.name,unit},line);
+ const guess=line.ordered>0&&Number.isInteger(billed/line.ordered)&&billed/line.ordered>1?billed/line.ordered:undefined;
+ const size=saved??guess;
+ if(!size)return undefined;
+ const quantity=billed/size,converted=pence(price*size)/100;
+ if(!saved){
+  if(!hasKnownAgreedPrice(line.expectedPrice))return undefined;
+  const same=pence(converted)===pence(line.expectedPrice)||withinPriceTolerance(line.expectedPrice,converted,settings);
+  if(!same||pence(billed*price)!==pence(quantity*converted))return undefined;
+ }
+ const note=`Billed as ${billed} ${unit} × £${price.toFixed(2)} · 1 ${line.unit} = ${size} ${unit}${saved?' (saved pack size)':' (totals agree)'}`;
+ return {size,quantity,price:converted,note,saved:!!saved};
+}
+
 export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Product[],settings:InvoiceCheckSettings=defaultInvoiceCheckSettings):SimpleInvoiceTableModel{
  const compared=invoiceComparison(record);
  const extraReviews=currentExtraReviews(record);
@@ -103,16 +130,20 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    const issues=record.receipt.issues.filter(i=>i.lineId===r.lineId);
    const disc=lineDiscrepancy(record,line);
 
-   const priceDisplay=r.priceDisplay??line.invoicePrice;
-   const billedDisplay=r.billedDisplay??line.invoiceQuantity;
+   const printedPrice=r.priceDisplay??line.invoicePrice;
+   const printedBilled=r.billedDisplay??line.invoiceQuantity;
+   const pack=packConversion(record,reading,line,printedBilled,printedPrice,r.billedUnit,settings);
+   const priceDisplay=pack?pack.price:printedPrice;
+   const billedDisplay=pack?pack.quantity:printedBilled;
    const priceExactDiffers=hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&Math.round(r.expectedPrice*100)!==Math.round(priceDisplay*100);
    const priceWithinTolerance=priceExactDiffers&&withinPriceTolerance(r.expectedPrice!,priceDisplay!,settings);
    const priceDiffers=priceExactDiffers&&!priceWithinTolerance;
    const codeDiffers=Boolean(reading?.code&&line.code&&norm(reading.code)!==norm(line.code));
    // Supplier wording (case, punctuation, translations, plurals) is shown in details but is not a problem by itself.
    const nameDiffers=Boolean(reading?.name&&norm(reading.name)!==norm(line.name)&&!sameWording(reading.name,line.name));
-   const unitCheckRequired=Boolean(r.unitCheckRequired);
-   const needsMatchConfirm=(!!r.suggestedMatch||unitCheckRequired)&&(r.readings?.length||0)===1;
+   // A saved or self-evident pack size explains the unit difference, so it is not shown as a problem.
+   const unitCheckRequired=Boolean(r.unitCheckRequired)&&!pack;
+   const needsMatchConfirm=(!!r.suggestedMatch||Boolean(r.unitCheckRequired))&&(r.readings?.length||0)===1;
    const detailMismatch=priceDiffers||codeDiffers||unitCheckRequired||!!r.suggestedMatch;
 
    const hasDamage=issues.some(i=>i.kind==='DAMAGED');
@@ -193,7 +224,8 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
     receivePrice:priceDisplay,
     receiveQty:r.received,
     receiveBilledQty:billedDisplay,
-    receiveUnit:r.billedUnit&&r.billedUnit!=='Unit unclear'?r.billedUnit:line.unit,
+    receiveUnit:pack?line.unit:r.billedUnit&&r.billedUnit!=='Unit unclear'?r.billedUnit:line.unit,
+    ...(pack?{packNote:pack.note}:{}),
     statusLabel:statusParts.join(' · '),
     statusTone,
     issueTheme,

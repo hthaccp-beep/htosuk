@@ -96,7 +96,7 @@ const intro:Record<string,string>={
  manual:'The company HACCP food safety manual, linked to the forms that keep its records.',
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
- pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',
+ pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu.',
  scores:'How well checks are kept on time.',setup:'Equipment, checklists, schedules and draft limits.',
 };
 const ALERT_KEY='htos-kitchen-alerts';

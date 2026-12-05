@@ -6,6 +6,7 @@ export const matchEvidence = {
  invoice: 'Original invoice',
  label: 'Supplier pack label',
  specification: 'Supplier specification',
+ remembered: 'Pack size confirmed on an earlier invoice',
  other: 'Other evidence',
 } as const;
 export type MatchEvidence = keyof typeof matchEvidence;
@@ -30,5 +31,6 @@ export function invoiceMatchConfirmation(record:InvoiceCase,row:MatchedInvoiceRo
  const ready=!!line&&reconciled&&input.checked&&!!source&&(!needsNote||input.note.trim().length>=10)&&reason.length<=2000;
  return {comparison,figures,reconciled,needsNote,ready,payload:ready?{
   page:row.source.page,row:row.source.row,lineId:line!.id,quantity:figures!.quantity,unitPrice:figures!.unitPrice,reason,productConfirmed:true,
+  ...(!input.manual&&comparison?.canEnterPack&&Number(input.pack)>1?{pack:Number(input.pack)}:{}),
  }:undefined};
 }

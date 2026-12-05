@@ -19,6 +19,8 @@ import {LaterDeliveries} from './LaterDeliveries';
 import {Button,Heading,Tag,api,day,money} from './ui';
 import {Check,ChevronDown,ChevronUp,Copy,FileText,PanelRightClose,PanelRightOpen,X} from 'lucide-react';
 import './invoice-cases.css';
+import {documentDisplayName,documentDownloadName} from '../../shared/invoice-document-name';
+import {InvoiceCodeUpdate} from './InvoiceCodeUpdate';
 
 interface RowEdit {
  status?:string;
@@ -105,6 +107,10 @@ export function SimpleInvoiceTableWorkspace({
  const [selectedDocId,setSelectedDocId]=useState('');
  const [docPreview,setDocPreview]=useState<{id:string;url:string;name:string;mime:string}|null>(null);
  const [docLoading,setDocLoading]=useState(false);
+ // Cleaned-up scan the AI read (cropped + enhanced). Shown first; the original stays one click away.
+ const [docScan,setDocScan]=useState<{id:string;url:string}|null>(null);
+ const [docView,setDocView]=useState<'scan'|'original'>('scan');
+ const scanUrlRef=useRef('');
  const [docError,setDocError]=useState('');
  const [copiedRef,setCopiedRef]=useState(false);
  const [readingOpen,setReadingOpen]=useState(false);
@@ -224,7 +230,21 @@ export function SimpleInvoiceTableWorkspace({
     const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));
     if(docUrlRef.current)URL.revokeObjectURL(docUrlRef.current);
     docUrlRef.current=url;
-    setDocPreview({id:activeDocId,url,name:d.name,mime:d.mime});
+    const meta=record.documents.find(x=>x.id===activeDocId);
+    setDocPreview({id:activeDocId,url,name:meta?documentDownloadName(record,meta):d.name,mime:d.mime});
+    if(['image/jpeg','image/png'].includes(d.mime)){
+     requestRef.current({action:'invoice-case-preparation-scan',caseId:record.id,documentId:activeDocId})
+      .then((r:any)=>{
+       if(!active||!r?.scan)return;
+       const scanBytes=Uint8Array.from(atob(r.scan.base64),(c:string)=>c.charCodeAt(0));
+       const scanUrl=URL.createObjectURL(new Blob([scanBytes],{type:r.scan.mime}));
+       if(scanUrlRef.current)URL.revokeObjectURL(scanUrlRef.current);
+       scanUrlRef.current=scanUrl;
+       setDocScan({id:activeDocId,url:scanUrl});
+       setDocView('scan');
+      })
+      .catch(()=>{/* No cleaned-up scan: the original photo is shown. */});
+    }
    })
    .catch(e=>{if(active)setDocError((e as Error).message||'Could not open document preview.');})
    .finally(()=>{if(active)setDocLoading(false);});
@@ -237,6 +257,10 @@ export function SimpleInvoiceTableWorkspace({
   if(docUrlRef.current){
    URL.revokeObjectURL(docUrlRef.current);
    docUrlRef.current='';
+  }
+  if(scanUrlRef.current){
+   URL.revokeObjectURL(scanUrlRef.current);
+   scanUrlRef.current='';
   }
  },[]);
 
@@ -1011,7 +1035,7 @@ export function SimpleInvoiceTableWorkspace({
            <Field label="Invoice file">
             <select value={invoiceDocId} onChange={e=>{setInvoiceDocId(e.target.value);setDirty(true);}}>
              <option value="">Choose file</option>
-             {record.documents.filter(d=>d.kind==='INVOICE').map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+             {record.documents.filter(d=>d.kind==='INVOICE').map(d=><option key={d.id} value={d.id}>{documentDisplayName(record,d)}</option>)}
             </select>
            </Field>
           </div>
@@ -1091,12 +1115,13 @@ export function SimpleInvoiceTableWorkspace({
            run={run}
            act={act}
            onChanged={next=>{setRecord(next);syncFromRecord(next,true);setNotice('Reading saved as a draft — review highlighted items below.');}}
+           onJump={target=>{if(target==='UPLOAD'){setUploadOpen(true);window.setTimeout(()=>document.getElementById('ic-upload-drawer')?.scrollIntoView({behavior:'smooth',block:'start'}),40);}else jumpToTarget(target);}}
           />
          </div>
         )}
 
         {uploadOpen&&!locked&&!claim&&(
-         <div className="ic-simple-drawer">
+         <div id="ic-upload-drawer" className="ic-simple-drawer">
           <DocumentUpload compact onPendingChange={onUploadPending} record={record} run={run} kind="INVOICE" label="Add a later invoice"/>
          </div>
         )}
@@ -1194,6 +1219,7 @@ export function SimpleInvoiceTableWorkspace({
                 {r.codeDiffers&&r.receiveProductId!=='—'?` (${r.receiveProductId})`:''}
                </div>
               )}
+              {r.codeDiffers&&!locked&&(()=>{const line=record.lines.find(l=>l.id===r.lineId);return line?<InvoiceCodeUpdate productId={line.productId} supplierId={record.supplierId} oldCode={line.code} newCode={r.receiveProductId} disabled={busy} onUpdated={message=>{setNotice(message);setDirty(true);setEdits(prev=>({...prev,[r.id]:{...prev[r.id],mark:'DONE'}}));}}/>:null;})()}
              </div>
             </td>
 
@@ -1260,6 +1286,7 @@ export function SimpleInvoiceTableWorkspace({
               {Array.from(new Set([r.statusLabel,'Matched','AI matched (confirm)','Damage','Missing','Price','ID / Name','Out of stock','Hold'])).map(opt=><option key={opt} value={opt}>{opt}</option>)}
              </select>
              {r.mismatchReasons.length>0&&<div className="ic-simple-reason" style={{color:statusColor}}>{r.mismatchReasons.join(' · ')}</div>}
+             {r.packNote&&<div className="ic-simple-reason ic-simple-pack">{r.packNote}</div>}
             </td>
 
             <td className="ic-simple-ctr">
@@ -1580,7 +1607,7 @@ export function SimpleInvoiceTableWorkspace({
               <Field label="Credit document">
                <select value={creditDoc} onChange={e=>{setCreditDoc(e.target.value);setCreditDirty(true);}}>
                 <option value="">{preview?'Auto sample PDF/PNG on save':'Select document'}</option>
-                {record.documents.filter(d=>d.kind==='CREDIT').map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+                {record.documents.filter(d=>d.kind==='CREDIT').map(d=><option key={d.id} value={d.id}>{documentDisplayName(record,d)}</option>)}
                </select>
               </Field>
              </div>
@@ -1698,12 +1725,12 @@ export function SimpleInvoiceTableWorkspace({
     )}
    </div>
 
-   {showDocPane&&(
+   {showDocPane&&(()=>{const hasScan=!!docScan&&docScan.id===docPreview?.id&&docPreview?.mime!=='application/pdf';const scanShown=hasScan&&docView==='scan';return(
     <aside className="ic-simple-doc-pane" aria-label="Invoice document preview">
      <div className="ic-simple-doc-head">
       <div className="ic-simple-doc-title">
        <FileText size={16} aria-hidden="true"/>
-       <strong>{primaryDoc?.name||'Uploaded document'}</strong>
+       <strong title={primaryDoc?.name}>{primaryDoc?documentDisplayName(record,primaryDoc):'Uploaded document'}</strong>
       </div>
       <div className="ic-simple-doc-actions">
        {(invoiceRef.trim()||record.invoiceReference)&&(
@@ -1726,9 +1753,16 @@ export function SimpleInvoiceTableWorkspace({
          type="button"
          className={doc.id===activeDocId?'active':''}
          onClick={()=>setSelectedDocId(doc.id)}>
-         {doc.name}
+         {documentDisplayName(record,doc)}
         </button>
        ))}
+      </div>
+     )}
+
+     {hasScan&&(
+      <div className="ic-simple-doc-switcher" role="group" aria-label="Which picture to show">
+       <button type="button" className={scanShown?'active':''} aria-pressed={scanShown} onClick={()=>setDocView('scan')}>Cleaned-up scan</button>
+       <button type="button" className={!scanShown?'active':''} aria-pressed={!scanShown} onClick={()=>setDocView('original')}>Original photo</button>
       </div>
      )}
 
@@ -1738,17 +1772,19 @@ export function SimpleInvoiceTableWorkspace({
       {!docLoading&&!docError&&docPreview&&(
        docPreview.mime==='application/pdf'
         ? <iframe title={docPreview.name} src={docPreview.url} className="ic-simple-doc-frame"/>
-        : <img alt={docPreview.name} src={docPreview.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/>
+        : (scanShown
+         ? <img alt={`Cleaned-up scan of ${docPreview.name}`} src={docScan!.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/>
+         : <img alt={docPreview.name} src={docPreview.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/>)
       )}
      </div>
 
      {docPreview&&(
       <div className="ic-simple-doc-foot">
-       <a className="h-text-link" href={docPreview.url} download={docPreview.name}>Download original ({docPreview.name})</a>
+       <a className="h-text-link" href={docPreview.url} download={docPreview.name}>Download original file</a>
       </div>
      )}
     </aside>
-   )}
+   );})()}
   </div>
  </div>;
 }
