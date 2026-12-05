@@ -2,7 +2,7 @@ import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
-import {ChoiceTiles,FOOD_GROUPS,FoodPicker,PRODUCE_GROUPS,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
+import {ChoiceTiles,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
 import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
   type ReadingType,type Session,type ProbeOutcome,type ActionStage,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type ProcessKind,type ProcessLimits,type Review} from '../../shared/kitchen-safety';
@@ -269,9 +269,9 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
    <ReadingDial label={`pH ${PH_BUFFERS.acid} buffer reads`} unit="" value={value2} setValue={setValue2} lo={3} hi={5} start={PH_BUFFERS.acid} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.acid-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.acid+limits.phTolerance} limitText={limits.phTolerance==null?'No draft tolerance set':`${PH_BUFFERS.acid} ±${limits.phTolerance}`}/></div>
   <div className="lf-chips" role="radiogroup" aria-label="What happened to the meter?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
  else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
- else if(!rice&&!batch)steps.push({title:washing?'Pick the produce':'Pick the food',ready:!!product.trim(),hint:'Choose a food or type your own.',body:<>{correction}
-  {product&&<p className="lf-picked">Chosen: <strong>{product}</strong></p>}
-  <FoodPicker list={washing?'produce':parasite?'raw-fish':'food'} groups={washing?PRODUCE_GROUPS:parasite?FOOD_GROUPS.filter(g=>g.id==='fish'):undefined} value={product} onPick={setProduct}/></>});
+ // Owner, 5 Dec 2026: staff type the food name. The picture lists and options were too many and confusing.
+ else if(!rice&&!batch)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+  <Field label={washing?'Produce':'Food'}><input autoFocus required maxLength={120} value={product} onChange={e=>setProduct(e.target.value)} placeholder={washing?'e.g. Iceberg lettuce':parasite?'e.g. Salmon':'e.g. Chicken katsu'}/></Field></>});
  // Step 2: the reading.
  if(rice)steps.push({title:'Readings',ready:n!=null&&n2!=null&&!!batchNo.trim()&&!!session&&!!acidified&&!!method.trim()&&(!correcting||!!reason.trim()),hint:'Fill in the batch, session, times and both readings.',body:<>{correction}
   <div className="h-form-grid">
