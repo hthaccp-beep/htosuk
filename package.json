@@ -6,7 +6,7 @@
   "scripts": {
     "dev:menu": "vite --config vite.menu.config.ts",
     "build:menu": "tsc --noEmit && vite build --config vite.menu.config.ts",
-    "test:menu": "tsx --test tests/menu-recipes.test.ts tests/menu-access-guard.test.ts tests/menu-import.test.ts",
+    "test:menu": "tsx --test tests/menu-recipes.test.ts tests/menu-access-guard.test.ts tests/menu-import.test.ts tests/menu-costing.test.ts",
     "preview:menu": "tsx scripts/menu-preview-server.ts",
     "dev": "tsx server.ts",
     "dev:cloud": "tsx server.ts --cloud",

@@ -1814,7 +1814,7 @@
     },
     {
      "name": "1pc salmon sashimi",
-     "quantity": 15,
+     "quantity": 105,
      "unit": "",
      "sheetCost": 1.275
     },
@@ -1896,19 +1896,19 @@
    "ingredients": [
     {
      "name": "1pc hamachi sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 1.36
     },
     {
      "name": "1pc salmon sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.4857
     },
     {
      "name": "1pc tuna sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 1.08
     },
@@ -1987,7 +1987,7 @@
    "ingredients": [
     {
      "name": "1pc hamachi sashimi",
-     "quantity": 20,
+     "quantity": 100,
      "unit": "",
      "sheetCost": 3.4
     },
@@ -2066,7 +2066,7 @@
    "ingredients": [
     {
      "name": "1pc tuna sashimi",
-     "quantity": 20,
+     "quantity": 100,
      "unit": "",
      "sheetCost": 2.7
     },
@@ -2145,7 +2145,7 @@
    "ingredients": [
     {
      "name": "1pc salmon sashimi",
-     "quantity": 20,
+     "quantity": 100,
      "unit": "",
      "sheetCost": 1.2143
     },
@@ -2717,7 +2717,7 @@
    "ingredients": [
     {
      "name": "1 inari",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.1575
     },
@@ -3625,13 +3625,13 @@
    "ingredients": [
     {
      "name": "1 crab stick nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.2833
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -3708,13 +3708,13 @@
    "ingredients": [
     {
      "name": "1 chuka wakame gunkan",
-     "quantity": 10,
+     "quantity": 20,
      "unit": "",
      "sheetCost": 0.144
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -3791,13 +3791,13 @@
    "ingredients": [
     {
      "name": "1 inari pocket",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.315
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -3874,13 +3874,13 @@
    "ingredients": [
     {
      "name": "1 sushi ebi nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.64
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -3953,13 +3953,13 @@
    "ingredients": [
     {
      "name": "1 unagi nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 1.825
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -4034,13 +4034,13 @@
    "ingredients": [
     {
      "name": "1 ikura gunkan",
-     "quantity": 8,
+     "quantity": 16,
      "unit": "",
      "sheetCost": 0.8024
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -4116,13 +4116,13 @@
    "ingredients": [
     {
      "name": "1 tobiko gunkan",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.792
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -4199,13 +4199,13 @@
    "ingredients": [
     {
      "name": "1 tamago nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.2204
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.0445
     },
@@ -4286,13 +4286,13 @@
    "ingredients": [
     {
      "name": "1 Tako nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.8
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.0445
     },
@@ -4367,13 +4367,13 @@
    "ingredients": [
     {
      "name": "1 hamachi nigiri",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 1.02
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.0445
     },
@@ -4448,13 +4448,13 @@
    "ingredients": [
     {
      "name": "1 tuna nigiri",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.81
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.0445
     },
@@ -4529,13 +4529,13 @@
    "ingredients": [
     {
      "name": "1 salmon nigiri",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.3643
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.0445
     },
@@ -4612,67 +4612,67 @@
      "name": "nigiri salmon",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 0.2223
+     "sheetCost": 0.1821
     },
     {
      "name": "nigiri tuna",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.405
     },
     {
      "name": "nigiri hamachi",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.51
     },
     {
      "name": "nigiri unagi",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 0.68
+     "sheetCost": 0.9125
     },
     {
      "name": "nigiri rice",
-     "quantity": 15,
+     "quantity": 75,
      "unit": "",
-     "sheetCost": 0.4012
+     "sheetCost": 0.1111
     },
     {
      "name": "ikura gunkan",
      "quantity": 8,
      "unit": "",
-     "sheetCost": 0.01
+     "sheetCost": 0.4012
     },
     {
      "name": "crab stick nigiri",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 0.0439
+     "sheetCost": 0.1417
     },
     {
      "name": "gunkan rice",
      "quantity": 20,
      "unit": "",
-     "sheetCost": 0.0168
+     "sheetCost": 0.0296
     },
     {
      "name": "ginger",
      "quantity": 12,
      "unit": "",
-     "sheetCost": 0.035
+     "sheetCost": 0.0439
     },
     {
      "name": "wasabi",
      "quantity": 7,
      "unit": "",
-     "sheetCost": 2.0964
+     "sheetCost": 0.0168
     },
     {
      "name": "sushi soy sauce 15cc",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 2.1921
+     "sheetCost": 0.035
     }
    ],
    "packaging": [
@@ -4736,67 +4736,67 @@
      "name": "1 nigiri salmon",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1821
     },
     {
      "name": "1 nigiri tuna",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.405
     },
     {
      "name": "1 nigiri hamachi",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.51
     },
     {
      "name": "1 nigiri ebi",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.32
     },
     {
      "name": "1 nigiri egg",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1102
     },
     {
      "name": "1 nigiri unagi",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.9125
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 90,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1334
     },
     {
      "name": "1 tobiko gunkan",
      "quantity": 12,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.396
     },
     {
      "name": "1 gunkan rice",
      "quantity": 20,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0296
     },
     {
      "name": "1half nori",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0762
     },
     {
      "name": "1 hosomaki",
      "quantity": 80,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.1186
     }
    ],
    "packaging": [
@@ -4816,7 +4816,7 @@
      "name": "wasabi",
      "quantity": 7,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0168
     },
     {
      "name": "sushi soy sauce 15cc",
@@ -4880,39 +4880,39 @@
    "ingredients": [
     {
      "name": "salmon nigiri",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.3643
     },
     {
      "name": "1pc salmon sashimi",
-     "quantity": 20,
+     "quantity": 60,
      "unit": "",
      "sheetCost": 0.7286
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
-     "sheetCost": 2
+     "sheetCost": 0.0445
     },
     {
      "name": "1half nori",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.1524
     },
     {
      "name": "1 hosomaki rice",
      "quantity": 80,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1186
     },
     {
      "name": "1 salmon",
      "quantity": 16,
      "unit": "",
-     "sheetCost": 6
+     "sheetCost": 0.1943
     }
    ],
    "packaging": [
@@ -5011,7 +5011,7 @@
      "name": "inari /2",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0788
     },
     {
      "name": "half nori",
@@ -5021,33 +5021,33 @@
     },
     {
      "name": "nigiri rice",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
-     "sheetCost": 2
+     "sheetCost": 0.0445
     },
     {
      "name": "hosomaki rice",
      "quantity": 80,
      "unit": "",
-     "sheetCost": 6
+     "sheetCost": 0.1186
     },
     {
      "name": "1 pc",
-     "quantity": 13,
+     "quantity": 26,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.1989
     },
     {
      "name": "cucumer shreds",
      "quantity": 20,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.1003
     }
    ],
    "packaging": [
     {
      "name": "asparagus",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.51
     },
@@ -5132,37 +5132,37 @@
      "name": "1pc nigiri salmon",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1821
     },
     {
      "name": "1pc nigiri tuna",
      "quantity": 15,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.405
     },
     {
      "name": "1 nigiri ebi",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.32
     },
     {
      "name": "1 Tako nigiri",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.4
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 15,
+     "quantity": 60,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.0889
     },
     {
      "name": "1half nori",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 3
+     "sheetCost": 0.0762
     }
    ],
    "packaging": [
@@ -5268,7 +5268,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -5280,7 +5280,7 @@
     },
     {
      "name": "Ebi Tempura",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.4429
     },
@@ -5374,7 +5374,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.1899
     },
@@ -5498,13 +5498,13 @@
     },
     {
      "name": "avocado",
-     "quantity": 24,
+     "quantity": 48,
      "unit": "",
      "sheetCost": 0.3038
     },
     {
      "name": "1 egg",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.2204
     },
@@ -5599,7 +5599,7 @@
     },
     {
      "name": "1 inari",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.1575
     },
@@ -5611,7 +5611,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 24,
+     "quantity": 48,
      "unit": "",
      "sheetCost": 0.3038
     },
@@ -5719,7 +5719,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.1519
     },
@@ -5826,31 +5826,31 @@
     },
     {
      "name": "1 egg",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.2204
     },
     {
      "name": "avocado",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.1519
     },
     {
      "name": "takuan",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.3333
     },
     {
      "name": "Kanyo",
-     "quantity": 13,
+     "quantity": 26,
      "unit": "",
      "sheetCost": 0.1989
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -5862,7 +5862,7 @@
     },
     {
      "name": "crab stick",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.2833
     },
@@ -6146,7 +6146,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.1519
     },
@@ -6419,7 +6419,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.1519
     },
@@ -6556,13 +6556,13 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
     {
      "name": "avocado",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2532
     },
@@ -6656,11 +6656,11 @@
      "name": "1 uramaki rice",
      "quantity": 130,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.1926
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -6672,25 +6672,25 @@
     },
     {
      "name": "avocado",
-     "quantity": 50,
+     "quantity": 100,
      "unit": "",
      "sheetCost": 0.6329
     },
     {
      "name": "1 salmon uramaki",
-     "quantity": 20,
+     "quantity": 60,
      "unit": "",
      "sheetCost": 0
     },
     {
      "name": "1 tuna uramaki",
-     "quantity": 20,
+     "quantity": 60,
      "unit": "",
      "sheetCost": 1.62
     },
     {
      "name": "1 sushi ebi",
-     "quantity": 1,
+     "quantity": 3,
      "unit": "",
      "sheetCost": 0.96
     },
@@ -6830,19 +6830,19 @@
     },
     {
      "name": "1pc Kanyo",
-     "quantity": 13,
+     "quantity": 26,
      "unit": "",
      "sheetCost": 0.1989
     },
     {
      "name": "asparagus",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.51
     },
     {
      "name": "avocado",
-     "quantity": 12,
+     "quantity": 24,
      "unit": "",
      "sheetCost": 0.1519
     },
@@ -8651,7 +8651,7 @@
      "name": "Fried Rice Powder",
      "quantity": null,
      "unit": "",
-     "sheetCost": 0
+     "sheetCost": null
     },
     {
      "name": "Egg",
@@ -9978,7 +9978,7 @@
      "name": "Asahi",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 330
+     "sheetCost": null
     }
    ],
    "packaging": [],
@@ -10007,7 +10007,7 @@
    "ingredients": [
     {
      "name": "Green Tea",
-     "quantity": 1,
+     "quantity": 250,
      "unit": "",
      "sheetCost": 0
     }
@@ -10038,7 +10038,7 @@
    "ingredients": [
     {
      "name": "Jasmine Tea",
-     "quantity": 1,
+     "quantity": 250,
      "unit": "",
      "sheetCost": 0
     }
@@ -10108,7 +10108,7 @@
    "ingredients": [
     {
      "name": "Yuzu Soda",
-     "quantity": 1,
+     "quantity": 50,
      "unit": "",
      "sheetCost": 0
     },
@@ -10338,7 +10338,7 @@
    "ingredients": [
     {
      "name": "apple",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.4615
     }
@@ -10369,7 +10369,7 @@
    "ingredients": [
     {
      "name": "orang",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.8333
     }
@@ -10412,7 +10412,7 @@
     },
     {
      "name": "cucumer",
-     "quantity": 1,
+     "quantity": 120,
      "unit": "",
      "sheetCost": 0.602
     }
@@ -10449,7 +10449,7 @@
     },
     {
      "name": "Carrot",
-     "quantity": 1,
+     "quantity": 250,
      "unit": "",
      "sheetCost": 0.225
     }
@@ -11558,40 +11558,34 @@
    ],
    "ingredients": [
     {
-     "name": "oyster sauce",
-     "quantity": null,
-     "unit": "",
-     "sheetCost": 454
-    },
-    {
      "name": "G/B Veg Mushroom Oyster Sauce",
      "quantity": 3400,
      "unit": "ml",
-     "sheetCost": 600
+     "sheetCost": 10.8333
     },
     {
      "name": "Fried Galic",
      "quantity": 250,
      "unit": "g",
-     "sheetCost": 400
+     "sheetCost": 2.125
     },
     {
      "name": "Sugar",
      "quantity": 600,
      "unit": "g",
-     "sheetCost": 160
+     "sheetCost": 0.552
     },
     {
      "name": "Msg",
      "quantity": 60,
      "unit": "g",
-     "sheetCost": 500
+     "sheetCost": 0.1117
     },
     {
      "name": "chicken powder",
      "quantity": 40,
      "unit": "g",
-     "sheetCost": 700
+     "sheetCost": 0.1283
     },
     {
      "name": "oil",
@@ -11915,7 +11909,7 @@
   },
   {
    "code": "P-S1-SAUCE",
-   "name": "S1 sauce",
+   "name": "S1 Sauce",
    "kind": "preparation",
    "category": "Sauces and preparations",
    "description": "",
@@ -11923,21 +11917,69 @@
    "dietary": [],
    "menuAllergens": [],
    "sources": [
-    "Cost Of HT - 02-2026.xlsx · Salad!C12"
+    "Cost Of HT - 02-2026.xlsx · Suace!C159"
    ],
    "ingredients": [
     {
-     "name": "1 Tako nigiri",
-     "quantity": 1,
-     "unit": "each",
-     "sheetCost": 0.4
+     "name": "Kikkoman",
+     "quantity": 1600,
+     "unit": "ml",
+     "sheetCost": 3.4667
+    },
+    {
+     "name": "Mirin",
+     "quantity": 1400,
+     "unit": "ml",
+     "sheetCost": 3.3444
+    },
+    {
+     "name": "Vinegar",
+     "quantity": 1600,
+     "unit": "ml",
+     "sheetCost": 2.0728
+    },
+    {
+     "name": "Onion",
+     "quantity": 700,
+     "unit": "g",
+     "sheetCost": 0.6176
+    },
+    {
+     "name": "Garlic",
+     "quantity": 10,
+     "unit": "g",
+     "sheetCost": 0.041
+    },
+    {
+     "name": "Saseme Seed",
+     "quantity": 80,
+     "unit": "g",
+     "sheetCost": 0.42
+    },
+    {
+     "name": "Olive Oil",
+     "quantity": 750,
+     "unit": "ml",
+     "sheetCost": 2.2485
+    },
+    {
+     "name": "Saseme Oil",
+     "quantity": 45,
+     "unit": "ml",
+     "sheetCost": 0.2137
+    },
+    {
+     "name": "Sugar",
+     "quantity": 300,
+     "unit": "g",
+     "sheetCost": 0.276
     }
    ],
    "packaging": [],
    "flags": [
     "Preparation read from the sauce sheet. Check quantities, yield and costs against the spreadsheet."
    ],
-   "sheetTotal": 1.7266772593055066,
+   "sheetTotal": 12.70080816993464,
    "pdfPhoto": false
   },
   {
@@ -11954,40 +11996,28 @@
    ],
    "ingredients": [
     {
-     "name": "Garlic",
-     "quantity": null,
-     "unit": "",
-     "sheetCost": 160
-    },
-    {
      "name": "Miso Paste",
      "quantity": 400,
      "unit": "g",
-     "sheetCost": 100
+     "sheetCost": 0.63
     },
     {
      "name": "Mirin",
      "quantity": 250,
      "unit": "ml",
-     "sheetCost": 3
+     "sheetCost": 0.5972
     },
     {
      "name": "Hodachi",
      "quantity": 30,
      "unit": "g",
-     "sheetCost": 4
+     "sheetCost": 0.444
     },
     {
      "name": "Water",
      "quantity": 6000,
      "unit": "ml",
-     "sheetCost": 4
-    },
-    {
-     "name": "Curry Powder",
-     "quantity": null,
-     "unit": "",
-     "sheetCost": 20
+     "sheetCost": 0
     }
    ],
    "packaging": [],
@@ -12281,19 +12311,19 @@
      "name": "water",
      "quantity": 20000,
      "unit": "ml",
-     "sheetCost": 500
+     "sheetCost": 20
     },
     {
      "name": "Soy Sauce",
      "quantity": 500,
      "unit": "ml",
-     "sheetCost": 500
+     "sheetCost": 1.0833
     },
     {
      "name": "Sugar",
      "quantity": 180,
      "unit": "g",
-     "sheetCost": 200
+     "sheetCost": 0.1656
     }
    ],
    "packaging": [],
@@ -12772,7 +12802,7 @@
      "name": "1 half nori",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0762
     },
     {
      "name": "1 temaki rice",
@@ -12788,7 +12818,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -12864,7 +12894,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -12934,7 +12964,7 @@
     },
     {
      "name": "avocado",
-     "quantity": 15,
+     "quantity": 30,
      "unit": "",
      "sheetCost": 0.1899
     },
@@ -12946,7 +12976,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -13012,7 +13042,7 @@
      "name": "1 half nori",
      "quantity": 1,
      "unit": "",
-     "sheetCost": 1
+     "sheetCost": 0.0762
     },
     {
      "name": "1 temaki rice",
@@ -13028,7 +13058,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -13104,7 +13134,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -13180,7 +13210,7 @@
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -13250,13 +13280,13 @@
     },
     {
      "name": "avocado",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2532
     },
     {
      "name": "cucumer shreds",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.2007
     },
@@ -13314,13 +13344,13 @@
    "ingredients": [
     {
      "name": "1 kani gunkan",
-     "quantity": 8,
+     "quantity": 16,
      "unit": "",
      "sheetCost": 1.25
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -13372,13 +13402,13 @@
    "ingredients": [
     {
      "name": "1 hokkigai nigiri",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.5455
     },
     {
      "name": "1 nigiri rice",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.0593
     },
@@ -13430,7 +13460,7 @@
    "ingredients": [
     {
      "name": "1pc surf clam",
-     "quantity": 1,
+     "quantity": 5,
      "unit": "",
      "sheetCost": 1.3636
     },
@@ -13482,31 +13512,31 @@
    "ingredients": [
     {
      "name": "1pc hamachi sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 1.36
     },
     {
      "name": "1pc salmon sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 0.4857
     },
     {
      "name": "1pc tuna sashimi",
-     "quantity": 20,
+     "quantity": 40,
      "unit": "",
      "sheetCost": 1.08
     },
     {
      "name": "1pc surf clam",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.5455
     },
     {
      "name": "1pc scallop",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.4435
     },
@@ -13868,7 +13898,7 @@
    "ingredients": [
     {
      "name": "1 inari",
-     "quantity": 1,
+     "quantity": 2,
      "unit": "",
      "sheetCost": 0.1575
     },
@@ -14920,7 +14950,7 @@
    "ingredients": [
     {
      "name": "Genmaicha",
-     "quantity": 1,
+     "quantity": 250,
      "unit": "",
      "sheetCost": 0
     }

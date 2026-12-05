@@ -10,7 +10,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStor
 import { HashRouter, Route, Routes, Navigate, useNavigate, useLocation, Link } from 'react-router-dom';
 import { onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { LayoutGrid, ShoppingBag, ClipboardList, ClipboardCheck, Truck, TrendingUp, LineChart, Settings2, PanelLeftOpen, PanelLeftClose, LogOut, Menu, X, Printer, Thermometer, Boxes, ArrowUpRight, ArrowRight, Check, CircleHelp, Wrench, BookOpen, CookingPot, CalendarCheck, TriangleAlert, Star, FolderOpen, ShieldCheck, FileText, Repeat2, LayoutDashboard, Snowflake, BookCheck, Trash2 } from 'lucide-react';
+import { LayoutGrid, ShoppingBag, ClipboardList, ClipboardCheck, Truck, TrendingUp, LineChart, Settings2, PanelLeftOpen, PanelLeftClose, LogOut, Menu, X, Printer, Thermometer, Boxes, ArrowUpRight, ArrowRight, Check, CircleHelp, Wrench, BookOpen, CookingPot, CalendarCheck, TriangleAlert, Star, FolderOpen, ShieldCheck, FileText, Repeat2, LayoutDashboard, Snowflake, BookCheck, Trash2, PoundSterling } from 'lucide-react';
 import { auth, db } from '../../firebase-config';
 import { useAppStore, can, canApproveCredits } from '../../store';
 import { useAutoLogout } from '../../hooks/useAutoLogout';
@@ -109,7 +109,7 @@ export function Workspace() {
   type MenuItem={to:string;label:string;short?:string;icon:React.ElementType;active:boolean;group?:string};
   const at=(path:string)=>location.pathname===path;
   const workspaceMenu:MenuItem[]=current==='kitchen'?KITCHEN_SECTIONS.filter(t=>!t.permission||can(user,t.permission as Permission)).map(t=>({to:kitchenLink(t.id),label:t.label,group:KITCHEN_GROUPS[t.group],short:t.id==='today'?'Daily':t.id==='forms'?'Forms':t.id==='record'?'Temps':t.id==='actions'?'Actions':undefined,icon:kitchenIcons[t.id]||CalendarCheck,active:at('/kitchen')&&(params.get('tab')||KITCHEN_HOME_TAB)===t.id}))
-    :current==='menu'?MENU_SECTIONS.map(m=>({to:'/menu?kind='+m.id,label:m.label,short:m.id==='dish'?'Dishes':'Preparations',icon:m.id==='dish'?BookOpen:CookingPot,active:at('/menu')&&(params.get('kind')||'dish')===m.id}))
+    :current==='menu'?MENU_SECTIONS.filter(m=>!('permission' in m)||can(user,m.permission as Permission)).map(m=>({to:'/menu?kind='+m.id,label:m.label,short:m.id==='dish'?'Dishes':m.id==='costing'?'Costing':'Preparations',icon:m.id==='dish'?BookOpen:m.id==='costing'?PoundSterling:CookingPot,active:at('/menu')&&(params.get('kind')||'dish')===m.id}))
     :current==='orders'?availableNavigation.map(n=>({to:n.path,label:n.path==='/stock'&&wasteInHaccp(user?.role)?'Stock':n.label,icon:n.icon,active:at(n.path)}))
     :workspaces.map(id=>({to:WORKSPACES[id].home,label:WORKSPACES[id].name,icon:workspaceIcons[id],active:false}));
   const menuItems:MenuItem[]=[...workspaceMenu,...(can(user,'admin_access')&&!phone?[{to:'/settings',label:'Settings',icon:Settings2,active:at('/settings')}]:[])];

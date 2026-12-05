@@ -5,6 +5,7 @@ import {dishAllergenSummary, MENU_ALLERGENS, type AllergenSource, type ProductAl
 import {hasSupplierScope, assignedBranches} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {menuImportAction} from './menu-import.ts';
+import {menuCostingAction} from './menu-costing.ts';
 import {MenuError, menuId, textValue, validateRecipe, validateSpecification, validateAllergenReview, digest} from './menu-validation.ts';
 
 const recipes = 'menu_recipes';
@@ -111,6 +112,7 @@ function reopen(ctx: Context, list: Recipe[], reason: string, skip = '') {
 
 export async function menuAction(db: Firestore, uid: string, body: any) {
   if (body && (body.action === 'menu-import-preview' || body.action === 'menu-import-run')) return menuImportAction(db, uid, body);
+  if (body && typeof body.action === 'string' && (body.action.startsWith('menu-costing-') || body.action.startsWith('menu-ingredient'))) return menuCostingAction(db, uid, body);
   const supported = ['menu-bootstrap','menu-list','menu-get','menu-products','menu-save','menu-approve','menu-history','menu-spec-list','menu-spec-upload','menu-spec-download',
     'menu-review-get','menu-review-save','menu-allergen-approve'];
   if (!body || !supported.includes(body.action)) throw new MenuError('Unknown Menu & Recipes action.');

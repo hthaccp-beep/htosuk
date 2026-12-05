@@ -19,9 +19,10 @@ const data = new Map<string, any>(Object.entries({
   'settings/role_permissions': {map:{}},
   'suppliers/demo-frozen': {name:'Demo Frozen Foods (preview)', active:true},
   'suppliers/demo-dry': {name:'Demo Dry Goods (preview)', active:true},
-  'products/demo-chicken': {name:'Demo breaded chicken fillet (preview)', itemCode:'DEMO-CHK', supplierId:'demo-frozen', active:true, packSize:'5 × 2 kg', allowedBranchIds:[]},
-  'products/demo-rice': {name:'Demo plain rice (preview)', itemCode:'DEMO-RICE', supplierId:'demo-dry', active:true, packSize:'20 kg', allowedBranchIds:[]},
-  'products/demo-curry': {name:'Demo curry sauce mix (preview)', itemCode:'DEMO-CURRY', supplierId:'demo-dry', active:true, packSize:'1 kg', allowedBranchIds:[]},
+  'products/demo-chicken': {name:'Demo breaded chicken fillet (preview)', itemCode:'DEMO-CHK', supplierId:'demo-frozen', active:true, packSize:'5 × 2 kg', casePrice:42, packPrice:8.6, allowedBranchIds:[]},
+  'products/demo-rice': {name:'Demo plain rice (preview)', itemCode:'DEMO-RICE', supplierId:'demo-dry', active:true, packSize:'20 kg', casePrice:31.5, packPrice:31.5, allowedBranchIds:[]},
+  'products/demo-curry': {name:'Demo curry sauce mix (preview)', itemCode:'DEMO-CURRY', supplierId:'demo-dry', active:true, packSize:'1 kg', casePrice:54, packPrice:9, allowedBranchIds:[]},
+  'products/demo-salmon': {name:'Demo salmon fillet (preview)', itemCode:'DEMO-SAL', supplierId:'demo-frozen', active:true, packSize:'1 kg', casePrice:19.8, packPrice:19.8, allowedBranchIds:[]},
 }));
 const {db} = createFakeDb(data);
 let n = 0;

@@ -11,7 +11,7 @@ const params=new URLSearchParams(location.search);
 const people:Record<string,{displayName:string;permissions:string[]}>={
   chef:{displayName:'Preview chef',permissions:['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens']},
   manager:{displayName:'Preview manager',permissions:['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens']},
-  owner:{displayName:'Preview owner',permissions:['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens']},
+  owner:{displayName:'Preview owner',permissions:['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens','view_prices']},
   viewer:{displayName:'Preview viewer',permissions:['view_menu_recipes']}
 };
 const asked=params.get('as')||'';const uid=asked in people?asked:'chef';
