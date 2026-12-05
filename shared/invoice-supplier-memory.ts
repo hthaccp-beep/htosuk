@@ -14,6 +14,8 @@ export interface InvoiceSupplierMemoryEntry {
  productName:string;
  by:string;
  at:string;
+ /** Pack size Accounts confirmed: how many invoice units make one ordered unit (e.g. 20 Packet per Box). */
+ perOrderUnit?:number;
 }
 
 export const SUPPLIER_MEMORY_LIMIT=600;
@@ -73,12 +75,26 @@ export function rememberedFor(record:Pick<InvoiceCase,'extraction'>,row:Pick<Ext
  return supplierMemory(record).find(e=>keys.includes(e.key)&&e.productId===line.productId&&e.orderUnit===line.unit&&e.invoiceUnit===unitKey(row.unit));
 }
 
-export function rememberWording(list:InvoiceSupplierMemoryEntry[],row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'|'name'>,by:string,at:string){
+export function rememberWording(list:InvoiceSupplierMemoryEntry[],row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'|'name'>,by:string,at:string,perOrderUnit?:number){
  const keys=memoryKeys(row);
- const fresh=keys.map(key=>({key,productId:line.productId,orderUnit:line.unit,invoiceUnit:unitKey(row.unit),wording:row.description.slice(0,200),productName:line.name.slice(0,200),by,at}));
+ const pack=validPack(perOrderUnit)?{perOrderUnit}:{};
+ const fresh=keys.map(key=>({key,productId:line.productId,orderUnit:line.unit,invoiceUnit:unitKey(row.unit),wording:row.description.slice(0,200),productName:line.name.slice(0,200),by,at,...pack}));
  // A key now points to one product and unit only; the newest confirmation wins.
  const kept=list.filter(e=>!keys.includes(e.key));
  return [...fresh,...kept].slice(0,SUPPLIER_MEMORY_LIMIT);
+}
+
+const validPack=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>1&&n<=100000;
+
+/**
+ * Pack size Accounts confirmed before for this supplier wording, product and pair of units, e.g. 20 when
+ * the supplier bills "Packet" and HTOS orders "Box". Only a saved Accounts confirmation creates one.
+ */
+export function rememberedPackSize(record:Pick<InvoiceCase,'extraction'>,row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'>):number|undefined{
+ if(!unitKey(row.unit)||sameUnit(row.unit,line.unit))return undefined;
+ const keys=memoryKeys(row);
+ const found=supplierMemory(record).find(e=>keys.includes(e.key)&&e.productId===line.productId&&unitKey(e.orderUnit)===unitKey(line.unit)&&e.invoiceUnit===unitKey(row.unit)&&validPack(e.perOrderUnit));
+ return found?.perOrderUnit;
 }
 
 export function forgetWording(list:InvoiceSupplierMemoryEntry[],key:string){
@@ -90,5 +106,5 @@ export function forgetWording(list:InvoiceSupplierMemoryEntry[],key:string){
 
 export function sanitiseMemory(value:unknown):InvoiceSupplierMemoryEntry[]{
  if(!Array.isArray(value))return [];
- return value.filter(validEntry).slice(0,SUPPLIER_MEMORY_LIMIT).map(e=>({key:String(e.key).slice(0,300),productId:String(e.productId).slice(0,128),orderUnit:String(e.orderUnit).slice(0,60),invoiceUnit:String(e.invoiceUnit).slice(0,60),wording:String(e.wording||'').slice(0,200),productName:String(e.productName||'').slice(0,200),by:String(e.by||''),at:String(e.at||'')}));
+ return value.filter(validEntry).slice(0,SUPPLIER_MEMORY_LIMIT).map(e=>({key:String(e.key).slice(0,300),productId:String(e.productId).slice(0,128),orderUnit:String(e.orderUnit).slice(0,60),invoiceUnit:String(e.invoiceUnit).slice(0,60),wording:String(e.wording||'').slice(0,200),productName:String(e.productName||'').slice(0,200),by:String(e.by||''),at:String(e.at||''),...(validPack(e.perOrderUnit)?{perOrderUnit:e.perOrderUnit}:{})}));
 }

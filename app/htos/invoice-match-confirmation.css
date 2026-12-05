@@ -15,3 +15,6 @@
 .ic-match-save{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
 .ic-match-save .h-button{min-height:44px}.ic-match-manual p{font-size:14px}
 @media(max-width:600px){.ic-match-comparison{gap:10px}.ic-match-comparison strong{font-size:15px}.ic-match-save{display:grid;gap:8px}.ic-match-save .h-button{width:100%}.ic-match-manual .ic-match-comparison{grid-template-columns:1fr}}
+.ic-match-saved-pack{border-color:#b9d3ad;background:#f1f7ec}
+.ic-match-saved-pack .h-button{justify-self:start;margin-top:6px}
+.ic-match-hint{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:#3d5a36;margin:4px 0 8px}
