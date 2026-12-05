@@ -17,6 +17,7 @@ function fixture() {
     'settings/role_permissions':{map:{}},
     'branches/b1':{name:'Test branch one',active:true},'branches/b2':{name:'Test branch two',active:true},
     'orders/o1':{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'},{productId:'p2',productNameSnapshot:'Test peas'}],manualItems:[{id:'m1',description:'Test manual item'}]},
+    'suppliers/s1':{name:'Synthetic supplier',active:true},
     'orders/o2':{status:'PLACED',branchId:'b2',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'}],manualItems:[]},
   }));
   const snapshot = (path:string) => ({id:path.split('/').at(-1),exists:data.has(path),data:()=>structuredClone(data.get(path))});
@@ -60,6 +61,11 @@ test('access: Kitchen Safety needs its own permissions and branch scope', async 
   await assert.rejects(f.run('owner',{action:'ks-unknown'}),/Unknown HACCP action/);
   const setup = await f.run('cook',{action:'ks-setup',branchId:'b1'});
   assert.deepEqual(setup.permissions,['view_kitchen_safety','record_kitchen_checks']);
+  // Setup guide step 3: no record yet, then the first record ticks it.
+  assert.equal(setup.hasRecords,false);
+  await f.temp('cook',3);
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).hasRecords,true);
+  assert.equal((await f.run('owner',{action:'ks-setup',branchId:'b2'})).hasRecords,false);
 });
 
 test('temperatures: draft limits flag exceptions, open a corrective action, and never claim a pass', async () => {
@@ -154,6 +160,24 @@ test('review is separate from the record and cannot be repeated; closing an acti
   assert.deepEqual(closed.action.events.map((e:any)=>e.kind),['OPENED','NOTE','STAGE','CLOSED']);
   const audits = [...f.data.keys()].filter(k=>k.startsWith('_audit_logs/')).map(k=>f.data.get(k).action);
   assert.ok(audits.includes('KS_RECORD_REVIEWED') && audits.includes('KS_ACTION_CLOSED') && audits.includes('KS_EQUIPMENT_ADDED'));
+});
+
+test('delivery not ordered in HTOS: pick the supplier, staff name each item, stays off any order (Leafe-style)', async () => {
+  const f = fixture();
+  await f.run('owner',{action:'ks-limits-save',expectedVersion:0,chilledMax:5,frozenMax:-15});
+  await assert.rejects(f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b2'}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-delivery-get',supplierId:'nope',branchId:'b1'}),{status:404});
+  const empty = await f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b1'});
+  assert.equal(empty.unplanned,true); assert.equal(empty.supplierName,'Synthetic supplier'); assert.equal(empty.records.length,0);
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'u0',supplierId:'s1',branchId:'b1',observedAt:NOW,lines:[{name:'',storage:'CHILLED',reading:3}]}),/name/);
+  const saved = await f.run('cook',{action:'ks-delivery-record',requestId:'u1',supplierId:'s1',branchId:'b1',observedAt:NOW,
+    lines:[{lineId:'x9',name:'Salmon fillets',storage:'CHILLED',reading:3},{name:'Prawns',storage:'FROZEN',reading:-10}],immediateAction:'Put the prawns back in the freezer and told the manager'});
+  assert.equal(saved.record.orderId||'','');
+  assert.equal(saved.record.delivery.unplanned,true); assert.equal(saved.record.delivery.supplierId,'s1');
+  assert.deepEqual(saved.record.delivery.lines.map((l:any)=>[l.lineId,l.name,l.exception]),[['u1','Salmon fillets',false],['u2','Prawns',true]]);
+  assert.ok(f.data.get(`ks_actions/${saved.record.actionId}`));
+  const after = await f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b1'});
+  assert.equal(after.records.length,1);
 });
 
 test('delivery temperatures: captured once against the order, names come from the order, storage is remembered', async () => {
@@ -293,6 +317,38 @@ test('documents: real file types only, versioned, branch scoped', async () => {
   assert.equal(list.documents.length,2);
   const got = await f.run('cook',{action:'ks-doc-download',id:v2.document.id});
   assert.equal(got.base64,pdf);
+  const own = await f.run('manager',{action:'ks-doc-upload',requestId:'u4',title:'Sushi bar SOP',category:'  Sushi   bar ',fileName:'sop.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  assert.equal(own.document.category,'Sushi bar');
+});
+
+test('EHO report: no fake 100% when nothing is recorded, then counts, failures and actions', async () => {
+  const f = fixture();
+  await assert.rejects(f.run('cook',{action:'ks-eho',branchId:'b1'}),{status:403});
+  const empty = await f.run('manager',{action:'ks-eho',branchId:'b1',period:'3'});
+  assert.equal(empty.scores.withinLimits,null);
+  assert.equal(empty.rows.find((r:any)=>r.key==='temps').withinLimits,null);
+  assert.equal(empty.from,'2026-09-03'); assert.equal(empty.to,'2026-12-02');
+  await f.fridge();
+  await f.temp('cook',3);
+  await f.temp('cook',9,{immediateAction:'Moved stock to the spare fridge'});
+  const rep = await f.run('manager',{action:'ks-eho',branchId:'b1',period:'year'});
+  const temps = rep.rows.find((r:any)=>r.key==='temps');
+  assert.equal(temps.records,2); assert.equal(temps.flagged,1); assert.equal(temps.withinLimits,50);
+  assert.equal(rep.failures.length,1); assert.ok(rep.failures[0].action);
+  assert.equal(rep.issuesByDay['2026-12-02'],1);
+  assert.equal(rep.scores.openActions,1);
+});
+
+test('missed records: last 7 days with the scheduled checks never recorded', async () => {
+  const f = fixture();
+  await f.fridge();
+  await f.checklist();
+  await f.temp('cook',3,{slot:'e:eq1:Morning'});
+  const missed = await f.run('cook',{action:'ks-missed',branchId:'b1'});
+  assert.equal(missed.days.length,7);
+  assert.equal(missed.days.at(-1).date,'2026-12-02');
+  assert.deepEqual(missed.days.at(-1).missed.map((t:any)=>t.title),['Opening checks']);
+  assert.ok(missed.days[0].missed.length>=1);
 });
 
 test('allergen matrix: blank or unreviewed allergen data shows as unknown, never free from', async () => {

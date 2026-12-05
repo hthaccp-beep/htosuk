@@ -178,3 +178,91 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-cert-alert ul{margin:6px 0;padding-left:18px}
 .ks-cert-alert small{display:block}
 .ks-docs li>div:first-child .h-tag+.h-tag{margin-left:6px}
+/* Setup guide: set up fridges, set up checklists, take the first record (owner, 5 Dec 2026). */
+.ks-guide{background:#fff;border:1.5px solid #cfd8c5;border-radius:16px;padding:18px 22px;margin:0 0 18px}
+.ks-guide-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ks-guide-head h2{margin:2px 0 4px;font-size:20px;color:var(--forest)}
+.ks-guide-head p{margin:0;color:var(--muted);font-size:13px}
+.ks-guide-head .ks-guide-eyebrow{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+.ks-guide-bar{height:6px;background:#e3e8dc;border-radius:999px;margin:14px 0 6px;overflow:hidden}
+.ks-guide-bar span{display:block;height:100%;background:var(--green);border-radius:999px;transition:width .3s}
+.ks-guide-steps{list-style:none;margin:0;padding:0}
+.ks-guide-steps li{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid #edf0e8}
+.ks-guide-steps li:first-child{border-top:0}
+.ks-guide-steps li>div{flex:1;min-width:0}
+.ks-guide-steps strong{display:block;font-size:15px;color:var(--forest)}
+.ks-guide-steps small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.ks-guide-num{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;border:2px solid #cfd8c5;color:var(--muted);background:#fff}
+.ks-guide-steps li.on .ks-guide-num{border-color:var(--green);color:var(--forest);background:#eef3e6}
+.ks-guide-steps li.done .ks-guide-num{border-color:var(--green);background:var(--green);color:#fff}
+.ks-guide-steps li.done strong{color:var(--muted)}
+.ks-guide-steps button{min-height:44px;flex:none}
+@media(max-width:600px){.ks-guide{padding:16px}.ks-guide-steps li{flex-wrap:wrap}.ks-guide-steps li>button{margin-left:48px;width:calc(100% - 48px)}}
+.ks-guide-title{margin:2px 0 6px;font-size:20px;color:var(--forest)}
+/* Routine set-up from inside the routine (Leafe flow, owner 5 Dec 2026). */
+.rt-tiles .lf-tile{position:relative}
+.rt-cog{position:absolute;right:10px;bottom:10px;width:40px;height:40px;border:0;border-radius:50%;background:#fff;font-size:22px;line-height:1;cursor:pointer;color:var(--forest)}
+.rt-cog:hover{background:#eef3e6}
+.rt-tasks{list-style:none;margin:8px 0 10px;padding:0;display:grid;gap:8px}
+.rt-tasks li{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #dfe5d6;border-radius:12px;padding:10px 12px;min-height:60px}
+.rt-tasks li.dragging{opacity:.5}
+.rt-tasks li[draggable=true]{cursor:grab}
+.rt-num{flex:none;min-width:58px;font-weight:700;color:var(--forest);font-size:14px}
+.rt-label{flex:1;min-width:0;font-size:15px}.rt-label small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.rt-edit{flex:1;min-width:0}.rt-edit input{width:100%;min-height:44px;font-size:15px}
+.rt-fridge{flex:1;min-width:0;display:grid;gap:8px}
+.rt-toggle{display:inline-flex;background:#eef1ea;border-radius:10px;padding:3px;gap:3px}
+.rt-toggle button{border:0;background:none;border-radius:8px;padding:8px 18px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;min-height:36px}
+.rt-toggle button.on{background:#fff;color:var(--forest);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.rt-move{display:inline-flex;gap:2px}.rt-move button{border:1px solid #dfe5d6;background:#fff;border-radius:8px;width:34px;height:34px;cursor:pointer;color:var(--forest)}
+.rt-move button:disabled{opacity:.35;cursor:default}
+.rt-save{width:100%;min-height:52px;font-size:16px}
+.rt-tiles{grid-template-columns:1fr}
+.rt-tiles .lf-tile-main{min-height:190px;padding:18px 20px 56px;font-size:17px}
+.rt-tiles .lf-tile-main .lf-icon{order:2;align-self:center;font-size:60px;margin-top:6px}
+.rt-pick{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.rt-pick input{width:26px;height:26px;accent-color:var(--forest);flex:none}
+.rt-or{text-align:center;font-size:20px;margin:10px 0;color:var(--muted)}
+.rt-cook{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:16px}
+.rt-lists{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));margin-top:8px;margin-bottom:8px}
+.rt-lists .lf-tile-main{min-height:160px}
+.rt-big-icon{text-align:center;font-size:64px;margin:0 0 8px}
+.rt-new{justify-content:flex-end}
+.ks-item-name{display:flex;gap:6px;align-items:center}
+.ks-item-name input{min-width:0;flex:1}
+.ks-more-equipment{margin-top:16px}
+.ks-more-equipment summary{cursor:pointer;font-weight:600}
+.ks-more-equipment h4{margin:12px 0 4px}
+.ks-seg{display:inline-flex;border:1px solid var(--h-line,#d9ddd3);border-radius:999px;overflow:hidden}
+.ks-seg button{border:0;background:transparent;padding:8px 14px;font:inherit;cursor:pointer}
+.ks-seg button.on{background:#2d4a2b;color:#fff}
+.ks-week{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:16px 24px 0}
+.ks-week-day{display:flex;flex-direction:column;align-items:center;min-width:52px;padding:6px 8px;border:1px solid transparent;border-radius:12px;background:transparent;font:inherit;cursor:pointer}
+.ks-week-day small{font-size:12px;opacity:.7}
+.ks-week-day.on{background:#2d4a2b;color:#fff}
+.ks-week-day:disabled{opacity:.35;cursor:default}
+.ks-week-arrow{border:0;background:transparent;font-size:22px;cursor:pointer;padding:4px 8px}
+.ks-week .ks-date{margin-left:auto}
+.ks-missed .ks-card{margin-top:12px}
+.ks-missed-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ks-missed-head .h-button,.ks-missed-head button:last-child{margin-left:auto}
+.ks-folder-head{display:flex;align-items:center;gap:8px}
+.ks-folder-head h3{margin:0}
+.ks-week-day.on small{color:#fff;opacity:.85}
+.ks-eho-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px}
+.ks-eho-score{border:1px solid #d9ddd3;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:2px;background:#fff}
+.ks-eho-score strong{font-size:28px}
+.ks-eho-score small{color:#5b6555}
+.ks-eho-score.green strong{color:#2d6a2b}.ks-eho-score.amber strong{color:#9a6a00}.ks-eho-score.red strong{color:#b3261e}
+.ks-eho-cal{display:flex;flex-wrap:wrap;gap:18px}
+.ks-eho-month{min-width:210px}
+.ks-eho-grid{display:grid;grid-template-columns:repeat(7,28px);gap:3px;margin-top:6px}
+.ks-eho-grid small{text-align:center;opacity:.6}
+.ks-eho-grid .c{height:26px;border-radius:6px;font-size:11px;display:flex;align-items:center;justify-content:center;background:#eef2e8;position:relative}
+.ks-eho-grid .c.out{opacity:.3}
+.ks-eho-grid .c.i1{background:#f6c9c3}.ks-eho-grid .c.i3{background:#b3261e;color:#fff}
+.ks-eho-grid .c.m::after{content:'';position:absolute;bottom:2px;width:5px;height:5px;border-radius:50%;background:#6b7280}
+.ks-eho-legend .d{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin:0 4px 0 10px;background:#eef2e8}
+.ks-eho-legend .d.i1{background:#f6c9c3}.ks-eho-legend .d.i3{background:#b3261e}.ks-eho-legend .d.m{background:#6b7280;border-radius:50%;width:8px;height:8px}
+.ks-sideways{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0;padding:12px 14px;border:1px solid var(--h-line,#e2e2e2);border-radius:10px;background:var(--h-soft,#f7f7f5)}
+.ks-sideways p{margin:0;flex:1 1 260px}

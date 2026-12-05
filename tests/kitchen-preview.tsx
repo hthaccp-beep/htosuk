@@ -22,11 +22,13 @@ const data = new Map<string,any>(Object.entries({
   'settings/role_permissions':{map:{}},
   'branches/b1':{name:'Test branch',active:true},
   'branches/b2':{name:'Second test branch',active:true},
+  'branches/b3':{name:'New test branch',active:true},
   'menu_recipes/m1':{kind:'dish',name:'Test chicken katsu curry',code:'T01',category:'Mains',status:'approved',allergenStatus:'reviewed',allergenReviewedByName:'Preview owner',allergenReviewedAt:'2026-11-28T10:00:00.000Z',
     allergens:{'Cereals containing gluten':'CONTAINS',Eggs:'CONTAINS',Soya:'CONTAINS',Milk:'MAY_CONTAIN',Celery:'FREE',Crustaceans:'FREE',Fish:'FREE',Lupin:'FREE',Molluscs:'FREE',Mustard:'FREE','Tree nuts':'FREE',Peanuts:'FREE',Sesame:'MAY_CONTAIN',Sulphites:'FREE'}},
   'menu_recipes/m2':{kind:'dish',name:'Test salmon nigiri',code:'T02',category:'Sushi',status:'draft',allergenStatus:'not_reviewed',allergens:{Fish:'CONTAINS'}},
   'menu_recipes/m3':{kind:'dish',name:'Test edamame',code:'T03',category:'Sides',status:'approved',allergenStatus:'reviewed',allergenReviewedByName:'Preview owner',allergenReviewedAt:'2026-11-30T10:00:00.000Z',allergens:{Soya:'CONTAINS'}},
   'orders/o1':{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken thighs 2 kg'},{productId:'p2',productNameSnapshot:'Test frozen edamame 1 kg'},{productId:'p3',productNameSnapshot:'Test jasmine rice 20 kg'}],manualItems:[]},
+  'suppliers/s1':{name:'Synthetic supplier',active:true},'suppliers/s2':{name:'Test fishmonger',active:true},
 }));
 const snapshot = (path:string) => ({id:path.split('/').at(-1),exists:data.has(path),data:()=>structuredClone(data.get(path))});
 class Query { filters:Array<[string,unknown]>=[];count=1000; constructor(public path:string){}
@@ -100,8 +102,8 @@ async function seed(){
   await call({action:'ks-manual-approve',id:'team',expectedVersion:1,reviewDue:'2027-12-01'});
   clock = NOW;
 }
-useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,
-  orders:[{id:'o1',status:'PLACED',branchId:'b1',supplierNameSnapshot:'Synthetic supplier',createdAt:NOW,deliveryDate:NOW.slice(0,10),items:[{},{},{}],manualItems:[]}] as any});
+useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true},{id:'b3',name:'New test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,
+  suppliers:[{id:'s1',name:'Synthetic supplier',active:true},{id:'s2',name:'Test fishmonger',active:true}] as any,orders:[{id:'o1',status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',createdAt:NOW,deliveryDate:NOW.slice(0,10),items:[{},{},{}],manualItems:[]}] as any});
 const view = new URLSearchParams(location.search).get('view');
 const offline = new URLSearchParams(location.search).get('offline')==='1';
 seed().then(async()=>{

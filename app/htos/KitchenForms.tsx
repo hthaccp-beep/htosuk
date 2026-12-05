@@ -1,8 +1,8 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
-import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,SAFETY_NOTE} from './kitchenApi';
+import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
-import {ChoiceTiles,FOOD_GROUPS,FoodPicker,PRODUCE_GROUPS,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
+import {ChoiceTiles,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
 import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
   type ReadingType,type Session,type ProbeOutcome,type ActionStage,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type ProcessKind,type ProcessLimits,type Review} from '../../shared/kitchen-safety';
@@ -108,7 +108,7 @@ export function RecordBody({record}:{record:KitchenRecord}){
   {record.correctsRecordId&&<p className="h-notice">Correction of an earlier record. Reason: {record.correctionReason}</p>}
   {record.type==='TEMPERATURE'&&<p><strong>{record.equipment?.name}</strong>: {record.reading}°C{record.readingType?` (${readingTypes[record.readingType].toLowerCase()})`:''} · {limitLabel(record.equipment?.draftMin??null,record.equipment?.draftMax??null)} (as saved)</p>}
   {record.type==='CHECKLIST'&&<table className="h-table"><thead><tr><th>Check (version {record.checklist?.version})</th><th>Answer</th></tr></thead><tbody>{record.answers?.map(a=><tr key={a.itemId}><td>{a.section&&<small>{a.section}</small>}{a.label}</td><td>{a.answer==='YES_NO'?(a.value==='YES'?'Yes':a.value==='NO'?'No':'—'):a.value||'—'} {a.exception&&<Tag tone="red">Follow-up</Tag>}</td></tr>)}</tbody></table>}
-  {record.type==='DELIVERY_TEMPERATURE'&&<><p>Order {record.delivery?.orderId} · {record.delivery?.supplierName}{record.delivery?.probeName?` · Probe: ${record.delivery.probeName}`:''}</p>
+  {record.type==='DELIVERY_TEMPERATURE'&&<><p>{record.delivery?.unplanned?'Not ordered in HTOS':`Order ${record.delivery?.orderId}`} · {record.delivery?.supplierName}{record.delivery?.probeName?` · Probe: ${record.delivery.probeName}`:''}</p>
    <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Item</th><th>Storage</th><th className="number">Reading</th><th>Batch</th><th>Use-by</th><th>Packaging</th><th>Thawing</th><th>Decision</th></tr></thead><tbody>{record.delivery?.lines.map(l=><tr key={l.lineId}><td>{l.name}{l.exception&&<> <Tag tone="red">Follow-up</Tag></>}</td><td>{storageLabels[l.storage]}</td><td className="number">{l.reading}°C</td><td>{l.batch||'—'}</td><td>{l.useBy||'—'}</td><td>{l.packaging?packagingLabels[l.packaging]:'—'}</td><td>{l.thawing?thawingLabels[l.thawing]:'—'}</td><td>{l.decision?receiptDecisions[l.decision]:'—'}</td></tr>)}</tbody></table></div></>}
   {record.type==='PROCESS'&&record.process&&<table className="h-table"><tbody>
    <tr><th>Process</th><td>{processKinds[record.process.kind]}{record.process.step?` · ${coolingSteps[record.process.step]}`:''}</td></tr>
@@ -221,6 +221,8 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const [session,setSession]=useState<Session|''>(correcting?.process?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
  const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING',phcal=mode.kind==='PH_CALIBRATION',parasite=mode.kind==='PARASITE_FREEZE';
  const [startedAt,setStartedAt]=useState(''),[evidence,setEvidence]=useState('');
+ // Cooking, reheating and every cooling reading record the temperature and its time on the same screen (owner, 5 Dec 2026).
+ const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING';
  const inHouse=parasite&&method==='FROZEN_IN_HOUSE';
  const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
@@ -267,9 +269,9 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
    <ReadingDial label={`pH ${PH_BUFFERS.acid} buffer reads`} unit="" value={value2} setValue={setValue2} lo={3} hi={5} start={PH_BUFFERS.acid} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.acid-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.acid+limits.phTolerance} limitText={limits.phTolerance==null?'No draft tolerance set':`${PH_BUFFERS.acid} ±${limits.phTolerance}`}/></div>
   <div className="lf-chips" role="radiogroup" aria-label="What happened to the meter?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
  else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
- else if(!rice&&!batch)steps.push({title:washing?'Pick the produce':'Pick the food',ready:!!product.trim(),hint:'Choose a food or type your own.',body:<>{correction}
-  {product&&<p className="lf-picked">Chosen: <strong>{product}</strong></p>}
-  <FoodPicker list={washing?'produce':parasite?'raw-fish':'food'} groups={washing?PRODUCE_GROUPS:parasite?FOOD_GROUPS.filter(g=>g.id==='fish'):undefined} value={product} onPick={setProduct}/></>});
+ // Owner, 5 Dec 2026: staff type the food name. The picture lists and options were too many and confusing.
+ else if(!rice&&!batch)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+  <Field label={washing?'Produce':'Food'}><input autoFocus required maxLength={120} value={product} onChange={e=>setProduct(e.target.value)} placeholder={washing?'e.g. Iceberg lettuce':parasite?'e.g. Salmon':'e.g. Chicken katsu'}/></Field></>});
  // Step 2: the reading.
  if(rice)steps.push({title:'Readings',ready:n!=null&&n2!=null&&!!batchNo.trim()&&!!session&&!!acidified&&!!method.trim()&&(!correcting||!!reason.trim()),hint:'Fill in the batch, session, times and both readings.',body:<>{correction}
   <div className="h-form-grid">
@@ -291,8 +293,11 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   {method&&!inHouse&&<Field label="Supplier evidence" hint="For example the specification, certificate or delivery note that says it was frozen or is exempt."><input required maxLength={200} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="e.g. T&S spec Specs-070, delivery note 4512"/></Field>}</>});
  else if(washing)steps.push({title:'How was it washed?',ready:!!method,hint:'Choose how it was washed.',body:<ChoiceTiles value={method} onPick={setMethod} options={Object.entries(washMethods).map(([k,v])=>({id:k,label:v,icon:'💧'}))}/>});
  else if(!phcal)steps.push({title:mode.kind==='COOLING'&&mode.step==='START'?'Start temperature':'Reading',ready:n!=null&&Number.isFinite(n)&&(!probe||!!outcome)&&(!correcting||!!reason.trim()||probe),hint:probe?'Set the reading and what happened to the probe.':'Set the reading first.',body:<>
-  {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C`).join(' → ')}</strong></div></div>}
+  {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</strong></div></div>}
   {product&&!batch&&<p className="lf-picked">{processKinds[mode.kind]}: <strong>{product}</strong></p>}
+  {/* Cooking records the temperature and the time together (owner, 5 Dec 2026). */}
+  {cooked&&<Field label="Time the temperature was taken"><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field>}
+  {batch&&<p className="h-muted">{elapsed} minutes since cooling started.</p>}
   <div className={probe||mode.kind==='SOUS_VIDE'?'lf-two':''}>
    <ReadingDial label={d.label} value={value} setValue={setValue} lo={d.lo} hi={d.hi} start={d.start} min={d.min} max={d.max} limitText={`${d.limit} · ${AWAITING_HACCP}`}/>
    {probe&&<ReadingDial label="Boiling water (optional)" value={value2} setValue={setValue2} lo={95} hi={105} start={100} min={limits.probeTolerance==null?null:100-limits.probeTolerance} max={limits.probeTolerance==null?null:100+limits.probeTolerance} limitText={limits.probeTolerance==null?'No draft tolerance set':`100°C ±${limits.probeTolerance}°C`}/>}
