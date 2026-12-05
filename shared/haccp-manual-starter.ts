@@ -111,9 +111,10 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
   "body": "Hazard Analysis and Control: Sushi\nSushi is ready-to-eat cooked rice that has been acidified with a vinegar solution and formed with a variety of ingredients, including raw or cooked seafood, fresh chopped vegetables, cooked eggs, etc. Ready-to-eat sushi is regarded as potentially hazardous;\ntherefore, we have a good practice to maintain the temperature of sushi either at or below 5oC during transport, storage and display. There is a fair proportion of our menu involves raw fish. It is difficult to put in a critical control system relating to it.\n(Quantification, Verification and Remediation)\nTo minimize the dangerous consequences, we raise our staff’s awareness through training and supervision and vigorously apply the monitoring system in general.\n❖ Ordering & Delivery Sushi\nWe demand fish delivery every day except Sunday from a reputable supplier. They are delivered in clean, refrigerated vans. On delivery, without exception, our experienced sushi chef will check the quality including colour, odour, texture and temperature of the fish.\nOnce the fish is accepted, we cut it into small blocks, wrap it, and store enough in fridges for date usage. Any excess, which should not be in large quantity, is well-wrapped and stored in the freezer for the next day.\nStaff Should:\n• Aiming for quality from reputable suppliers only\n• Only receive foods that are within their use-by date or best-before date\n• For all foods, we should use the oldest stock first; good practice with FIFO\n• Items that do not meet receipt requirements should be returned to the supplier\nA) Fresh Food (including Fresh Fish)\n• Fresh foods and raw materials will need to be stored refrigerated\n• Only receive fresh foods that have been transported under temperature control - below 5°C (Target temperature is 5°C)\n• Once received, all fresh foods must be placed under refrigerated storage at 5°C or less immediately\n• Refrigerated raw ingredients must be stored separately from:\nI. Finished sushi; and\nII. Ready-to-eat foods and ingredients such as tuna or salmon\n• Raw foods such as uncooked chicken and meat must not be placed above ready-to\u0002eat foods in the refrigerator, to prevent the raw juices from dripping onto them\n• Refrigerated ingredients must be covered during receipt and storage to protect against contamination\nB) Frozen foods\n• All frozen foods must be received in a frozen state\n• If foods are to be kept frozen, they must be placed in a freezer immediately\n• When receiving and storing frozen foods, ensure they are adequately covered and the package is intact\n\n❖ Preparing Sushi\nThe fish are taken out from the fridge on an hourly basis for sushi preparation. Once prepared, they are stored in the chill sushi display unit. Any prepared sushi will be discarded at the end of the day, and fish stored in the fridge, if not used, should be discarded at the end of the next day. However, this should not happen as we have no reason to store in large quantities in the first place.\nPreparing sushi involves a great deal of handling both raw and cooked foods. Because sushi is eaten without any further cooking, it must be prepared correctly and safely.\nRaw foods can contain bacteria, and if not handled correctly, the number of bacteria can grow. Poor handling of cooked foods can result in them becoming cross-contaminated with raw foods, and if not stored correctly, the number of bacteria can also grow.\nStaff Should:\nPreparing of fillings and sushi\n• All potentially hazardous raw materials should be kept under refrigeration until used\n- this is especially the case for raw fish\n• Sushi rice should be at room temperature before making the sushi products\n• Frozen foods are to be thawed under refrigeration or using a microwave oven\n• Vegetables must be washed before use\n• Meat or Seafood must be thoroughly cooked and prepared (e.g. tempura prawn or soft-shell crab)\n• Prepared potentially hazardous ingredients (e.g. tamago) must be placed under refrigeration after cooked and when not being used\n• Once prepared, sushi should be placed under refrigeration (at 5°C or less) unless it is being displayed for sale immediately\n• Two different colour copping boards must be used at Sushi Preparation Area: Blue Colour – Raw Fish and White Colour – Cooked Food\n• All Fresh Fish must be frozen at -20°C minimum 24 hours before serving.\n• The ingredient Tamago (Egg) must be labelled with a USE-BY sticker, and the shelf\u0002life of the Tamago (Egg) is 3 days.\n• Discarded at the end of the day and fish stored in the fridge, if not used, should be discarded at the end of the next day.\n❖ Display of Sushi - Sushi Bar\n• Display cabinets must include doors to protect food from the likelihood of contamination and maintain temperature control inside the cabinet\n• When not in use, doors on the display cabinet must be closed\n• Display cabinets must be cleaned and sanitised at the end of the day\n• All equipment (e.g. containers or utensils) used for handling sushi must be always kept clean and sanitised at the end of the day",
   "links": [
    "delivery",
-   "fridge"
+   "fridge",
+   "parasite"
   ],
-  "reviewNotes": "Parasites: freeze at -20°C or colder for at least 24 hours, or -35°C for at least 15 hours, or keep the supplier's written evidence of freezing or exemption (FSA). Record each freeze. No UK exemptions exist for wild-caught fish; farmed Atlantic salmon from sea pens is usually exempt.",
+  "reviewNotes": "Parasites: freeze at -20°C or colder for at least 24 hours, or -35°C for at least 15 hours, or keep the supplier's written evidence of freezing or exemption (FSA). Record each freeze in the parasite freezing record. No UK exemptions exist for wild-caught fish; farmed Atlantic salmon from sea pens is usually exempt.",
   "sourcePages": [
    18,
    19
@@ -126,7 +127,8 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
   "title": "Sushi rice acidification",
   "body": "Sushi Rice Acidification\nAt pH values of 4.6 or less, most pathogenic bacteria do not grow, sporulate or produce toxins (Hocking, 2003). There are a few exceptions to this, Salmonella spp and Enteropathogenic Escherichia coli, although when the pH of the growth medium or food is adjusted using acetic acid, the minimum pH for growth increases to above pH 4.6.\nTherefore, acidification of the sushi rice using rice vinegar to a pH of 4.6 will assist in stopping the growth of pathogenic bacteria. Sushi rice acidified to a pH of 4.6 can be considered non-hazardous food, and storage at room temperature during preparation is allowed. The pH of the rice must be checked to ensure it has reached the 4.6 pH limit.\nAcidification procedure\nFollowing the recipes and instructions below will assist in making sushi rice that has been properly acidified.\nIngredients\nA) Sushi Rice\n- Short Grain Rice 2900g (650ml round container x 5)\n- Water 2900ml\n- Sushi Rice vinegar 700ml\nB) Sushi Rice Vinegar\n- Rice Vinegar 5400ml\n- Salt 800gram\n- Sugar 2200gram\nPreparation\n• Rinse rice 3 times until the water is clear\n• Immerse rice in the water for 20 minutes\n• Drain the rice in a colander and set aside for 15 minutes\n• Add rice and water to the cooker and cook for 1 hour\n• Place cooked rice in a shallow container and pour the vinegar mixture over the rice\n• Mix using a slicing action; do not stir\n• Allow cooling to around room temperature for 20 minutes\n• Keep the sushi rice in the Sushi Warmer Container; any leftover sushi rice should be thrown away Measuring pH and Temperature\n• Target pH is less than pH 4.3, and temperature is 21oC to 31oC\n• Use the pH meter\n• Measure the acidity pH of Sushi rice within 20 minutes after acidification; the mixture of vinegar\n• Check the pH of the rice mixture and compare the colour of the test strip to colour chart\n• Record the pH and temperature in the Sushi Acidification Form\n• Add more vinegar if the pH of sushi rice is more than 4.3\n• Cooling longer if the temperature is higher than 31oC",
   "links": [
-   "rice"
+   "rice",
+   "ph-meter"
   ],
   "reviewNotes": "Use one critical limit: pH 4.3 or below, measured with the calibrated pH meter within 20 minutes (remove the colour strip wording and the 4.6 wording). Rice 21-31°C. Discard leftover rice at the end of the day.",
   "sourcePages": [
@@ -140,9 +142,10 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
   "title": "pH meter calibration",
   "body": "Calibration pH meter\nThe pH meter calibrates as monthly basis.\nNeeded\n• Sushi pH tester\n• pH4.01 buffer solution\n• pH7.01 buffer solution\n• Clean containers for the buffer solutions\n• Water for rinsing\nMethod\n• Pour fresh buffer solution into the two separate containers. Ensure there is enough to cover the electrode tip.\n• Press the button to switch on the unit.\n• Once on, press and hold the button until ‘CAL’ appears on the screen.\n• When ‘7.01’ displays on the LCD, place the electrode's tip into the pH 7.01 buffer.\n• The meter will automatically recognise the buffer solution, and the stabilisation icon (the small hourglass) will blink on the screen. Keep the electrode in the buffer solution.\n• When the reading becomes stable, the stability icon will disappear. The meter will automatically request the next solution, i.e., pH 4.01.\n• Take out of the pH7 buffer solution and give the meter a quick rinse in distilled water.\n• Place the tip of the electrode in the pH 4.01 buffer. The meter will automatically recognise the buffer, and the stability indicator will again start to blink.\n• Wait until the measurement is stable, which has occurred when the stability indicator disappears. ‘Sto’ will display as the meter saves this calibration.\n• The tester will then automatically return to measurement mode.\n• Give the meter a quick rinse, and it ready to perform sushi rice pH measurements.",
   "links": [
+   "ph-meter",
    "rice"
   ],
-  "reviewNotes": "Add a record: monthly two-point calibration (pH 7.01 and 4.01), who did it, pass or fail.",
+  "reviewNotes": "The app now has a pH meter calibration record (monthly two-point check). Add how often, and who checks it.",
   "sourcePages": [
    21
   ],
@@ -168,7 +171,8 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
   "title": "Sushi and sashimi flow chart",
   "body": "Sushi and Sashimi Flow Chat\nSeafood Rice\nFrozen <18oC\nThawing <4oC\nDry Condition\nCutting/Slicing\nWashing & Cooking\nSeasoning with\nRice Vinegar\n&Cooling\nSUSHI Moulding by Hand\nSASHIMI\nPressing the fishery part on top of rice/\nRolling ingredients into shape and cutting into pieces.\nRice Warmer\nServing\nTarget pH 4.3 &\nTemperate 21oC to 31oC",
   "links": [
-   "rice"
+   "rice",
+   "parasite"
   ],
   "reviewNotes": "Fix \"Frozen <18°C\" to -18°C or colder. Add the parasite freezing step.",
   "sourcePages": [
@@ -235,7 +239,8 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
    "cooling",
    "hot-holding",
    "fridge",
-   "rice"
+   "rice",
+   "parasite"
   ],
   "reviewNotes": "Hot holding: 63°C or above (now 65°C). Mark the true CCPs (cooking, cooling, hot holding, chilled storage, raw fish freezing, sushi rice pH) with limit, check, action and record.",
   "sourcePages": [
@@ -434,7 +439,8 @@ export const STARTER_MANUAL: ManualStarterPage[] = [
   "title": "Sushi suppliers: certificates and specifications",
   "body": "Supplier documents in the August 2026 manual:\n\nT&S Enterprises (London) Ltd, Wembley\n- SALSA certificate 21452 (site 8020). Issued 10 Dec 2025. Expires 29 Dec 2026.\n- Spec Specs-441 v04 (19/05/2025): Yellowfin tuna (kihada saku) block, wild long-line caught, frozen below -50°C within 24 hours.\n- Spec Specs-007 v08 (22/12/2023): Yellowtail (hamachi), farmed, Japan.\n- Spec Specs-390 v05 (24/11/2021): Tobiko orange, seasoned flying fish roe.\n- Spec Specs-070 v07 (19/05/2025): Scottish salmon. Shelf life 3 days from delivery unless frozen.\n\nJFC (UK) Ltd, Hayes\n- BRCGS Storage and Distribution certificate 0193695, grade AA. Issued 03 Sep 2025. Expired 26 Sep 2026.\n- Product information R1371 J-Basket sushi ebi 6L (cooked prawn, farmed, Viet Nam), 19 Sep 2025.\n- Product information R1469 J-Basket tako slice (octopus, caught, China).\n\nKeep the original certificates and specifications as files in Documents.",
   "links": [
-   "documents"
+   "documents",
+   "parasite"
   ],
   "reviewNotes": "JFC BRCGS certificate expired on 26 Sep 2026: get the new one. T&S SALSA certificate expires 29 Dec 2026: ask for the renewal. Specs older than two years (Specs-390 from 2021, Specs-007 from 2023) should be re-requested. Each spec should say whether the fish was frozen for parasites or is exempt.",
   "sourcePages": [],

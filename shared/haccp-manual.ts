@@ -14,12 +14,14 @@ export const MANUAL_FORM_LINKS = {
   cooling:{label:'Live cooling'},
   rice:{label:'Sushi rice pH and temperature'},
   probe:{label:'Probe calibration'},
+  'ph-meter':{label:'pH meter calibration'},
+  parasite:{label:'Raw fish parasite freezing'},
   opening:{label:'Opening checks'},
   closing:{label:'Closing checks'},
   cleaning:{label:'Cleaning schedules'},
   'self-audit':{label:'Kitchen self-audit'},
   allergens:{label:'Allergen matrix'},
-  documents:{label:'Documents'},
+  documents:{label:'Documents and certificates'},
 } as const;
 export type ManualFormLink = keyof typeof MANUAL_FORM_LINKS;
 export const manualFormLinks = Object.keys(MANUAL_FORM_LINKS) as ManualFormLink[];

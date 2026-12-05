@@ -25,12 +25,12 @@ export function HaccpManual({go,onRecord,canRecord,hasProbe}:{go:Go;onRecord:(r:
  const approved=live.filter(p=>p.status==='APPROVED').length,due=live.filter(p=>reviewOverdue(p,day)).length;
 
  const openLink=(l:ManualFormLink)=>{
-  const process:Partial<Record<ManualFormLink,'COOKING'|'REHEATING'|'HOT_HOLDING'|'RICE_PH'|'PROBE_CALIBRATION'>>={cooking:'COOKING',reheating:'REHEATING','hot-holding':'HOT_HOLDING',rice:'RICE_PH',probe:'PROBE_CALIBRATION'};
+  const process:Partial<Record<ManualFormLink,'COOKING'|'REHEATING'|'HOT_HOLDING'|'RICE_PH'|'PROBE_CALIBRATION'|'PH_CALIBRATION'|'PARASITE_FREEZE'>>={cooking:'COOKING',reheating:'REHEATING','hot-holding':'HOT_HOLDING',rice:'RICE_PH',probe:'PROBE_CALIBRATION','ph-meter':'PH_CALIBRATION',parasite:'PARASITE_FREEZE'};
   const tab:Partial<Record<ManualFormLink,string>>={delivery:'deliveries',fridge:'record',cooling:'cooling',opening:'forms',closing:'forms',cleaning:'forms','self-audit':'forms',allergens:'allergens',documents:'documents'};
   const kind=process[l];
   if(kind)onRecord({kind:'PROCESS',mode:{kind}});else go({tab:tab[l]||'forms'});
  };
- const linkDisabled=(l:ManualFormLink)=>['cooking','reheating','hot-holding','rice','probe'].includes(l)&&(!canRecord||l==='probe'&&!hasProbe);
+ const linkDisabled=(l:ManualFormLink)=>['cooking','reheating','hot-holding','rice','probe','ph-meter','parasite'].includes(l)&&(!canRecord||l==='probe'&&!hasProbe);
 
  const print=()=>{
   const list=live.filter(p=>!query||pages.includes(p));

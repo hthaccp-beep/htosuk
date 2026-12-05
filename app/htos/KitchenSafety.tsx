@@ -218,6 +218,8 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
   {kind:'COOLING',icon:'⏬',hint:'Begin cooling and add readings'},
   {kind:'RICE_PH',icon:'🍣',hint:L.riceMaxPh==null?'pH and temperature':`pH at most ${L.riceMaxPh}`},
   {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Setup first',disabled:!probes.length},
+  {kind:'PH_CALIBRATION',icon:'🧪',hint:'Monthly · pH 7.01 and 4.01 buffers'},
+  {kind:'PARASITE_FREEZE',icon:'🐟',hint:'Raw fish: frozen here or supplier evidence'},
   {kind:'VACUUM_PACKING',icon:'📦',hint:'Food temperature when packed'},
   {kind:'SOUS_VIDE',icon:'🛁',hint:'Core and water bath'},
   {kind:'FOOD_WASHING',icon:'💧',hint:'Fruit, salad and vegetables'},

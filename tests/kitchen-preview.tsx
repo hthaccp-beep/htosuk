@@ -63,7 +63,7 @@ async function seed(){
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'dish1',branchId:'b1',name:'Dishwasher',kind:'DISHWASHER',location:'Wash-up',draftMin:82,draftMax:null,responsibleRole:'STAFF',checks:[{name:'Lunch',dueFrom:'11:00',dueBy:'13:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'b2fridge',branchId:'b2',name:'Prep fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'10:00'}]}});
-  await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,hotHoldMin:63,riceMaxPh:4.3,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1});
+  await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,hotHoldMin:63,riceMaxPh:4.3,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1,phTolerance:0.1});
   for (const [i,d] of ['2026-11-26','2026-11-27','2026-11-28','2026-11-29','2026-11-30','2026-12-01'].entries()) {
     clock=`${d}T23:59:00.000Z`;
     if (i!==2) await call({action:'ks-record',requestId:`h${i}`,record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'walkin',slot:'e:walkin:Morning',observedAt:`${d}T${i%3?'09':'11'}:30:00.000Z`,reading:3}});
@@ -87,6 +87,13 @@ async function seed(){
   await call({action:'ks-action-note',id:'a_r_s2',expectedVersion:1,stage:'AWAITING_REVIEW',text:'Freezer back to -19°C after 30 minutes. Stock checked, still frozen.'});
   await call({action:'ks-record',requestId:'p3',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:00'),process:{kind:'COOLING',step:'START',product:'Test curry sauce',batch:'CS-12',method:'Shallow trays in the walk-in',probeId:'probe1',reading:68}}});
   await call({action:'ks-record',requestId:'p4',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:45'),process:{kind:'COOLING',step:'CHECK',coolingId:'c_r_p3',expectedVersion:1,probeId:'probe1',reading:31}}});
+  await call({action:'ks-record',requestId:'p8',record:{type:'PROCESS',branchId:'b1',observedAt:at('08:30'),process:{kind:'PH_CALIBRATION',method:'Hanna pH meter 1',reading:7.03,reading2:4.02,outcome:'IN_USE'}}});
+  await call({action:'ks-record',requestId:'p9',record:{type:'PROCESS',branchId:'b1',observedAt:at('09:00'),process:{kind:'PARASITE_FREEZE',product:'Test wild tuna loin',batch:'D-0212',method:'FROZEN_IN_HOUSE',startedAt:'2026-11-30T08:00:00.000Z',reading:-22}}});
+  await call({action:'ks-record',requestId:'p10',record:{type:'PROCESS',branchId:'b1',observedAt:at('09:05'),process:{kind:'PARASITE_FREEZE',product:'Test farmed salmon',batch:'D-0213',method:'SUPPLIER_EXEMPT',evidence:'Supplier spec on file (test)'}}});
+  const cert = btoa('%PDF-1.4\n% synthetic certificate\n%%EOF');
+  await call({action:'ks-doc-upload',requestId:'doc3',title:'BRCGS certificate (test)',category:'Supplier certificate',supplierName:'Test supplier A',expiresOn:'2026-11-20',branchIds:[],fileName:'brcgs-test.pdf',mime:'application/pdf',base64:cert});
+  await call({action:'ks-doc-upload',requestId:'doc4',title:'SALSA certificate (test)',category:'Supplier certificate',supplierName:'Test supplier B',expiresOn:'2026-12-29',branchIds:[],fileName:'salsa-test.pdf',mime:'application/pdf',base64:cert});
+  await call({action:'ks-doc-upload',requestId:'doc5',title:'Halal certificate (test)',category:'Supplier certificate',supplierName:'Test supplier C',expiresOn:'2027-08-31',branchIds:[],fileName:'halal-test.pdf',mime:'application/pdf',base64:cert});
   await call({action:'ks-doc-upload',requestId:'doc1',title:'HACCP plan (test)',category:'HACCP plan',branchIds:[],fileName:'haccp-plan-test.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic preview file\n%%EOF')});
   await call({action:'ks-doc-upload',requestId:'doc2',title:'Pest control visit report',category:'Pest control',branchIds:['b1'],fileName:'pest-visit-nov.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic\n%%EOF')});
   await call({action:'ks-manual-start'});

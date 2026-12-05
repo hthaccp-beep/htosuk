@@ -172,3 +172,9 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-manual-notes p{margin:8px 0 0;font-size:13px;white-space:pre-wrap}
 .ks-manual-body{white-space:pre-wrap;font-size:14px;line-height:1.55;padding:16px 0;border-top:1px solid var(--line);margin-top:12px;overflow-wrap:anywhere}
 @media (max-width:760px){.ks-manual{grid-template-columns:1fr}.ks-manual-index{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 6px}}
+.ks-cert-alert{border-radius:10px;padding:12px 14px;margin-bottom:14px;border:1px solid}
+.ks-cert-alert.is-red{background:#fdecea;border-color:#e3a39b;color:#7a1f14}
+.ks-cert-alert.is-amber{background:#fff6e0;border-color:#e8c877;color:#6a4b00}
+.ks-cert-alert ul{margin:6px 0;padding-left:18px}
+.ks-cert-alert small{display:block}
+.ks-docs li>div:first-child .h-tag+.h-tag{margin-left:6px}

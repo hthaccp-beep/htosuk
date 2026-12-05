@@ -7,7 +7,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
-  processKinds, washMethods, documentCategories, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
+  processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage,
 } from '../shared/kitchen-safety.ts';
@@ -242,7 +242,7 @@ async function saveRecord(ctx:Ctx, body:any) {
 // ---------- cooking, reheating, cooling and probe calibration ----------
 async function processLimits(ctx:Ctx):Promise<ProcessLimits> {
   const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/process_limits`))).data();
-  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,hotHoldMin:d?.hotHoldMin??null,coldHoldMax:d?.coldHoldMax??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,riceMaxPh:d?.riceMaxPh??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
+  return {cookingMin:d?.cookingMin??null,reheatingMin:d?.reheatingMin??null,hotHoldMin:d?.hotHoldMin??null,coldHoldMax:d?.coldHoldMax??null,coolingTargetMax:d?.coolingTargetMax??null,coolingMaxMinutes:d?.coolingMaxMinutes??null,probeTolerance:d?.probeTolerance??null,riceMaxPh:d?.riceMaxPh??null,phTolerance:d?.phTolerance??null,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
 }
 async function probeFor(ctx:Ctx, value:unknown, branchId:string, required:boolean) {
   if (!value) { if (required) throw new KitchenError('Choose the probe being checked.'); return {probeId:'',probeName:''}; }
@@ -312,6 +312,41 @@ async function saveProcess(ctx:Ctx, id:string, input:any, branchId:string, branc
     if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
     record.exception = record.exceptionReasons.length>0;
     return {record:finishRecord(ctx,record,branchName,`Sushi rice ${record.process.batch}: needs follow-up`)};
+  }
+  if (kind==='PH_CALIBRATION') {
+    const ph = (v:unknown,label:string) => { const n = typeof v==='number'?v:Number(v===''||v==null?NaN:v); if (!Number.isFinite(n)||n<0||n>14) throw new KitchenError(`${label} must be a pH between 0 and 14.`); return Math.round(n*100)/100; };
+    const neutral = ph(p.reading,'pH 7.01 buffer reading'), acid = ph(p.reading2,'pH 4.01 buffer reading');
+    const tol = limits.phTolerance;
+    if (tol!=null && Math.abs(neutral-PH_BUFFERS.neutral)>tol) record.exceptionReasons.push(`pH 7.01 buffer read ${neutral}, outside the draft tolerance of ±${tol} (awaiting HACCP approval).`);
+    if (tol!=null && Math.abs(acid-PH_BUFFERS.acid)>tol) record.exceptionReasons.push(`pH 4.01 buffer read ${acid}, outside the draft tolerance of ±${tol} (awaiting HACCP approval).`);
+    const outcome = p.outcome==null||p.outcome===''?undefined:oneOf(p.outcome,probeOutcomes,'meter outcome');
+    if (outcome==='HELD') record.exceptionReasons.push('pH meter held for a manager to check.');
+    if (outcome==='REMOVED') record.exceptionReasons.push('pH meter removed from use.');
+    record.process = {kind,product:'',batch:'',method:text(p.method,'pH meter',120,true),probeId:'',probeName:'',reading:neutral,reading2:acid,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:tol,...(outcome?{outcome}:{})};
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`pH meter ${record.process.method}: needs follow-up`)};
+  }
+  if (kind==='PARASITE_FREEZE') {
+    const method = oneOf(p.method,parasiteMethods,'how the fish was made safe');
+    const product = text(p.product,'Fish',120,true), batch = text(p.batch,'Batch or delivery',60);
+    if (method==='FROZEN_IN_HOUSE') {
+      // The fish can stay frozen for days, so only the "came out" time is held to the 48-hour entry window.
+      if (typeof p.startedAt!=='string' || !Number.isFinite(Date.parse(p.startedAt))) throw new KitchenError('Enter when the fish went into the freezer.');
+      const startedAt = new Date(Date.parse(p.startedAt)).toISOString();
+      if (Date.parse(at)-Date.parse(startedAt)>60*86400_000) throw new KitchenError('The freezer start time must be within the last 60 days.');
+      if (Date.parse(startedAt)>=Date.parse(at)) throw new KitchenError('The time it came out must be after it went in.');
+      const value = reading(p.reading,'Freezer temperature');
+      const minutes = Math.round((Date.parse(at)-Date.parse(startedAt))/60000);
+      const {probeId,probeName} = await probeFor(ctx,p.probeId,branchId,false);
+      if (!parasiteFreezeOk(value,minutes/60)) record.exceptionReasons.push(`${value}°C for ${Math.floor(minutes/60)} h ${minutes%60} min does not meet the FSA parasite treatment (-20°C or colder for 24 hours, or -35°C or colder for 15 hours). Do not serve raw.`);
+      record.process = {kind,product,batch,method:parasiteMethods[method],probeId,probeName,reading:value,reading2:null,startedAt,elapsedMinutes:minutes,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
+    } else {
+      record.process = {kind,product,batch,method:parasiteMethods[method],probeId:'',probeName:'',reading:null,reading2:null,evidence:text(p.evidence,'Supplier evidence (document or delivery note)',200,true),draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
+    }
+    if (input.concern===true) record.exceptionReasons.push('Staff raised a concern.');
+    record.exception = record.exceptionReasons.length>0;
+    return {record:finishRecord(ctx,record,branchName,`Parasite freezing ${product}: needs follow-up`)};
   }
   if (kind==='FOOD_WASHING') {
     record.process = {kind,product:text(p.product,'Food',120,true),batch:text(p.batch,'Batch',60),method:washMethods[oneOf(p.method,washMethods,'washing method')],probeId:'',probeName:'',reading:null,reading2:null,draftMin:null,draftMax:null,draftMaxMinutes:null,draftTolerance:null};
@@ -391,10 +426,12 @@ async function saveProcessLimits(ctx:Ctx, body:any) {
   if (minutes!=null && !(Number.isInteger(minutes) && minutes>0 && minutes<=24*60)) throw new KitchenError('Cooling time must be whole minutes, up to 24 hours.');
   const tol = optionalNumber(body.probeTolerance,'Probe tolerance');
   if (tol!=null && (tol<0 || tol>10)) throw new KitchenError('Probe tolerance must be between 0 and 10°C.');
+  const phTol = optionalNumber(body.phTolerance,'pH meter tolerance');
+  if (phTol!=null && (phTol<0 || phTol>1)) throw new KitchenError('pH meter tolerance must be between 0 and 1 pH.');
   const ph = body.riceMaxPh==null||body.riceMaxPh===''?null:Number(body.riceMaxPh);
   if (ph!=null && !(Number.isFinite(ph) && ph>0 && ph<14)) throw new KitchenError('Sushi rice draft pH maximum must be between 0 and 14.');
   const next:ProcessLimits = {cookingMin:optionalNumber(body.cookingMin,'Cooking draft minimum'),reheatingMin:optionalNumber(body.reheatingMin,'Reheating draft minimum'),
-    hotHoldMin:optionalNumber(body.hotHoldMin,'Hot holding draft minimum'),coldHoldMax:optionalNumber(body.coldHoldMax,'Cold holding draft maximum'),riceMaxPh:ph==null?null:Math.round(ph*100)/100,coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+    hotHoldMin:optionalNumber(body.hotHoldMin,'Hot holding draft minimum'),coldHoldMax:optionalNumber(body.coldHoldMax,'Cold holding draft maximum'),riceMaxPh:ph==null?null:Math.round(ph*100)/100,coolingTargetMax:optionalNumber(body.coolingTargetMax,'Cooling draft target'),coolingMaxMinutes:minutes,probeTolerance:tol,phTolerance:phTol,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
   audit(ctx,'KS_PROCESS_LIMITS_UPDATED','process_limits','',{...next});
   ctx.tx.set(ctx.db.doc(`${C.settings}/process_limits`),clean({...next,updatedBy:ctx.uid}));
   return {processLimits:next};
@@ -492,9 +529,18 @@ async function documentUpload(ctx:Ctx, body:any) {
     if (mine!==null && (!previous.branchIds.length || previous.branchIds.some(b=>!mine.includes(b)))) throw new KitchenError('This document is used at branches outside your access.',403);
     docKey = previous.docKey; version = previous.version+1;
   }
-  const doc:KitchenDocument = {id,docKey,title:text(body.title,'Title',120,true),category:documentCategories.includes(body.category)?body.category:'Other',branchIds,
-    fileName:text(body.fileName,'File name',150,true),mime:file.mime,bytes:file.bytes,version,uploadedAt:ctx.now,uploadedByName:ctx.name,supersededBy:''};
-  audit(ctx,'KS_DOCUMENT_UPLOADED',id,branchIds[0]||'',{title:doc.title,version});
+  const category = documentCategories.includes(body.category)?body.category:'Other';
+  const supplierName = text(body.supplierName??previous?.supplierName??'','Supplier',120);
+  let expiresOn = '';
+  if (body.expiresOn!=null && body.expiresOn!=='') {
+    if (typeof body.expiresOn!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.expiresOn) || Number.isNaN(Date.parse(`${body.expiresOn}T00:00:00Z`))) throw new KitchenError('Expiry date must be a valid date.');
+    expiresOn = body.expiresOn;
+  }
+  if (category===CERTIFICATE_CATEGORY && !expiresOn) throw new KitchenError('Enter the date this certificate expires.');
+  const doc:KitchenDocument = {id,docKey,title:text(body.title,'Title',120,true),category,branchIds,
+    fileName:text(body.fileName,'File name',150,true),mime:file.mime,bytes:file.bytes,version,uploadedAt:ctx.now,uploadedByName:ctx.name,supersededBy:'',
+    ...(supplierName?{supplierName}:{}),...(expiresOn?{expiresOn}:{})};
+  audit(ctx,'KS_DOCUMENT_UPLOADED',id,branchIds[0]||'',{title:doc.title,version,...(expiresOn?{expiresOn}:{})});
   if (previous) ctx.tx.set(ctx.db.doc(`${C.documents}/${previous.id}`),clean({...previous,supersededBy:id}));
   ctx.tx.create(ctx.db.doc(`${C.documents}/${id}`),clean({...doc,uploadedBy:ctx.uid}));
   ctx.tx.create(ctx.db.doc(`${C.files}/${id}`),{base64:body.base64});

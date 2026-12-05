@@ -2,8 +2,8 @@ import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
-import {ChoiceTiles,FoodPicker,PRODUCE_GROUPS,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
-import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,
+import {ChoiceTiles,FOOD_GROUPS,FoodPicker,PRODUCE_GROUPS,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
+import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
   type ReadingType,type Session,type ProbeOutcome,type ActionStage,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type ProcessKind,type ProcessLimits,type Review} from '../../shared/kitchen-safety';
 
@@ -101,7 +101,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
 }
 
 export function recordTitle(r:KitchenRecord){return r.type==='CHECKLIST'?r.checklist?.name||'Checklist':r.type==='TEMPERATURE'?`${r.equipment?.name}: ${r.reading}°C`:r.type==='PROCESS'?processTitle(r):`Delivery · ${r.delivery?.supplierName||''}`;}
-function processTitle(r:KitchenRecord){const p=r.process!;return p.kind==='RICE_PH'?`Sushi rice ${p.batch} · pH ${p.reading}, ${p.reading2}°C`:p.kind==='PROBE_CALIBRATION'?`Probe check · ${p.probeName}`:p.kind==='COOLING'?`Cooling ${p.product} · ${coolingSteps[p.step||'START'].toLowerCase()} ${p.reading}°C`:p.kind==='FOOD_WASHING'?`Food washing ${p.product} · ${p.method}`:`${processKinds[p.kind]} ${p.product}: ${p.reading}°C`;}
+function processTitle(r:KitchenRecord){const p=r.process!;return p.kind==='RICE_PH'?`Sushi rice ${p.batch} · pH ${p.reading}, ${p.reading2}°C`:p.kind==='PROBE_CALIBRATION'?`Probe check · ${p.probeName}`:p.kind==='COOLING'?`Cooling ${p.product} · ${coolingSteps[p.step||'START'].toLowerCase()} ${p.reading}°C`:p.kind==='FOOD_WASHING'?`Food washing ${p.product} · ${p.method}`:p.kind==='PH_CALIBRATION'?`pH meter check · ${p.method}`:p.kind==='PARASITE_FREEZE'?`Parasite freezing ${p.product}${p.reading!=null?` · ${p.reading}°C`:` · ${p.method}`}`:`${processKinds[p.kind]} ${p.product}: ${p.reading}°C`;}
 export function RecordBody({record}:{record:KitchenRecord}){
  return <div className="ks-record-body">
   <div className="h-review-meta"><div><small>TYPE</small><strong>{recordTypes[record.type]}</strong></div><div><small>CHECK MADE</small><strong>{ukDateTime(record.observedAt)}</strong></div><div><small>SAVED</small><strong>{ukDateTime(record.savedAt)} by {record.recordedByName}</strong></div><div><small>PROCEDURE</small><strong>Awaiting HACCP approval</strong></div></div>
@@ -117,11 +117,13 @@ export function RecordBody({record}:{record:KitchenRecord}){
    {record.process.kind==='PROBE_CALIBRATION'&&record.process.method&&<tr><th>Reference method</th><td>{record.process.method}</td></tr>}
    {record.process.kind==='PROBE_CALIBRATION'&&record.process.outcome&&<tr><th>Outcome</th><td>{probeOutcomes[record.process.outcome]}</td></tr>}
    {record.process.kind==='FOOD_WASHING'&&<tr><th>Washed with</th><td>{record.process.method}</td></tr>}
+   {record.process.kind==='PH_CALIBRATION'&&<><tr><th>pH meter</th><td>{record.process.method}</td></tr><tr><th>pH {PH_BUFFERS.neutral} buffer</th><td>{record.process.reading}</td></tr><tr><th>pH {PH_BUFFERS.acid} buffer</th><td>{record.process.reading2}</td></tr>{record.process.outcome&&<tr><th>Outcome</th><td>{probeOutcomes[record.process.outcome]}</td></tr>}</>}
+   {record.process.kind==='PARASITE_FREEZE'&&<>{record.process.startedAt&&<tr><th>Into the freezer</th><td>{ukDateTime(record.process.startedAt)}{record.process.elapsedMinutes!=null?` · ${Math.floor(record.process.elapsedMinutes/60)} h ${record.process.elapsedMinutes%60} min frozen`:''}</td></tr>}{record.process.reading!=null&&<tr><th>Freezer temperature</th><td>{record.process.reading}°C</td></tr>}{record.process.evidence&&<tr><th>Supplier evidence</th><td>{record.process.evidence}</td></tr>}<tr><th>FSA treatment</th><td>-20°C or colder for 24 hours, or -35°C or colder for 15 hours</td></tr></>}
    {record.process.kind==='SOUS_VIDE'&&record.process.reading2!=null&&<tr><th>Water bath</th><td>{record.process.reading2}°C</td></tr>}
-   {record.process.kind!=='RICE_PH'&&record.process.kind!=='FOOD_WASHING'&&<tr><th>{record.process.kind==='PROBE_CALIBRATION'?'Iced water':'Reading'}</th><td>{record.process.reading}°C{record.process.elapsedMinutes!=null&&record.process.step!=='START'?` after ${record.process.elapsedMinutes} minutes`:''}</td></tr>}
-   {record.process.reading2!=null&&<tr><th>{record.process.kind==='RICE_PH'?'Rice temperature':'Boiling water'}</th><td>{record.process.reading2}°C</td></tr>}
+   {!['RICE_PH','FOOD_WASHING','PH_CALIBRATION','PARASITE_FREEZE'].includes(record.process.kind)&&<tr><th>{record.process.kind==='PROBE_CALIBRATION'?'Iced water':'Reading'}</th><td>{record.process.reading}°C{record.process.elapsedMinutes!=null&&record.process.step!=='START'?` after ${record.process.elapsedMinutes} minutes`:''}</td></tr>}
+   {record.process.reading2!=null&&record.process.kind!=='PH_CALIBRATION'&&<tr><th>{record.process.kind==='RICE_PH'?'Rice temperature':'Boiling water'}</th><td>{record.process.reading2}°C</td></tr>}
    {record.process.probeName&&<tr><th>Probe</th><td>{record.process.probeName}</td></tr>}
-   <tr><th>Draft limit (as saved)</th><td>{record.process.kind==='RICE_PH'?(record.process.draftMax==null?'No draft pH maximum set':`pH at most ${record.process.draftMax}`):record.process.kind==='PROBE_CALIBRATION'?(record.process.draftTolerance==null?'No draft tolerance set':`±${record.process.draftTolerance}°C`):record.process.kind==='COOLING'?`${record.process.draftMax==null?'No target set':`Target ${record.process.draftMax}°C`}${record.process.draftMaxMinutes==null?'':` within ${record.process.draftMaxMinutes} minutes`}`:record.process.draftMin==null?'No draft minimum set':`At least ${record.process.draftMin}°C`} · {AWAITING_HACCP}</td></tr>
+   {record.process.kind!=='PARASITE_FREEZE'&&<tr><th>Draft limit (as saved)</th><td>{record.process.kind==='PH_CALIBRATION'?(record.process.draftTolerance==null?'No draft tolerance set':`±${record.process.draftTolerance} pH`):record.process.kind==='RICE_PH'?(record.process.draftMax==null?'No draft pH maximum set':`pH at most ${record.process.draftMax}`):record.process.kind==='PROBE_CALIBRATION'?(record.process.draftTolerance==null?'No draft tolerance set':`±${record.process.draftTolerance}°C`):record.process.kind==='COOLING'?`${record.process.draftMax==null?'No target set':`Target ${record.process.draftMax}°C`}${record.process.draftMaxMinutes==null?'':` within ${record.process.draftMaxMinutes} minutes`}`:record.process.draftMin==null?'No draft minimum set':`At least ${record.process.draftMin}°C`} · {AWAITING_HACCP}</td></tr>}
   </tbody></table>}
   {record.exception&&<div className="ks-exception"><strong>Needs follow-up</strong><ul>{record.exceptionReasons.map(r=><li key={r}>{r}</li>)}</ul><p>Done straight away: {record.immediateAction}</p></div>}
   {record.notes&&<p>Notes: {record.notes}</p>}
@@ -217,9 +219,12 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const [product,setProduct]=useState(correcting?.process?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
  const [probeId,setProbe]=useState(correcting?.process?.probeId||''),[value,setValue]=useState(''),[value2,setValue2]=useState('');
  const [session,setSession]=useState<Session|''>(correcting?.process?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
- const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING';
+ const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING',phcal=mode.kind==='PH_CALIBRATION',parasite=mode.kind==='PARASITE_FREEZE';
+ const [startedAt,setStartedAt]=useState(''),[evidence,setEvidence]=useState('');
+ const inHouse=parasite&&method==='FROZEN_IN_HOUSE';
  const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
+ const frozenHours=inHouse&&startedAt&&observed?(Date.parse(toIso(observed))-Date.parse(toIso(startedAt)))/3600000:null;
  const elapsed=batch?Math.round((Date.parse(toIso(observed))-Date.parse(batch.startedAt))/60000):0;
  const reasons:string[]=[];
  if(n!=null&&Number.isFinite(n)){
@@ -229,16 +234,21 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   if(mode.kind==='COLD_HOLDING'&&outsideDraft(n,null,limits.coldHoldMax))reasons.push(`${n}°C is above the draft cold holding maximum.`);
   if(rice&&limits.riceMaxPh!=null&&n>limits.riceMaxPh)reasons.push(`pH ${n} is above the draft maximum of ${limits.riceMaxPh}.`);
   if(batch&&mode.kind==='COOLING'&&batch.steps.length&&n>batch.steps[batch.steps.length-1].reading)reasons.push(`Temperature went up since the last reading (${batch.steps[batch.steps.length-1].reading}°C).`);
+  if(phcal&&limits.phTolerance!=null&&(Math.abs(n-PH_BUFFERS.neutral)>limits.phTolerance||n2!=null&&Math.abs(n2-PH_BUFFERS.acid)>limits.phTolerance))reasons.push('A buffer reading is outside the draft pH tolerance.');
+  if(inHouse&&frozenHours!=null&&!parasiteFreezeOk(n,frozenHours))reasons.push(`${n}°C for ${Math.max(0,Math.floor(frozenHours))} hours does not meet the FSA parasite treatment. Do not serve raw.`);
   if(probe&&outcome==='HELD')reasons.push('Probe held for a manager to check.');
   if(probe&&outcome==='REMOVED')reasons.push('Probe removed from use.');
   if(probe&&limits.probeTolerance!=null&&(Math.abs(n)>limits.probeTolerance||n2!=null&&Math.abs(n2-100)>limits.probeTolerance))reasons.push('A reading is outside the draft probe tolerance.');
   if(batch&&outsideDraft(n,null,limits.coolingTargetMax)&&(mode.kind==='COOLING'&&mode.step==='FINAL'||limits.coolingMaxMinutes!=null&&elapsed>limits.coolingMaxMinutes))reasons.push(`${n}°C after ${elapsed} minutes is outside the draft cooling target.`);
  }
+ if(phcal&&outcome==='HELD')reasons.push('pH meter held for a manager to check.');
+ if(phcal&&outcome==='REMOVED')reasons.push('pH meter removed from use.');
  const title=mode.kind==='COOLING'?(mode.step==='START'?'Begin cooling':`${coolingSteps[mode.step]} reading · ${batch!.product}`):`${correcting?'Correct ':''}${processKinds[mode.kind]}`;
  const save=()=>{void action.run(async()=>{
   if((reasons.length||concern)&&immediate.trim().length<3)throw new Error(needsAction);
   const process=mode.kind==='COOLING'?{kind:'COOLING',step:mode.step,coolingId:batch?.id,expectedVersion:batch?.version,product,batch:batchNo,method,probeId,reading:n}:rice?{kind:'RICE_PH',batch:batchNo,session,acidifiedAt:acidified?toIso(acidified):'',method,calibrationRef,probeId,reading:n,reading2:n2}
-   :probe?{kind:mode.kind,probeId,method,outcome,reading:n,reading2:n2}:washing?{kind:mode.kind,product,batch:batchNo,method}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:mode.kind==='SOUS_VIDE'?n2:null};
+   :probe?{kind:mode.kind,probeId,method,outcome,reading:n,reading2:n2}:phcal?{kind:mode.kind,method,outcome,reading:n,reading2:n2}
+   :parasite?{kind:mode.kind,product,batch:batchNo,method,...(inHouse?{startedAt:startedAt?toIso(startedAt):'',reading:n,probeId}:{evidence})}:washing?{kind:mode.kind,product,batch:batchNo,method}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:mode.kind==='SOUS_VIDE'?n2:null};
   const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
   // Cooling steps depend on the batch's latest state, so they are never queued offline.
   const result=mode.kind==='COOLING'?await ks(body):await ksSave(body,title);
@@ -250,10 +260,16 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const correction=correcting&&<div className="h-notice"><p>Adding a correction. The original record stays as it is.</p><Field label="Why is a correction needed?"><input required maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field></div>;
  const steps:Step[]=[];
  // Step 1: pick what is being checked.
- if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
+ if(phcal)steps.push({title:'Readings',ready:!!method.trim()&&n!=null&&n2!=null&&!!outcome&&(!correcting||!!reason.trim()),hint:'Name the meter, set both buffer readings and what happened to the meter.',body:<>{correction}
+  <Field label="pH meter"><input required maxLength={120} value={method} onChange={e=>setMethod(e.target.value)} placeholder="e.g. Hanna sushi pH meter 1"/></Field>
+  <p className="h-muted">Calibrate in fresh pH {PH_BUFFERS.neutral} buffer first, then pH {PH_BUFFERS.acid}. Rinse the electrode between buffers.</p>
+  <div className="lf-two"><ReadingDial label={`pH ${PH_BUFFERS.neutral} buffer reads`} unit="" value={value} setValue={setValue} lo={6} hi={8} start={PH_BUFFERS.neutral} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.neutral-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.neutral+limits.phTolerance} limitText={limits.phTolerance==null?'No draft tolerance set':`${PH_BUFFERS.neutral} ±${limits.phTolerance}`}/>
+   <ReadingDial label={`pH ${PH_BUFFERS.acid} buffer reads`} unit="" value={value2} setValue={setValue2} lo={3} hi={5} start={PH_BUFFERS.acid} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.acid-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.acid+limits.phTolerance} limitText={limits.phTolerance==null?'No draft tolerance set':`${PH_BUFFERS.acid} ±${limits.phTolerance}`}/></div>
+  <div className="lf-chips" role="radiogroup" aria-label="What happened to the meter?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
+ else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
  else if(!rice&&!batch)steps.push({title:washing?'Pick the produce':'Pick the food',ready:!!product.trim(),hint:'Choose a food or type your own.',body:<>{correction}
   {product&&<p className="lf-picked">Chosen: <strong>{product}</strong></p>}
-  <FoodPicker list={washing?'produce':'food'} groups={washing?PRODUCE_GROUPS:undefined} value={product} onPick={setProduct}/></>});
+  <FoodPicker list={washing?'produce':parasite?'raw-fish':'food'} groups={washing?PRODUCE_GROUPS:parasite?FOOD_GROUPS.filter(g=>g.id==='fish'):undefined} value={product} onPick={setProduct}/></>});
  // Step 2: the reading.
  if(rice)steps.push({title:'Readings',ready:n!=null&&n2!=null&&!!batchNo.trim()&&!!session&&!!acidified&&!!method.trim()&&(!correcting||!!reason.trim()),hint:'Fill in the batch, session, times and both readings.',body:<>{correction}
   <div className="h-form-grid">
@@ -265,8 +281,16 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   <div className="lf-two"><ReadingDial label="Measured pH" unit="" value={value} setValue={setValue} lo={3} hi={6} start={4.2} step={0.1} fine={0.01} min={null} max={limits.riceMaxPh} limitText={limits.riceMaxPh==null?'No draft pH maximum set':`At most pH ${limits.riceMaxPh}`}/>
    <ReadingDial label="Rice temperature" value={value2} setValue={setValue2} lo={0} hi={60} start={25} min={null} max={null} limitText="No draft limit set"/></div>
   <p className="h-muted">The pH target, the exactly-4.3 boundary, strips versus meter and holding conditions all await HACCP approval. No reading releases rice or sushi.</p></>});
+ else if(parasite)steps.push({title:'How was it made safe?',ready:!!method&&(inHouse?!!startedAt&&n!=null&&Number.isFinite(n):evidence.trim().length>2)&&(!correcting||!!reason.trim()),hint:inHouse?'Enter the freezer times and temperature.':'Choose how, then name the supplier evidence.',body:<>
+  {product&&<p className="lf-picked">Fish: <strong>{product}</strong></p>}
+  <ChoiceTiles value={method} onPick={setMethod} options={Object.entries(parasiteMethods).map(([k,v])=>({id:k,label:v,icon:k==='FROZEN_IN_HOUSE'?'❄️':'📄'}))}/>
+  {inHouse&&<><div className="h-form-grid" style={{marginTop:16}}><Field label="Went into the freezer"><input type="datetime-local" required value={startedAt} onChange={e=>setStartedAt(e.target.value)}/></Field>
+   <Field label="Came out of the freezer"><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field></div>
+   <ReadingDial label="Freezer temperature" value={value} setValue={setValue} lo={-45} hi={0} start={-20} min={null} max={-20} limitText="FSA: -20°C or colder for 24 hours, or -35°C or colder for 15 hours"/>
+   {frozenHours!=null&&frozenHours>0&&<p className="h-muted">Frozen for {Math.floor(frozenHours)} h {Math.round((frozenHours%1)*60)} min.</p>}</>}
+  {method&&!inHouse&&<Field label="Supplier evidence" hint="For example the specification, certificate or delivery note that says it was frozen or is exempt."><input required maxLength={200} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="e.g. T&S spec Specs-070, delivery note 4512"/></Field>}</>});
  else if(washing)steps.push({title:'How was it washed?',ready:!!method,hint:'Choose how it was washed.',body:<ChoiceTiles value={method} onPick={setMethod} options={Object.entries(washMethods).map(([k,v])=>({id:k,label:v,icon:'💧'}))}/>});
- else steps.push({title:mode.kind==='COOLING'&&mode.step==='START'?'Start temperature':'Reading',ready:n!=null&&Number.isFinite(n)&&(!probe||!!outcome)&&(!correcting||!!reason.trim()||probe),hint:probe?'Set the reading and what happened to the probe.':'Set the reading first.',body:<>
+ else if(!phcal)steps.push({title:mode.kind==='COOLING'&&mode.step==='START'?'Start temperature':'Reading',ready:n!=null&&Number.isFinite(n)&&(!probe||!!outcome)&&(!correcting||!!reason.trim()||probe),hint:probe?'Set the reading and what happened to the probe.':'Set the reading first.',body:<>
   {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C`).join(' → ')}</strong></div></div>}
   {product&&!batch&&<p className="lf-picked">{processKinds[mode.kind]}: <strong>{product}</strong></p>}
   <div className={probe||mode.kind==='SOUS_VIDE'?'lf-two':''}>
@@ -277,10 +301,10 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   {probe&&<div className="lf-chips" role="radiogroup" aria-label="What happened to the probe?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div>}
  </>});
  // Step 3: comment and submit.
- const summary=<><strong>{batch?batch.product:probe?probes.find(p=>p.id===probeId)?.name:rice?`Sushi rice ${batchNo}`:product}</strong><span>{washing?washMethods[method]||'':rice?`pH ${value}, ${value2}°C`:`${value}°C${n2!=null&&!rice?` · ${probe?'boiling':'water bath'} ${value2}°C`:''}`}</span></>;
+ const summary=<><strong>{batch?batch.product:probe?probes.find(p=>p.id===probeId)?.name:phcal?method:rice?`Sushi rice ${batchNo}`:product}</strong><span>{phcal?`pH ${value} and ${value2}`:parasite?(inHouse?`${value}°C`:parasiteMethods[method]||''):washing?washMethods[method]||'':rice?`pH ${value}, ${value2}°C`:`${value}°C${n2!=null&&!rice?` · ${probe?'boiling':'water bath'} ${value2}°C`:''}`}</span></>;
  const extra=<>
-  {!probe&&!rice&&!batch&&<Field label="Batch (optional)"><input maxLength={60} value={batchNo} onChange={e=>setBatchNo(e.target.value)}/></Field>}
-  {!probe&&!washing&&probeSelect}
+  {!probe&&!rice&&!batch&&!phcal&&<Field label={parasite?'Batch or delivery (optional)':'Batch (optional)'}><input maxLength={60} value={batchNo} onChange={e=>setBatchNo(e.target.value)}/></Field>}
+  {!probe&&!washing&&!phcal&&(!parasite||inHouse)&&probeSelect}
   {probe&&<Field label="Reference method (optional)"><input maxLength={120} value={method} onChange={e=>setMethod(e.target.value)} placeholder="e.g. Iced water and boiling water"/></Field>}
   {mode.kind==='COOLING'&&mode.step==='START'&&<Field label="Cooling method (optional)"><input maxLength={120} value={method} onChange={e=>setMethod(e.target.value)} placeholder="e.g. Shallow trays in the walk-in"/></Field>}
   {rice&&<Field label="Meter calibration reference (optional)"><input maxLength={120} value={calibrationRef} onChange={e=>setCalibrationRef(e.target.value)}/></Field>}
