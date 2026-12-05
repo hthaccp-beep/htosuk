@@ -25,7 +25,7 @@ test('people with several workspaces see the picker in a fixed order', () => {
 });
 
 test('workspace names and kitchen sections stay as agreed', () => {
-  assert.deepEqual(Object.values(WORKSPACES).map(w => w.name), ['HTOS Orders','HTOS HACCP','HTOS Menu & Recipes']);
+  assert.deepEqual(Object.values(WORKSPACES).map(w => w.name), ['HTOS Orders','HTOS HACCP','HTOS Menu']);
   // Same order and groups as the KitchenOS validation site (owner, 2 Dec 2026).
   assert.deepEqual(KITCHEN_SECTIONS.map(s => s.id), ['overview','today','forms','cooling','record','deliveries','waste','manual','actions','records','pack','documents','allergens','scores','setup']);
   assert.deepEqual([...new Set(KITCHEN_SECTIONS.map(s => s.group))], ['kitchen','manage']);
@@ -36,7 +36,7 @@ test('remembering the last workspace never throws without browser storage', () =
   assert.equal(lastWorkspace(), null);
 });
 
-test('Kitchen Safety and Menu & Recipes are owner and GM only for now', () => {
+test('Kitchen Safety and Menu are owner and GM only for now', () => {
   assert.equal(hasEarlyAccess('CREATOR'), true);
   assert.equal(hasEarlyAccess('GM'), true);
   for (const role of ['BRANCH_MANAGER','STAFF','ACCOUNTS','', null, undefined]) assert.equal(hasEarlyAccess(role as any), false, String(role));

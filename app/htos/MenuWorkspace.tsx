@@ -30,7 +30,7 @@ export default function MenuWorkspace(){
     setSession({account:result.account,suppliers:result.suppliers,supplierCursor:result.cursor,loadMoreSuppliers:async()=>{}});
   },'');},[]);
   useEffect(start,[start]);
-  const label=MENU_SECTIONS.find(s=>s.id===(costing?'costing':kind))?.label||'Menu & Recipes';
+  const label=MENU_SECTIONS.find(s=>s.id===(costing?'costing':kind))?.label||'Menu';
   return <>
     <Heading eyebrow="HTOS MENU & RECIPES" title={label}>Standard recipes linked to your HTOS suppliers and products.</Heading>
     {!session?<>{load.feedback}{!load.error&&<p role="status">Opening your recipes…</p>}{load.error&&<Button onClick={start}>Try again</Button>}</>
