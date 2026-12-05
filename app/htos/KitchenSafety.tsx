@@ -267,8 +267,26 @@ function LiveCooling({branchId,canRecord,onRecord}:{branchId:string;canRecord:bo
   {canRecord&&<div className="lf-tiles rt-cook">
    <div className="lf-tile big"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}><span className="lf-icon" aria-hidden="true">❄️</span><span>Begin cooling<small>Start a batch, then add a reading and time at each check</small></span></button></div>
   </div>}
+  <CoolingGuide/>
   <Cooling branchId={branchId} onRecord={onRecord}/>
  </div>;
+}
+
+// Safe cooling guide (owner, 5 Dec 2026: "add the FSA guideline"). Our own wording, checked against
+// gov.uk/food-hygiene-businesses/cooking, FSA SFBB "Chilling down hot food" and the H&T HACCP manual (Aug 2026).
+// Guidance only: the limits the app checks are the branch's draft limits in Branch settings.
+function CoolingGuide(){
+ return <details className="ks-guide" open>
+  <summary><strong>Safe cooling guide</strong><small>FSA advice and your HACCP manual</small></summary>
+  <ul>
+   <li><b>Cook it through first.</b> FSA: a core of 70°C held for 2 minutes, or 75°C for 30 seconds. Your manual uses 75°C at the thickest part.</li>
+   <li><b>Cool it fast.</b> FSA: cool it as quickly as possible. Your manual: have it ready for the fridge within 90 minutes.</li>
+   <li><b>Ways to speed it up:</b> split into smaller portions, spread rice and grains thin on a tray, stand covered pans in cold water or ice, stir often, or use a blast chiller. Keep it covered and away from raw food.</li>
+   <li><b>Into the fridge.</b> By law chilled food must be 8°C or below. Your manual keeps fridges and the walk-in at 1°C to 4°C, and cooked rice at 5°C or below.</li>
+   <li><b>Label it.</b> Put on the date it was cooked. Your manual's rule: use within 3 days in the fridge, 7 days in the freezer.</li>
+   <li><b>Not cool in time?</b> Re-cook it if that's suitable, or throw it away, and record what you did.</li>
+  </ul>
+ </details>;
 }
 
 function CookingPage({branchId,offline,canRecord,onRecord}:{branchId:string;offline?:boolean;canRecord:boolean;onRecord:(r:Recording)=>void}){
