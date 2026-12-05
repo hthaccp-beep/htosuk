@@ -105,7 +105,7 @@ export function Workspace() {
   useEffect(()=>{if(pathWorkspace)rememberWorkspace(pathWorkspace);},[pathWorkspace]);
   const params=new URLSearchParams(location.search);
   const kitchenLink=(tab:string)=>{const next=new URLSearchParams();const branch=location.pathname==='/kitchen'?params.get('branch'):'';if(branch)next.set('branch',branch);next.set('tab',tab);return '/kitchen?'+next.toString();};
-  const kitchenIcons:Record<string,React.ElementType>={start:Rocket,manual:BookOpen,checklists:ClipboardCheck,overview:LayoutDashboard,today:CalendarCheck,forms:BookCheck,cooling:Snowflake,deliveries:Truck,record:Thermometer,actions:TriangleAlert,records:ClipboardList,scores:Star,documents:FolderOpen,allergens:ShieldCheck,pack:FileText,setup:Wrench,waste:Trash2};
+  const kitchenIcons:Record<string,React.ElementType>={start:Rocket,manual:BookOpen,checklists:ClipboardCheck,overview:LayoutDashboard,today:CalendarCheck,forms:BookCheck,cooking:CookingPot,cooling:Snowflake,deliveries:Truck,record:Thermometer,actions:TriangleAlert,records:ClipboardList,scores:Star,documents:FolderOpen,allergens:ShieldCheck,pack:FileText,setup:Wrench,waste:Trash2};
   type MenuItem={to:string;label:string;short?:string;icon:React.ElementType;active:boolean;group?:string};
   const at=(path:string)=>location.pathname===path;
   const workspaceMenu:MenuItem[]=current==='kitchen'?KITCHEN_SECTIONS.filter(t=>!t.permission||can(user,t.permission as Permission)).map(t=>({to:kitchenLink(t.id),label:t.label,group:KITCHEN_GROUPS[t.group],short:t.id==='today'?'Daily':t.id==='forms'?'Forms':t.id==='record'?'Temps':t.id==='actions'?'Actions':undefined,icon:kitchenIcons[t.id]||CalendarCheck,active:at('/kitchen')&&(params.get('tab')||KITCHEN_HOME_TAB)===t.id}))

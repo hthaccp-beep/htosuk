@@ -26,7 +26,9 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   // Setup comes first: fridges, checklists, first record, invite your team.
   {id:'start', label:'Getting started', group:'routines', online:true},
   {id:'today', label:'Opening & closing routines', group:'routines'},
-  {id:'cooling', label:'Cooking & cooling', group:'routines', online:true},
+  // Leafe keeps Cooking and Cooling as two separate pages (owner, 5 Dec 2026).
+  {id:'cooking', label:'Cooking & reheating', group:'routines'},
+  {id:'cooling', label:'Cooling', group:'routines', online:true},
   // Leafe-style checklists: Daily, Weekly, Monthly and New checklist (owner, 5 Dec 2026).
   {id:'checklists', label:'Checklists', group:'routines'},
   {id:'record', label:'Temperatures & pH', group:'routines'},
