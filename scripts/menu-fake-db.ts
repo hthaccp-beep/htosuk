@@ -14,18 +14,24 @@ export function createFakeDb(data:Map<string,any>) {
     limit(count:number){const q=this.copy();q.count=count;return q;}
     startAfter(cursor:any){const q=this.copy();q.cursor=cursor;return q;}
     select(...fields:string[]){const q=this.copy();q.fields=fields;return q;}
+    async get(){return run(this);}
   }
-  const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`)});
-  const db:any={doc,collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
+  const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`),get:async()=>{reads.push(path);return snapshot(path);},
+    set:async(value:any)=>{data.set(path,structuredClone(value));},delete:async()=>{data.delete(path);}});
+  const run=(ref:any)=>{
+    reads.push(ref.path);
+    let paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===ref.path.split('/').length+1&&ref.filters.every(([key,op,value]:any)=>op==='array-contains'?(data.get(p)[key]||[]).includes(value):data.get(p)[key]===value));
+    const key=(p:string)=>ref.sort==='__name__'?p.split('/').at(-1)!:data.get(p)[ref.sort];
+    paths.sort((a,b)=>(key(a)<key(b)?-1:key(a)>key(b)?1:0)*(ref.direction==='desc'?-1:1));
+    if(ref.cursor)paths=paths.filter(p=>ref.direction==='desc'?key(p)<ref.cursor:key(p)>ref.cursor);
+    paths=paths.slice(0,ref.count);return {docs:paths.map(p=>snapshot(p,ref.fields)),size:paths.length};
+  };
+  const db:any={doc,collection:(path:string)=>new Query(path),getAll:async(...refs:any[])=>refs.map(r=>{reads.push(r.path);return snapshot(r.path);}),runTransaction:async(fn:any)=>{
     const writes:Array<{path:string;value:any;create:boolean}>=[];
     const result=await fn({get:async(ref:any)=>{
       if(writes.length)throw new Error('Transactions must finish all reads before writes.');reads.push(ref.path);
       if(!(ref instanceof Query))return snapshot(ref.path);
-      let paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===ref.path.split('/').length+1&&ref.filters.every(([key,op,value])=>op==='array-contains'?(data.get(p)[key]||[]).includes(value):data.get(p)[key]===value));
-      const key=(p:string)=>ref.sort==='__name__'?p.split('/').at(-1)!:data.get(p)[ref.sort];
-      paths.sort((a,b)=>(key(a)<key(b)?-1:key(a)>key(b)?1:0)*(ref.direction==='desc'?-1:1));
-      if(ref.cursor)paths=paths.filter(p=>ref.direction==='desc'?key(p)<ref.cursor:key(p)>ref.cursor);
-      paths=paths.slice(0,ref.count);return {docs:paths.map(p=>snapshot(p,ref.fields)),size:paths.length};
+      reads.pop();return run(ref);
     },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
     if(failNext){failNext=false;throw new Error('Synthetic connection failure');}
     for(const w of writes)if(w.create&&data.has(w.path))throw new Error('Duplicate document');

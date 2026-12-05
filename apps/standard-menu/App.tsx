@@ -4,13 +4,15 @@ import {BookOpen,LogOut,ArrowRight,RefreshCw} from 'lucide-react';
 import {auth,configurationError} from '../../firebase-config';
 import {Button,Field,api,useAction} from '../../app/htos/ui';
 const MenuRecipes=lazy(()=>import('./MenuRecipes').then(m=>({default:m.MenuRecipes})));
+const MenuCosting=lazy(()=>import('./MenuCosting').then(m=>({default:m.MenuCosting})));
 import {MenuSessionProvider,type MenuSessionState} from './session';
 import type {RecipeContent} from '../../shared/menu-recipes';
 import './app.css';
 
 export function MenuBrand(){return <div className="sm-brand"><span><BookOpen size={25} strokeWidth={1.6}/></span><div><strong>Standard Menu</strong><small>HARE &amp; TORTOISE</small></div></div>;}
 export function MenuShell({session,onSignOut,preview=false,initialRecipe}: {session:MenuSessionState;onSignOut:()=>void;preview?:boolean;initialRecipe?:RecipeContent}) {
-  return <MenuSessionProvider value={session}><div className="sm-app"><a className="h-skip-link" href="#menu-content">Skip to menu</a><header className="sm-header"><MenuBrand/><div className="sm-account"><span>{preview?'Preview · no live changes':'Linked to HTOS'}<span className="sm-person">{session.account.displayName}</span></span><Button variant="quiet" onClick={onSignOut}><LogOut size={16}/>{preview?'Reset preview':'Sign out'}</Button></div></header><main id="menu-content" tabIndex={-1}><Suspense fallback={<p role="status">Opening your recipes…</p>}><MenuRecipes initialRecipe={initialRecipe}/></Suspense></main><footer className="sm-footer">Hare &amp; Tortoise · Standard Menu <span>{preview?'Sample data only · resets when the preview restarts':'Supplier catalogue and accounts shared with HTOS'}</span></footer></div></MenuSessionProvider>;
+  const [page,setPage]=useState<'recipes'|'costing'>(new URLSearchParams(location.search).get('page')==='costing'?'costing':'recipes');
+  return <MenuSessionProvider value={session}><div className="sm-app"><a className="h-skip-link" href="#menu-content">Skip to menu</a><header className="sm-header"><MenuBrand/><div className="sm-account"><span>{preview?'Preview · no live changes':'Linked to HTOS'}<span className="sm-person">{session.account.displayName}</span></span><Button variant="quiet" onClick={onSignOut}><LogOut size={16}/>{preview?'Reset preview':'Sign out'}</Button></div></header><main id="menu-content" tabIndex={-1}><Suspense fallback={<p role="status">Opening your recipes…</p>}>{session.account.permissions.includes('view_prices')&&<nav className="sm-switch" aria-label="Menu pages"><button type="button" aria-pressed={page==='recipes'} onClick={()=>setPage('recipes')}>Recipes</button><button type="button" aria-pressed={page==='costing'} onClick={()=>setPage('costing')}>Costing</button></nav>}{page==='costing'?<MenuCosting/>:<MenuRecipes initialRecipe={initialRecipe}/>}</Suspense></main><footer className="sm-footer">Hare &amp; Tortoise · Standard Menu <span>{preview?'Sample data only · resets when the preview restarts':'Supplier catalogue and accounts shared with HTOS'}</span></footer></div></MenuSessionProvider>;
 }
 export function StandardMenuApp(){
   const [session,setSession]=useState<MenuSessionState|null>(null),[ready,setReady]=useState(false),[accountPresent,setPresent]=useState(false),[error,setError]=useState('');

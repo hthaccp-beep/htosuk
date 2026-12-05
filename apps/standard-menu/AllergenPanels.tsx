@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {ShieldCheck, ClipboardCheck} from 'lucide-react';
+import {ShieldCheck, ClipboardCheck, Sparkles} from 'lucide-react';
 import {useMenuSession, canMenu as can} from './session';
 import {useMenuApi} from './menuApi';
 import {Button, Field, day, useAction} from '../../app/htos/ui';
@@ -32,6 +32,15 @@ export function SpecAllergenReview({product, files, onChanged}: {product: Produc
     await api({...body, requestId: request.current.id});
     const result = await api({action: 'menu-review-get', productId: product.productId});setReview(result.review);setEditing(false);onChanged?.();
   }, 'Allergen review saved. Dishes using this product need their allergen list approved again.');
+  const [aiNote, setAiNote] = useState<{evidence: string; fileName: string} | null>(null);
+  const chosenFile = files.find(f => f.id === form.specificationId);
+  const aiReadable = !!chosenFile && ['application/pdf', 'image/jpeg', 'image/png'].includes(chosenFile.mime);
+  const readWithAI = () => action.run(async () => {
+    const {draft} = await api({action: 'menu-review-draft', productId: product.productId, id: form.specificationId});
+    setForm(f => ({...f, allergens: draft.allergens, cerealTypes: draft.cerealTypes, nutTypes: draft.nutTypes, vegetarian: draft.vegetarian, vegan: draft.vegan,
+      notes: f.notes || `Drafted by AI from ${chosenFile!.fileName}; each answer checked against the document.`, confirmed: false}));
+    setAiNote({evidence: draft.evidence, fileName: chosenFile!.fileName});
+  }, 'AI draft filled in. Check every answer against the document before saving.');
   const set = (patch: Partial<ReturnType<typeof emptyForm>>) => setForm(f => ({...f, ...patch, confirmed: 'confirmed' in patch ? !!patch.confirmed : false}));
   const allowed = can(account, 'approve_menu_allergens');
   return <section className="m-allergen-review" aria-label="Allergen review">
@@ -47,8 +56,11 @@ export function SpecAllergenReview({product, files, onChanged}: {product: Produc
     </> : <p className="m-help">{files.length ? 'Not reviewed yet. Until a person reviews a specification, every allergen for this product is unknown.' : 'Attach the supplier specification first, then review its allergen information.'}</p>)}
     {editing && <fieldset className="m-fields m-review-form" disabled={action.busy}><legend className="m-visually-hidden">Allergen answers</legend>
       <p className="m-help">Copy only what the supplier document states. Leave an answer as unknown if the document does not say. Unknown is never treated as allergen-free.</p>
-      <Field label="Specification document reviewed"><select aria-label="Specification document reviewed" value={form.specificationId} onChange={e => set({specificationId: e.target.value})}>
+      <Field label="Specification document reviewed"><select aria-label="Specification document reviewed" value={form.specificationId} onChange={e => {set({specificationId: e.target.value}); setAiNote(null);}}>
         <option value="">Choose the document</option>{files.map(f => <option key={f.id} value={f.id}>{f.fileName}{f.specificationDate ? ` · ${day(f.specificationDate)}` : ''}</option>)}</select></Field>
+      <div className="m-ai-read"><Button variant="secondary" disabled={!aiReadable || action.busy} onClick={readWithAI}><Sparkles size={16}/>Read with AI</Button>
+        <span className="m-help">{!form.specificationId ? 'Choose the document first.' : aiReadable ? 'Fills in the answers below as a draft. You still check each one.' : 'AI reading works with PDF, JPG and PNG files.'}</span></div>
+      {aiNote && <div className="m-ai-evidence" role="note"><strong>What the AI relied on in {aiNote.fileName}</strong><p>{aiNote.evidence || 'No quotes returned.'}</p><p className="m-help">The AI can be wrong. Unknown stays unknown, and nothing is used on dishes until you save this review and a manager approves the dish allergens.</p></div>}
       <table className="m-allergen-table"><thead><tr><th scope="col">Allergen</th><th scope="col">Contains</th><th scope="col">May contain</th></tr></thead>
         <tbody>{MENU_ALLERGENS.map(a => <tr key={a}><th scope="row">{a}</th>
           <td><Choice label={`${a}: contains`} value={form.allergens[a].contains} onChange={v => set({allergens: {...form.allergens, [a]: {...form.allergens[a], contains: v}}})}/></td>

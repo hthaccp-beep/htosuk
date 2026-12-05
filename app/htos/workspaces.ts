@@ -44,6 +44,7 @@ export const KITCHEN_HOME_TAB = 'overview';
 export const MENU_SECTIONS = [
   {id:'dish', label:'Menu dishes'},
   {id:'preparation', label:'Preparation recipes'},
+  {id:'costing', label:'Costing', permission:'view_prices'},
 ] as const;
 
 /** Pages shared by every workspace (they keep the menu of the workspace you came from). */

@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
 import {MenuRecipes} from '../../apps/standard-menu/MenuRecipes';
+import {MenuCosting} from '../../apps/standard-menu/MenuCosting';
 import {MenuSessionProvider,type MenuSessionState} from '../../apps/standard-menu/session';
 import {useMenuApi} from '../../apps/standard-menu/menuApi';
 import type {RecipeKind} from '../../shared/menu-recipes';
@@ -11,6 +12,7 @@ import '../../apps/standard-menu/app.css';
 // HTOS Menu & Recipes inside the main app: same login as HTOS, same server actions as the standalone page.
 export default function MenuWorkspace(){
   const [params,setParams]=useSearchParams();
+  const costing=params.get('kind')==='costing';
   const kind:RecipeKind=params.get('kind')==='preparation'?'preparation':'dish';
   const [session,setSession]=useState<MenuSessionState|null>(null);
   const menuApi=useMenuApi(),load=useAction();const loadingMore=useRef(false),cursor=useRef<string|null>(null);
@@ -28,10 +30,10 @@ export default function MenuWorkspace(){
     setSession({account:result.account,suppliers:result.suppliers,supplierCursor:result.cursor,loadMoreSuppliers:async()=>{}});
   },'');},[]);
   useEffect(start,[start]);
-  const label=MENU_SECTIONS.find(s=>s.id===kind)?.label||'Menu & Recipes';
+  const label=MENU_SECTIONS.find(s=>s.id===(costing?'costing':kind))?.label||'Menu & Recipes';
   return <>
     <Heading eyebrow="HTOS MENU & RECIPES" title={label}>Standard recipes linked to your HTOS suppliers and products.</Heading>
     {!session?<>{load.feedback}{!load.error&&<p role="status">Opening your recipes…</p>}{load.error&&<Button onClick={start}>Try again</Button>}</>
-     :<MenuSessionProvider value={{...session,loadMoreSuppliers}}><div className="h-menu-workspace"><MenuRecipes kind={kind} onKindChange={next=>setParams(old=>{const p=new URLSearchParams(old);p.set('kind',next);return p;})}/></div></MenuSessionProvider>}
+     :<MenuSessionProvider value={{...session,loadMoreSuppliers}}><div className="h-menu-workspace">{costing?<MenuCosting/>:<MenuRecipes kind={kind} onKindChange={next=>setParams(old=>{const p=new URLSearchParams(old);p.set('kind',next);return p;})}/>}</div></MenuSessionProvider>}
   </>;
 }
