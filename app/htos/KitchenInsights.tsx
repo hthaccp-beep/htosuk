@@ -145,6 +145,8 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
     {/* Leafe-style folders (owner, 5 Dec 2026): standard folders plus any a manager made. Tap a folder to open it. */}
     {!folder?<div className="lf-tiles">{folders.map(c=>{const n=latest.filter(d=>d.category===c).length;return <div key={c} className={`lf-tile ${n?'':'off'}`}><button type="button" className="lf-tile-main" onClick={()=>setFolder(c)}><span className="lf-icon" aria-hidden="true">📁</span><span>{c}<small>{n?`${n} ${n===1?'document':'documents'}`:'Empty'}</small></span></button></div>;})}</div>
     :<div className="ks-subsection"><div className="ks-folder-head"><Button variant="quiet" onClick={()=>setFolder('')}>‹ All folders</Button><h3>{folder}</h3></div>
+     {/* Staff training is done in Sideways (owner, 5 Dec 2026). Link only; save exported certificates here for the EHO. */}
+     {folder==='Training'&&<div className="ks-sideways"><p>Staff training is done in Sideways. Save the certificates you export from Sideways in this folder so they are ready for an EHO visit.</p><a className="h-button" href={SIDEWAYS_URL} target="_blank" rel="noopener noreferrer">Open Sideways ↗</a></div>}
      {!latest.some(d=>d.category===folder)?<p className="h-muted">Nothing in this folder yet.{canManage?' Use Upload to add a file here.':''}</p>
      :<ul className="ks-list ks-docs">{latest.filter(d=>d.category===folder).map(d=><li key={d.id}>
      <div><strong>{d.title}</strong>{d.supplierName&&<small>Supplier: {d.supplierName}</small>}<small>Version {d.version} · {d.fileName} · {kb(d.bytes)} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName}{d.branchIds.length?` · ${d.branchIds.map(b=>branches.find(x=>x.id===b)?.name||b).join(', ')}`:' · all branches'}</small>
@@ -159,6 +161,8 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
   {upload&&<UploadDocument branchId={branchId} branches={branches} folders={folders} folder={folder} replaces={upload==='new'?undefined:upload} onClose={()=>setUpload(null)} onSaved={()=>{setUpload(null);setVersion(v=>v+1);}}/>}
  </Panel>;
 }
+const SIDEWAYS_URL='https://sideways.training/';
+
 function UploadDocument({branchId,branches,folders=documentCategories,folder='',replaces,onClose,onSaved}:{branchId:string;branches:Branch[];folders?:string[];folder?:string;replaces?:KitchenDocument;onClose:()=>void;onSaved:()=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const [title,setTitle]=useState(replaces?.title||''),[category,setCategory]=useState(replaces?.category||folder||documentCategories[0]),[newFolder,setNewFolder]=useState(''),[scope,setScope]=useState<string[]>(replaces?.branchIds||[branchId]),[file,setFile]=useState<File|null>(null);
