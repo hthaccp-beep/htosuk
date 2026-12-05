@@ -7,6 +7,7 @@ import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,u
 import {ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
 import {KitchenSetup} from './KitchenSetup';
 import {SetupGuide} from './KitchenSetupGuide';
+import {FridgeListEditor,TaskListEditor,newRoutineChecklist,type RoutineId} from './KitchenRoutineEdit';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
 import {checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskStatus} from '../../shared/kitchen-safety';
@@ -60,7 +61,7 @@ export default function KitchenSafety(){
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
     {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Checklists & forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
-    {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go}/>}
+    {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go} onChanged={refresh}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
@@ -129,13 +130,15 @@ function dayGroup(t:Task,setup:KitchenSetupData):typeof DAY_GROUPS[number]['id']
 function routineTasks(id:'opening'|'closing',tasks:Task[],setup:KitchenSetupData){
  return tasks.filter(t=>id==='opening'?dayGroup(t,setup)==='opening':dayGroup(t,setup)==='closing'||t.kind==='TEMPERATURE'&&(t.dueFrom||t.dueBy)>='16:00');
 }
-function Routines({tasks,setup,waiting,canRecord,start,onRecord}:{tasks:Task[];setup:KitchenSetupData;waiting:Set<string>;canRecord:boolean;start:(t:Task)=>void;onRecord:(r:Recording)=>void}){
- const [open,setOpen]=useState<'opening'|'closing'|null>(null);
+function Routines({branchId,tasks,setup,waiting,canRecord,start,onRecord,onChanged}:{branchId:string;tasks:Task[];setup:KitchenSetupData;waiting:Set<string>;canRecord:boolean;start:(t:Task)=>void;onRecord:(r:Recording)=>void;onChanged:()=>void}){
+ const [open,setOpen]=useState<RoutineId|null>(null),[editing,setEditing]=useState<{kind:'fridges'}|{kind:'tasks';checklist:Checklist}|null>(null);
+ const canManage=setup.permissions.includes('manage_kitchen_safety');
  const doneT=(t:Task)=>!!t.recordId||waiting.has(t.slot);
- const routines=(['opening','closing'] as const).map(id=>{const list=routineTasks(id,tasks,setup);return {id,label:id==='opening'?'Opening routine':'Closing routine',list,done:list.filter(doneT).length};}).filter(r=>r.list.length);
- if(!routines.length)return null;
+ // Both tiles always show, like Leafe: an empty routine is set up from inside it.
+ const routines=(['opening','closing'] as const).map(id=>{const list=routineTasks(id,tasks,setup);return {id,label:id==='opening'?'Opening routine':'Closing routine',list,done:list.filter(doneT).length};});
  const r=routines.find(x=>x.id===open);
  const temps=r?r.list.filter(t=>t.kind==='TEMPERATURE'):[],lists=r?r.list.filter(t=>t.kind!=='TEMPERATURE'):[];
+ const routineList=(id:RoutineId)=>setup.checklists.find(c=>c.active&&c.kind===(id==='opening'?'OPENING':'CLOSING'));
  const walk=()=>{
   const todo=temps.filter(t=>!doneT(t)&&['DUE','OVERDUE','UPCOMING'].includes(t.status));
   const recs:Recording[]=todo.flatMap((t,i)=>{const e=setup.equipment.find(x=>x.id===t.equipmentId);return e?[{kind:'TEMPERATURE' as const,equipment:e,slot:t.slot,progress:`${i+1} of ${todo.length}`}]:[];});
@@ -147,20 +150,26 @@ function Routines({tasks,setup,waiting,canRecord,start,onRecord}:{tasks:Task[];s
   const [first,...rest]=all;
   onRecord(first.kind==='TEMPERATURE'?{...first,then:rest}:first);
  };
+ const cog=(label:string,onClick:()=>void)=>canManage&&<button type="button" className="rt-cog" aria-label={label} title={label} onClick={onClick}>⚙</button>;
+ const saved=()=>{setEditing(null);setOpen(null);onChanged();};
+ const own=r?routineList(r.id):undefined;
  return <>
-  <div className="lf-routines ks-pad-x">{routines.map(x=>{const complete=x.done===x.list.length;return <button key={x.id} type="button" className={`lf-routine ${complete?'ok':'bad'}`} onClick={()=>setOpen(x.id)}>
-   <span className="lf-icon" aria-hidden="true">{x.id==='opening'?'🌅':'🌙'}</span><span><strong>{x.label}</strong><small>{complete?'All done':`${x.done} of ${x.list.length} done`}</small></span></button>;})}</div>
-  {r&&<Modal title={r.label} wide className="ks-form-page lf-form" onClose={()=>setOpen(null)}>
-   <p className="h-muted">Walk round the fridges first, then tick off the checklist.</p>
-   <div className="lf-tiles">
-    {temps.length>0&&<div className={`lf-tile big ${temps.every(doneT)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||temps.every(doneT)} onClick={walk}><span className="lf-icon" aria-hidden="true">🧊</span><span>Fridge and freezer temperatures<small>{temps.filter(doneT).length} of {temps.length} done{temps.every(doneT)?'':' · one after another'}</small></span></button></div>}
-    {lists.map(t=><div key={t.slot} className={`lf-tile big ${doneT(t)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||doneT(t)} onClick={()=>{setOpen(null);start(t);}}><span className="lf-icon" aria-hidden="true">✅</span><span>{t.title}<small>{doneT(t)?'Done':t.window}</small></span></button></div>)}
+  <div className="lf-routines ks-pad-x">{routines.map(x=>{const empty=!x.list.length,complete=!empty&&x.done===x.list.length;return <button key={x.id} type="button" className={`lf-routine ${complete?'ok':'bad'}`} onClick={()=>setOpen(x.id)}>
+   <span className="lf-icon" aria-hidden="true">{x.id==='opening'?'🌅':'🌙'}</span><span><strong>{x.label}</strong><small>{empty?(canManage?'Not set up yet · tap to set up':'Not set up yet'):complete?'All done':`${x.done} of ${x.list.length} done`}</small></span></button>;})}</div>
+  {r&&!editing&&<Modal title={r.label} wide className="ks-form-page lf-form" onClose={()=>setOpen(null)}>
+   <p className="h-muted">Walk round the fridges first, then tick off the checklist.{canManage?' Use ⚙ to change what is in the routine.':''}</p>
+   <div className="lf-tiles rt-tiles">
+    <div className={`lf-tile big ${temps.length&&temps.every(doneT)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||!temps.length||temps.every(doneT)} onClick={walk}><span className="lf-icon" aria-hidden="true">🧊</span><span>Fridge and freezer temperatures<small>{!temps.length?'No fridges in this routine yet':`${temps.filter(doneT).length} of ${temps.length} done${temps.every(doneT)?'':' · one after another'}`}</small></span></button>{cog('Set up fridges and freezers',()=>setEditing({kind:'fridges'}))}</div>
+    {lists.map(t=>{const c=setup.checklists.find(x=>x.id===t.checklistId);return <div key={t.slot} className={`lf-tile big ${doneT(t)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||doneT(t)} onClick={()=>{setOpen(null);start(t);}}><span className="lf-icon" aria-hidden="true">📋</span><span>{t.title}<small>{doneT(t)?'Done':t.window}</small></span></button>{c&&cog(`Edit ${c.name}`,()=>setEditing({kind:'tasks',checklist:c}))}</div>;})}
+    {!lists.length&&<div className="lf-tile big"><button type="button" className="lf-tile-main" disabled={!canManage} onClick={()=>setEditing({kind:'tasks',checklist:own||newRoutineChecklist(r.id,branchId)})}><span className="lf-icon" aria-hidden="true">📋</span><span>{r.id==='opening'?'Opening checklist':'Closing checklist'}<small>{own?'Not scheduled for today':canManage?'Not set up yet · tap to start from the H&T workbook':'Not set up yet'}</small></span></button>{cog(`Edit the ${r.id} checklist`,()=>setEditing({kind:'tasks',checklist:own||newRoutineChecklist(r.id,branchId)}))}</div>}
    </div>
-   {canRecord&&r.done<r.list.length&&<div className="h-dialog-foot"><Button onClick={walk}>Start {r.label.toLowerCase()}</Button></div>}
+   {canRecord&&r.list.length>0&&r.done<r.list.length&&<div className="h-dialog-foot"><Button onClick={walk}>Start {r.label.toLowerCase()}</Button></div>}
   </Modal>}
+  {r&&editing?.kind==='fridges'&&<FridgeListEditor branchId={branchId} routine={r.id} equipment={setup.equipment} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {r&&editing?.kind==='tasks'&&<TaskListEditor value={editing.checklist} routine={r.id} onClose={()=>setEditing(null)} onSaved={saved}/>}
  </>;
 }
-function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onOpen:(id:string)=>void;go:(next:Record<string,string>)=>void}){
+function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onOpen:(id:string)=>void;go:(next:Record<string,string>)=>void;onChanged:()=>void}){
  const [date,setDate]=useState(today()),[data,setData]=useState<{tasks:Task[];openActions:number;recordCount:number}|null>(null),load=useAction(),roleName=useRoleName();
  const [lateNow,setLateNow]=useState<string[]>([]),[cachedAt,setCachedAt]=useState('');
  const queue=useSyncExternalStore(kitchenQueue.subscribe,kitchenQueue.get,kitchenQueue.get);
@@ -190,7 +199,7 @@ function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:Kitche
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
-   <Routines tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord}/>
+   <Routines branchId={branchId} tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord} onChanged={onChanged}/>
    <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All checklists &amp; forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
    {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from Checklists & forms.</Empty>

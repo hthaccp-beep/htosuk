@@ -71,7 +71,7 @@ function WindowsEditor({value,onChange}:{value:DueWindow[];onChange:(v:DueWindow
  </fieldset>;
 }
 
-function EquipmentEditor({value,onClose,onSaved}:{value:Equipment;onClose:()=>void;onSaved:()=>void}){
+export function EquipmentEditor({value,onClose,onSaved}:{value:Equipment;onClose:()=>void;onSaved:()=>void}){
  const action=useAction(),[e,setE]=useState(value),[min,setMin]=useState(draft(value.draftMin)),[max,setMax]=useState(draft(value.draftMax));
  const set=(patch:Partial<Equipment>)=>setE(x=>({...x,...patch}));
  const save=(ev:React.FormEvent)=>{ev.preventDefault();void action.run(async()=>{await ks({action:'ks-equipment-save',expectedVersion:value.version,equipment:{...e,draftMin:numberOrNull(min),draftMax:numberOrNull(max)}});onSaved();},'Equipment saved.');};

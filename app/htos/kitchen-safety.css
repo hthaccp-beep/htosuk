@@ -199,3 +199,24 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-guide-steps button{min-height:44px;flex:none}
 @media(max-width:600px){.ks-guide{padding:16px}.ks-guide-steps li{flex-wrap:wrap}.ks-guide-steps li>button{margin-left:48px;width:calc(100% - 48px)}}
 .ks-guide-title{margin:2px 0 6px;font-size:20px;color:var(--forest)}
+/* Routine set-up from inside the routine (Leafe flow, owner 5 Dec 2026). */
+.rt-tiles .lf-tile{position:relative}
+.rt-cog{position:absolute;right:10px;bottom:10px;width:40px;height:40px;border:0;border-radius:50%;background:#fff;font-size:22px;line-height:1;cursor:pointer;color:var(--forest)}
+.rt-cog:hover{background:#eef3e6}
+.rt-tasks{list-style:none;margin:8px 0 10px;padding:0;display:grid;gap:8px}
+.rt-tasks li{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid #dfe5d6;border-radius:12px;padding:10px 12px;min-height:60px}
+.rt-tasks li.dragging{opacity:.5}
+.rt-tasks li[draggable=true]{cursor:grab}
+.rt-num{flex:none;min-width:58px;font-weight:700;color:var(--forest);font-size:14px}
+.rt-label{flex:1;min-width:0;font-size:15px}.rt-label small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.rt-edit{flex:1;min-width:0}.rt-edit input{width:100%;min-height:44px;font-size:15px}
+.rt-fridge{flex:1;min-width:0;display:grid;gap:8px}
+.rt-toggle{display:inline-flex;background:#eef1ea;border-radius:10px;padding:3px;gap:3px}
+.rt-toggle button{border:0;background:none;border-radius:8px;padding:8px 18px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;min-height:36px}
+.rt-toggle button.on{background:#fff;color:var(--forest);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.rt-move{display:inline-flex;gap:2px}.rt-move button{border:1px solid #dfe5d6;background:#fff;border-radius:8px;width:34px;height:34px;cursor:pointer;color:var(--forest)}
+.rt-move button:disabled{opacity:.35;cursor:default}
+.rt-save{width:100%;min-height:52px;font-size:16px}
+.rt-tiles{grid-template-columns:1fr}
+.rt-tiles .lf-tile-main{min-height:190px;padding:18px 20px 56px;font-size:17px}
+.rt-tiles .lf-tile-main .lf-icon{order:2;align-self:center;font-size:60px;margin-top:6px}
