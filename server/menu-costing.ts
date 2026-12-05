@@ -1,6 +1,6 @@
 import type {Firestore} from 'firebase-admin/firestore';
 import type {Recipe} from '../shared/menu-recipes.ts';
-import {COST_UNITS, costChanged, guessContents, ingredientKey, summariseDish, type CostUnit, type DishCost, type IngredientMatch, type PricedProduct} from '../shared/menu-costing.ts';
+import {COST_UNITS, costChanged, guessContents, ingredientKey, summariseDish, type CostUnit, type DishCost, type IngredientMatch, type MatchOption, type PricedProduct} from '../shared/menu-costing.ts';
 import {hasSupplierScope} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {MenuError, menuId, textValue} from './menu-validation.ts';
@@ -17,6 +17,18 @@ const DEFAULTS: CostingSettings = {targetGp: 70, deliverooCommission: 0};
 export type CostingSnapshot = {calculatedAt: string; calculatedByName: string; dishes: DishCost[]; changes: CostChange[]; recipesRead: number};
 export type CostChange = {code: string; name: string; before: number; after: number; ingredients: string[]};
 
+/** Checks a chosen catalogue product and how much its priced pack or case holds. */
+async function matchOption(db: Firestore, user: AuthenticatedUser, m: any): Promise<MatchOption> {
+  const productId = menuId(m.productId);
+  const product = (await db.doc(`products/${productId}`).get()).data();
+  if (!product || product.active !== true) throw new MenuError('Choose an active catalogue product.', 404);
+  if (!hasSupplierScope(user, product.supplierId)) throw new MenuError('This supplier is outside your account’s access.', 403);
+  const supplier = (await db.doc(`suppliers/${product.supplierId}`).get()).data();
+  if (!['pack', 'case'].includes(m.basis)) throw new MenuError('Choose whether the pack or the case price is used.');
+  if (!COST_UNITS.includes(m.containsUnit)) throw new MenuError('Choose the unit the pack or case holds.');
+  return {productId, supplierId: product.supplierId, productName: product.name, supplierName: supplier?.name || '', itemCode: product.itemCode || '',
+    packSize: product.packSize || '', basis: m.basis, contains: number(m.contains, 'Pack contents', 0.001, 1000000), containsUnit: m.containsUnit as CostUnit};
+}
 async function access(db: Firestore, uid: string, edit: boolean) {
   const profile = (await db.doc(`users/${uid}`).get()).data();
   const roles = (await db.doc('settings/role_permissions').get()).data()?.map || {};
@@ -45,7 +57,7 @@ export async function recalculate(db: Firestore, user: AuthenticatedUser) {
   }
   const matchSnap = await db.collection(MATCHES).limit(1000).get();
   const matches = new Map(matchSnap.docs.map(d => [d.id, d.data() as IngredientMatch]));
-  const productIds = [...new Set([...matches.values()].map(m => m.productId))];
+  const productIds = [...new Set([...matches.values()].flatMap(m => [m.productId, ...(m.alternatives || []).map(a => a.productId)]))];
   const products = new Map<string, PricedProduct>();
   for (let i = 0; i < productIds.length; i += 100) {
     const snaps = await db.getAll(...productIds.slice(i, i + 100).map(id => db.doc(`products/${id}`)));
@@ -78,7 +90,11 @@ export async function menuCostingAction(db: Firestore, uid: string, body: any) {
     let snapshot = (await db.doc(SNAPSHOT).get()).data() as CostingSnapshot | undefined;
     const settings = {...DEFAULTS, ...((await db.doc(SETTINGS).get()).data() || {})} as CostingSettings;
     let refreshed = false;
-    if (body.refresh === true || !snapshot || Date.now() - Date.parse(snapshot.calculatedAt) > STALE_MS) {
+    // Approved invoice price changes, price notices and supplier price files all write price_history, so one read
+    // tells us whether any catalogue price moved since the sheet was saved.
+    const latest = snapshot ? (await db.collection('price_history').orderBy('approvedAt', 'desc').limit(1).get()).docs[0]?.data()?.approvedAt : null;
+    const priceMoved = typeof latest === 'string' && !!snapshot && latest > snapshot.calculatedAt;
+    if (body.refresh === true || !snapshot || priceMoved || Date.now() - Date.parse(snapshot.calculatedAt) > STALE_MS) {
       snapshot = (await recalculate(db, user)).snapshot; refreshed = true;
     }
     return {snapshot, settings, refreshed};
@@ -107,25 +123,35 @@ export async function menuCostingAction(db: Firestore, uid: string, body: any) {
     return {ingredients: [...names.values()].sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name)).map(r => ({...r, match: matches.get(r.key) || null})),
       calculatedAt: snapshot?.calculatedAt || ''};
   }
-  if (action === 'menu-ingredient-match-save' || action === 'menu-ingredient-match-clear') {
+  if (['menu-ingredient-match-save', 'menu-ingredient-match-clear', 'menu-ingredient-alternative-save', 'menu-ingredient-alternative-remove'].includes(action)) {
     const user = await access(db, uid, true);
     const name = textValue(body.name, 'Ingredient name', 160, true);
     const key = ingredientKey(name);
     const ref = db.doc(`${MATCHES}/${key}`);
     if (action === 'menu-ingredient-match-clear') { await ref.delete(); return {key}; }
+    const existing = (await ref.get()).data() as IngredientMatch | undefined;
+    const stamp = {updatedAt: new Date().toISOString(), updatedByName: user.displayName || uid};
+    if (action === 'menu-ingredient-alternative-remove') {
+      if (!existing) throw new MenuError('This ingredient is not matched yet.', 404);
+      const productId = menuId(body.productId);
+      const saved: IngredientMatch = {...existing, alternatives: (existing.alternatives || []).filter(a => a.productId !== productId), ...stamp};
+      await ref.set(saved);
+      return {match: saved};
+    }
     const m = body.match || {};
-    const productId = menuId(m.productId);
-    const product = (await db.doc(`products/${productId}`).get()).data();
-    if (!product || product.active !== true) throw new MenuError('Choose an active catalogue product.', 404);
-    if (!hasSupplierScope(user, product.supplierId)) throw new MenuError('This supplier is outside your account’s access.', 403);
-    const supplier = (await db.doc(`suppliers/${product.supplierId}`).get()).data();
-    if (!['pack', 'case'].includes(m.basis)) throw new MenuError('Choose whether the pack or the case price is used.');
-    if (!COST_UNITS.includes(m.containsUnit)) throw new MenuError('Choose the unit the pack or case holds.');
+    const option = await matchOption(db, user, m);
+    if (action === 'menu-ingredient-alternative-save') {
+      if (!existing) throw new MenuError('Match the main supplier product first.', 409);
+      if (option.productId === existing.productId) throw new MenuError('This product is already the main match.');
+      const others = (existing.alternatives || []).filter(a => a.productId !== option.productId);
+      if (others.length >= 5) throw new MenuError('An ingredient can have up to 5 alternative products.');
+      const saved: IngredientMatch = {...existing, alternatives: [...others, option], ...stamp};
+      await ref.set(saved);
+      return {match: saved};
+    }
     const recipeUnit = (u: unknown) => { if (!COST_UNITS.includes(u as CostUnit)) throw new MenuError('Choose the unit recipe amounts are in.'); return u as CostUnit; };
-    const saved: IngredientMatch = {key, name, productId, supplierId: product.supplierId, productName: product.name, supplierName: supplier?.name || '',
-      itemCode: product.itemCode || '', packSize: product.packSize || '', basis: m.basis, contains: number(m.contains, 'Pack contents', 0.001, 1000000),
-      containsUnit: m.containsUnit as CostUnit, recipeUnit: m.recipeUnit ? recipeUnit(m.recipeUnit) : null, yieldPercent: number(m.yieldPercent ?? 100, 'Usable yield %', 1, 100),
-      updatedAt: new Date().toISOString(), updatedByName: user.displayName || uid};
+    const saved: IngredientMatch = {key, name, ...option, alternatives: (existing?.alternatives || []).filter(a => a.productId !== option.productId),
+      recipeUnit: m.recipeUnit ? recipeUnit(m.recipeUnit) : null, yieldPercent: number(m.yieldPercent ?? 100, 'Usable yield %', 1, 100), ...stamp};
     await ref.set(saved);
     return {match: saved};
   }

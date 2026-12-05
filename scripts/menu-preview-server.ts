@@ -22,6 +22,7 @@ const data = new Map<string, any>(Object.entries({
   'products/demo-chicken': {name:'Demo breaded chicken fillet (preview)', itemCode:'DEMO-CHK', supplierId:'demo-frozen', active:true, packSize:'5 × 2 kg', casePrice:42, packPrice:8.6, allowedBranchIds:[]},
   'products/demo-rice': {name:'Demo plain rice (preview)', itemCode:'DEMO-RICE', supplierId:'demo-dry', active:true, packSize:'20 kg', casePrice:31.5, packPrice:31.5, allowedBranchIds:[]},
   'products/demo-curry': {name:'Demo curry sauce mix (preview)', itemCode:'DEMO-CURRY', supplierId:'demo-dry', active:true, packSize:'1 kg', casePrice:54, packPrice:9, allowedBranchIds:[]},
+  'products/demo-rice-b': {name:'Demo sushi rice, second supplier (preview)', itemCode:'DEMO-RICE-B', supplierId:'demo-frozen', active:true, packSize:'10 kg', casePrice:13.5, packPrice:13.5, allowedBranchIds:[]},
   'products/demo-salmon': {name:'Demo salmon fillet (preview)', itemCode:'DEMO-SAL', supplierId:'demo-frozen', active:true, packSize:'1 kg', casePrice:19.8, packPrice:19.8, allowedBranchIds:[]},
 }));
 const {db} = createFakeDb(data);
@@ -43,10 +44,15 @@ async function seed() {
   await call('chef', {action:'menu-save', recipe:dish, expectedVersion:0});
 }
 
+// Preview stand-in for "Read with AI": no AI call, a fixed synthetic answer.
+const previewReader = async () => ({model: 'preview', text: JSON.stringify({
+  allergens: [{allergen: 'Cereals containing gluten', contains: 'yes', mayContain: ''}, {allergen: 'Soya', contains: 'yes', mayContain: ''}, {allergen: 'Sesame', contains: 'no', mayContain: 'yes'},
+    {allergen: 'Milk', contains: 'no', mayContain: 'no'}, {allergen: 'Eggs', contains: 'no', mayContain: 'no'}, {allergen: 'Peanuts', contains: 'no', mayContain: 'no'}],
+  cerealTypes: 'Wheat', vegetarian: 'yes', vegan: '', evidence: 'Preview only. "Contains: Wheat, Soya." "May contain: Sesame." Milk, egg and peanut marked No in the allergen table.'})});
 const app = express();
 app.use(express.json({limit:'5mb'}));
 app.post('/api/menu-preview', async (req, res) => {
-  try { res.json(await menuAction(db, String(req.body?.uid || 'chef'), req.body?.body)); }
+  try { res.json(await menuAction(db, String(req.body?.uid || 'chef'), req.body?.body, previewReader)); }
   catch (e: any) { res.status(e.status || 500).json({error:e.message}); }
 });
 const vite = await createServer({configFile:false, root:process.cwd(), plugins:[react()], css:{postcss:{plugins:[]}}, server:{middlewareMode:true}, appType:'spa'});

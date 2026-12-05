@@ -126,3 +126,10 @@
 .m-costing-tools .m-search{flex:0 1 320px;min-height:42px}
 .m-costing-tools>select{width:auto;flex:0 0 220px}
 .m-cost-table .h-text-button{padding:0;margin:0;text-align:left;min-height:0}
+.m-alt{display:flex;gap:8px;align-items:baseline}.m-alt .h-text-button{font-size:11.5px;padding:0;min-height:0}
+.m-cheaper{color:#1f6b45}
+.m-row-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.m-ai-read{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 8px}
+.m-ai-evidence{border:1px solid #d9cfa6;background:#fffbea;border-radius:6px;padding:10px 12px;margin:0 0 10px;font-size:13px}
+.m-ai-evidence p{margin:4px 0;white-space:pre-wrap}
+.m-spec-link{font-size:12px;padding:0 4px;min-height:0;display:inline-flex;gap:3px;align-items:center}

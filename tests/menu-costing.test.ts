@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {menuAction} from '../server/menu-service.ts';
 import {menuImportAction} from '../server/menu-import.ts';
 import {createFakeDb} from '../scripts/menu-fake-db.ts';
+import {parseSpecDraft} from '../server/menu-spec-ai.ts';
 import {convert, costChanged, costLine, guessContents, ingredientKey, margins, summariseDish, type IngredientMatch} from '../shared/menu-costing.ts';
 
 // Synthetic accounts, products and prices only.
+const P = (x: any) => new Map([['p-rice', x]]);
 const match = (over: Partial<IngredientMatch> = {}): IngredientMatch => ({key: 'rice', name: 'Rice', productId: 'p-rice', supplierId: 's1', productName: 'Test rice 10kg',
   supplierName: 'Test supplier', itemCode: 'R1', packSize: '10kg', basis: 'pack', contains: 10, containsUnit: 'kg', yieldPercent: 100, updatedAt: '', updatedByName: '', ...over});
 
@@ -26,25 +28,26 @@ test('pack sizes are read as a suggestion', () => {
 });
 
 test('a line is costed from the approved price, with yield, and falls back to the sheet', () => {
-  const live = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, match(), {packPrice: 15, active: true});
+
+  const live = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, match(), P({packPrice: 15, active: true}));
   assert.equal(live.source, 'live');
   assert.ok(Math.abs(live.cost! - 0.45) < 1e-9);
-  const trimmed = costLine({name: 'Rice', quantity: 300, unit: 'g'}, match({yieldPercent: 50}), {packPrice: 15, active: true});
+  const trimmed = costLine({name: 'Rice', quantity: 300, unit: 'g'}, match({yieldPercent: 50}), P({packPrice: 15, active: true}));
   assert.ok(Math.abs(trimmed.cost! - 0.9) < 1e-9);
-  const unmatched = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, undefined, undefined);
+  const unmatched = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, undefined, new Map());
   assert.equal(unmatched.source, 'sheet'); assert.equal(unmatched.cost, 0.44); assert.match(unmatched.problem, /Not matched/);
-  const noPrice = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, match({basis: 'case'}), {packPrice: 15, casePrice: null, active: true});
+  const noPrice = costLine({name: 'Rice', quantity: 300, unit: 'g', referenceCost: 0.44}, match({basis: 'case'}), P({packPrice: 15, casePrice: null, active: true}));
   assert.equal(noPrice.source, 'sheet'); assert.match(noPrice.problem, /no approved case price/);
-  const inactive = costLine({name: 'Rice', quantity: 300, unit: 'g'}, match(), {packPrice: 15, active: false});
+  const inactive = costLine({name: 'Rice', quantity: 300, unit: 'g'}, match(), P({packPrice: 15, active: false}));
   assert.equal(inactive.source, 'none'); assert.match(inactive.problem, /inactive/);
-  const wrongKind = costLine({name: 'Rice', quantity: 300, unit: 'ml'}, match(), {packPrice: 15, active: true});
+  const wrongKind = costLine({name: 'Rice', quantity: 300, unit: 'ml'}, match(), P({packPrice: 15, active: true}));
   assert.match(wrongKind.problem, /uses ml but the product is costed in kg/);
 });
 
 test('a line with no unit uses the unit chosen on the match', () => {
   const blank = {name: 'Rice', quantity: 300, unit: '', referenceCost: 0.44};
-  assert.match(costLine(blank, match(), {packPrice: 15, active: true}).problem, /unit is missing/);
-  const set = costLine(blank, match({recipeUnit: 'g'}), {packPrice: 15, active: true});
+  assert.match(costLine(blank, match(), P({packPrice: 15, active: true})).problem, /unit is missing/);
+  const set = costLine(blank, match({recipeUnit: 'g'}), P({packPrice: 15, active: true}));
   assert.equal(set.source, 'live'); assert.ok(Math.abs(set.cost! - 0.45) < 1e-9);
 });
 
@@ -128,4 +131,71 @@ test('targets are validated', async () => {
   await assert.rejects(run(db, 'owner', {action: 'menu-costing-settings', settings: {targetGp: 120, deliverooCommission: 0}}), /Target GP/);
   const ok = await run(db, 'owner', {action: 'menu-costing-settings', settings: {targetGp: 68, deliverooCommission: 30}});
   assert.deepEqual(ok.settings, {targetGp: 68, deliverooCommission: 30});
+});
+
+test('an alternative supplier product is used only when the main one cannot be priced, and a cheaper one is pointed out', () => {
+  const alt = {productId: 'p-alt', supplierId: 's2', productName: 'Other rice 5kg', supplierName: 'Second supplier', itemCode: 'A1', packSize: '5kg', basis: 'pack' as const, contains: 5, containsUnit: 'kg' as const};
+  const m = match({alternatives: [alt]});
+  const line = {name: 'Rice', quantity: 300, unit: 'g'};
+  const main = costLine(line, m, new Map([['p-rice', {packPrice: 15, active: true}], ['p-alt', {packPrice: 5, active: true}]]));
+  assert.equal(main.productName, 'Test rice 10kg'); assert.ok(Math.abs(main.cost! - 0.45) < 1e-9);
+  assert.equal(main.cheaper?.productName, 'Other rice 5kg'); assert.ok(Math.abs(main.cheaper!.cost - 0.3) < 1e-9);
+  const fallback = costLine(line, m, new Map([['p-rice', {packPrice: null, active: true}], ['p-alt', {packPrice: 5, active: true}]]));
+  assert.equal(fallback.usedAlternative, 'Other rice 5kg'); assert.equal(fallback.source, 'live');
+  assert.match(fallback.problem, /no approved pack price\. Using alternative Other rice 5kg \(Second supplier\)/);
+  const none = costLine({...line, referenceCost: 0.4}, m, new Map([['p-alt', {packPrice: 5, active: false}]]));
+  assert.equal(none.source, 'sheet'); assert.match(none.problem, /missing or inactive/);
+});
+
+test('alternatives are saved on the match, and an approved price change refreshes the costing sheet', async () => {
+  const {db, data} = fixture();
+  data.set('suppliers/s2', {name: 'Second supplier', active: true});
+  data.set('products/p-alt', {name: 'Other rice 5kg', supplierId: 's2', packSize: '5kg', packPrice: 5, active: true});
+  await assert.rejects(run(db, 'owner', {action: 'menu-ingredient-alternative-save', name: 'Rice', match: {productId: 'p-alt', basis: 'pack', contains: 5, containsUnit: 'kg'}}), /main supplier product first/);
+  await run(db, 'owner', {action: 'menu-ingredient-match-save', name: 'Rice', match: {productId: 'p-rice', basis: 'pack', contains: 20, containsUnit: 'kg', yieldPercent: 100}});
+  await assert.rejects(run(db, 'owner', {action: 'menu-ingredient-alternative-save', name: 'Rice', match: {productId: 'p-rice', basis: 'pack', contains: 20, containsUnit: 'kg'}}), /already the main/);
+  const withAlt = await run(db, 'owner', {action: 'menu-ingredient-alternative-save', name: 'Rice', match: {productId: 'p-alt', basis: 'pack', contains: 5, containsUnit: 'kg'}});
+  assert.deepEqual(withAlt.match.alternatives.map((a: any) => [a.productId, a.supplierName]), [['p-alt', 'Second supplier']]);
+  const again = await run(db, 'owner', {action: 'menu-ingredient-match-save', name: 'Rice', match: {productId: 'p-rice', basis: 'case', contains: 20, containsUnit: 'kg', yieldPercent: 100}});
+  assert.equal(again.match.alternatives.length, 1, 'changing the main match keeps the alternatives');
+  const removed = await run(db, 'owner', {action: 'menu-ingredient-alternative-remove', name: 'Rice', productId: 'p-alt'});
+  assert.equal(removed.match.alternatives.length, 0);
+
+  const first = await run(db, 'owner', {action: 'menu-costing-get'});
+  assert.equal(first.refreshed, true);
+  assert.equal((await run(db, 'owner', {action: 'menu-costing-get'})).refreshed, false);
+  await new Promise(r => setTimeout(r, 5));
+  data.set('price_history/ph_1', {productId: 'p-rice', approvedAt: new Date().toISOString(), status: 'ACTIVE'});
+  await new Promise(r => setTimeout(r, 5));
+  assert.equal((await run(db, 'owner', {action: 'menu-costing-get'})).refreshed, true, 'a newer approved price change triggers a recalculation');
+  assert.equal((await run(db, 'owner', {action: 'menu-costing-get'})).refreshed, false);
+});
+
+test('an AI spec draft is cleaned: unknown stays unknown and nothing unexpected gets through', () => {
+  const draft = parseSpecDraft(JSON.stringify({allergens: [{allergen: 'Milk', contains: 'yes', mayContain: 'yes'}, {allergen: 'Peanuts', contains: 'no', mayContain: 'yes'},
+    {allergen: 'Celery', contains: 'probably', mayContain: 'no'}, {allergen: 'Not an allergen', contains: 'yes', mayContain: 'yes'}], vegan: 'no', vegetarian: 'maybe', evidence: 'Allergens: MILK.\u0007'}), 'test-model');
+  assert.deepEqual(draft.allergens.Milk, {contains: 'yes', mayContain: ''});
+  assert.deepEqual(draft.allergens.Peanuts, {contains: 'no', mayContain: 'yes'});
+  assert.deepEqual(draft.allergens.Celery, {contains: '', mayContain: 'no'});
+  assert.deepEqual(draft.allergens.Fish, {contains: '', mayContain: ''});
+  assert.equal(draft.vegan, 'no'); assert.equal(draft.vegetarian, '');
+  assert.equal(draft.evidence, 'Allergens: MILK.');
+  assert.throws(() => parseSpecDraft('not json', 'm'), /could not be read/);
+});
+
+test('Read with AI drafts allergens from a stored PDF spec without saving anything', async () => {
+  const {db, data} = fixture();
+  data.set('users/viewer', {role: 'STAFF', active: true, allBranches: true, allSuppliers: true, permissionMode: 'CUSTOM', customPermissions: ['view_menu_recipes']});
+  const pdf = Buffer.from('%PDF-1.4\n% synthetic test specification\n').toString('base64');
+  await run(db, 'owner', {action: 'menu-spec-upload', requestId: 'spec-1', productId: 'p-rice', fileName: 'rice-spec.pdf', base64: pdf, specificationDate: '2026-01-01', note: ''});
+  const seen: any[] = [];
+  const reader = async (file: any) => {seen.push(file); return {text: JSON.stringify({allergens: [{allergen: 'Cereals containing gluten', contains: 'no', mayContain: 'yes'}], evidence: 'May contain gluten.'}), model: 'fake'};};
+  const result: any = await menuAction(db, 'owner', {action: 'menu-review-draft', productId: 'p-rice', id: 'spec-1'}, reader);
+  assert.equal(seen[0].mime, 'application/pdf'); assert.equal(seen[0].base64, pdf);
+  assert.deepEqual(result.draft.allergens['Cereals containing gluten'], {contains: 'no', mayContain: 'yes'});
+  assert.equal(data.has('menu_spec_reviews/p-rice'), false, 'the draft is not saved as a review');
+  assert.equal([...data.keys()].filter(k => k.startsWith('menu_ai_usage/')).length, 1);
+  await assert.rejects(menuAction(db, 'viewer', {action: 'menu-review-draft', productId: 'p-rice', id: 'spec-1'}, reader), /cannot review allergens/);
+  await assert.rejects(menuAction(db, 'owner', {action: 'menu-review-draft', productId: 'p-rice', id: 'missing'}, reader), /not attached/);
+  assert.equal(seen.length, 1);
 });

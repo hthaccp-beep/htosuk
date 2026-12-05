@@ -12,10 +12,24 @@ export function convert(quantity: number, from: CostUnit, to: CostUnit): number 
   return quantity * a.factor / b.factor;
 }
 
+/** One supplier product an ingredient can be bought as, and how much its priced pack or case holds. */
+export interface MatchOption {
+  productId: string;
+  supplierId: string;
+  productName: string;
+  supplierName: string;
+  itemCode: string;
+  packSize: string;
+  basis: 'pack' | 'case';
+  contains: number;
+  containsUnit: CostUnit;
+}
 /** How one ingredient name is costed. Chosen once by a person and applied to every recipe that uses that name. */
 export interface IngredientMatch {
   key: string;
   name: string;
+  /** Other suppliers' products for the same ingredient. Used when the main product has no usable price. */
+  alternatives?: MatchOption[];
   productId: string;
   supplierId: string;
   productName: string;
@@ -61,24 +75,42 @@ export type LineResult = {
   /** True when the recipe gave no unit and the match's recipe unit was used. */
   unitFromMatch?: boolean;
   unitPrice?: number | null;
+  /** Set when an alternative supplier product was used because the main one had no usable price. */
+  usedAlternative?: string;
+  /** An alternative product that would make this line at least 5% cheaper. */
+  cheaper?: {productName: string; supplierName: string; cost: number} | null;
 };
-/** Cost of one recipe line from its match and the product's approved price, falling back to the costing sheet. */
-export function costLine(line: {name: string; quantity: number | null; unit: string; referenceCost?: number | null}, match: IngredientMatch | undefined, product: PricedProduct | undefined): LineResult {
+/** Price per recipe unit (g, ml, each…) for one product option, or why it can't be priced. */
+export function optionUnitPrice(option: MatchOption, product: PricedProduct | undefined, yieldPercent: number): {unitPrice: number} | {problem: string} {
+  if (!product || product.active === false) return {problem: `${option.productName} is missing or inactive in the catalogue.`};
+  const price = option.basis === 'case' ? product.casePrice : product.packPrice;
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return {problem: `${option.productName} has no approved ${option.basis} price.`};
+  if (!(option.contains > 0)) return {problem: 'The pack contents are not recorded.'};
+  return {unitPrice: price / (option.contains * Math.min(Math.max(yieldPercent || 100, 1), 100) / 100)};
+}
+/** Cost of one recipe line from its match and the products' approved prices, falling back to the costing sheet.
+ *  The main product is used; an alternative only when the main one can't be priced. A cheaper alternative is pointed out. */
+export function costLine(line: {name: string; quantity: number | null; unit: string; referenceCost?: number | null}, match: IngredientMatch | undefined, products: Map<string, PricedProduct>): LineResult {
   const sheet = typeof line.referenceCost === 'number' ? line.referenceCost : null;
   const base: LineResult = {name: line.name, quantity: line.quantity, unit: line.unit, cost: sheet, source: sheet == null ? 'none' : 'sheet', sheetCost: sheet, problem: ''};
   if (!match) return {...base, problem: 'Not matched to a supplier product yet.'};
-  const withProduct = {...base, unit: line.unit || match.recipeUnit || '', unitFromMatch: !line.unit, productName: match.productName};
-  if (!product || product.active === false) return {...withProduct, problem: `${match.productName} is missing or inactive in the catalogue.`};
-  const price = match.basis === 'case' ? product.casePrice : product.packPrice;
-  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return {...withProduct, problem: `${match.productName} has no approved ${match.basis} price.`};
-  if (!(match.contains > 0)) return {...withProduct, problem: 'The pack contents are not recorded.'};
-  const usable = match.contains * Math.min(Math.max(match.yieldPercent || 100, 1), 100) / 100;
-  const unitPrice = price / usable;
   const unit = (line.unit || match.recipeUnit || '') as CostUnit;
-  if (line.quantity == null || !unit) return {...withProduct, unitPrice, problem: 'The recipe quantity or unit is missing.'};
-  const amount = convert(line.quantity, unit, match.containsUnit);
-  if (amount == null) return {...withProduct, unitPrice, problem: `The recipe uses ${unit} but the product is costed in ${match.containsUnit}.`};
-  return {...withProduct, unitPrice, cost: amount * unitPrice, source: 'live', problem: ''};
+  const withProduct = {...base, unit: line.unit || match.recipeUnit || '', unitFromMatch: !line.unit, productName: match.productName};
+  const options: MatchOption[] = [match, ...(match.alternatives || [])];
+  const priced = options.map(o => ({o, r: optionUnitPrice(o, products.get(o.productId), match.yieldPercent)}));
+  const mainProblem = 'problem' in priced[0].r ? priced[0].r.problem : '';
+  const usable = priced.flatMap(p => 'unitPrice' in p.r ? [{o: p.o, unitPrice: p.r.unitPrice}] : []);
+  if (!usable.length) return {...withProduct, problem: mainProblem};
+  if (line.quantity == null || !unit) return {...withProduct, productName: usable[0].o.productName, unitPrice: usable[0].unitPrice, problem: 'The recipe quantity or unit is missing.'};
+  const costs = usable.map(u => {const amount = convert(line.quantity!, unit, u.o.containsUnit); return {...u, cost: amount == null ? null : amount * u.unitPrice};});
+  const chosen = costs.find(c => c.cost != null);
+  if (!chosen) return {...withProduct, productName: usable[0].o.productName, unitPrice: usable[0].unitPrice, problem: `The recipe uses ${unit} but the product is costed in ${usable[0].o.containsUnit}.`};
+  const alt = chosen.o !== match;
+  const note = alt ? `${mainProblem || `${match.productName} can't be used for this unit.`} Using alternative ${chosen.o.productName} (${chosen.o.supplierName}).` : '';
+  let cheaper: LineResult['cheaper'] = null;
+  for (const c of costs) if (c.cost != null && c.o !== chosen.o && c.cost < chosen.cost! * 0.95 && (!cheaper || c.cost < cheaper.cost)) cheaper = {productName: c.o.productName, supplierName: c.o.supplierName, cost: c.cost};
+  return {...withProduct, productName: chosen.o.productName, usedAlternative: alt ? chosen.o.productName : '', unitPrice: chosen.unitPrice,
+    cost: chosen.cost, source: 'live', problem: note, cheaper};
 }
 
 export type PriceLine = {label: string; price: number};
@@ -102,7 +134,7 @@ export function summariseDish(recipe: {id: string; code: string; name: string; c
   ingredients: {name: string; quantity: number | null; unit: string; referenceCost?: number | null}[];
   menuInfo?: {prices: PriceLine[]; deliveroo: {code: string; price: number}[]} | null},
   matches: Map<string, IngredientMatch>, products: Map<string, PricedProduct>, packagingCost = 0, sheetTotal: number | null = null): DishCost {
-  const lines = recipe.ingredients.map(i => {const m = matches.get(ingredientKey(i.name)); return costLine(i, m, m ? products.get(m.productId) : undefined);});
+  const lines = recipe.ingredients.map(i => {const m = matches.get(ingredientKey(i.name)); return costLine(i, m, products);});
   const costed = lines.filter(l => l.cost != null);
   return {id: recipe.id, code: recipe.code, name: recipe.name, category: recipe.category, kind: recipe.kind,
     cost: lines.length && costed.length === lines.length ? lines.reduce((s, l) => s + (l.cost || 0), 0) : null,

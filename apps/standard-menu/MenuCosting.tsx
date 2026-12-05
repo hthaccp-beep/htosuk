@@ -1,11 +1,11 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {RefreshCw, Link2, TrendingUp, TrendingDown, Search} from 'lucide-react';
+import {RefreshCw, Link2, TrendingUp, TrendingDown, Search, Plus, FileText} from 'lucide-react';
 import type {ProductChoice} from '../../shared/menu-recipes';
-import {COST_UNITS, guessContents, margins, type CostUnit, type DishCost, type IngredientMatch} from '../../shared/menu-costing';
+import {COST_UNITS, guessContents, margins, type CostUnit, type DishCost, type IngredientMatch, type MatchOption} from '../../shared/menu-costing';
 import {Button, Field, Modal, Tag, day, useAction} from '../../app/htos/ui';
 import {useMenuApi} from './menuApi';
 import {useMenuSession, canMenu as can} from './session';
-import {MenuProductPicker} from './MenuProductPicker';
+import {MenuProductPicker, ProductSpecifications} from './MenuProductPicker';
 import './menu-recipes.css';
 
 type Settings = {targetGp: number; deliverooCommission: number};
@@ -78,7 +78,7 @@ function DishCosts({snapshot, settings, editable, onSettings}: {snapshot: Snapsh
     </table></div>
     {open && <Modal title={`${open.code} ${open.name}`} wide onClose={() => setOpen(null)}>
       <table className="m-import-table"><thead><tr><th scope="col">Ingredient</th><th scope="col">Quantity</th><th scope="col">Product</th><th scope="col">Cost</th><th scope="col">Cost of HT</th><th scope="col">Note</th></tr></thead>
-        <tbody>{open.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td>{l.quantity ?? '—'} {l.unit}</td><td>{l.productName || '—'}</td><td className={l.source === 'sheet' ? 'm-sheet' : ''}>{money(l.cost, 3)}</td><td>{money(l.sheetCost, 3)}</td><td>{l.problem}</td></tr>)}</tbody>
+        <tbody>{open.lines.map((l, i) => <tr key={i}><td>{l.name}</td><td>{l.quantity ?? '—'} {l.unit}</td><td>{l.productName || '—'}</td><td className={l.source === 'sheet' ? 'm-sheet' : ''}>{money(l.cost, 3)}</td><td>{money(l.sheetCost, 3)}</td><td>{l.problem}{l.cheaper && <small className="m-block m-cheaper">Cheaper alternative: {l.cheaper.productName} from {l.cheaper.supplierName} would cost {money(l.cheaper.cost, 3)}.</small>}</td></tr>)}</tbody>
         <tfoot><tr><th scope="row">Food cost</th><td/><td/><td><strong>{money(open.cost)}</strong></td><td>{money(open.sheetTotal)}</td><td>Takeaway packaging {money(open.packagingCost)}</td></tr></tfoot></table>
     </Modal>}
   </>;
@@ -87,13 +87,15 @@ function DishCosts({snapshot, settings, editable, onSettings}: {snapshot: Snapsh
 function Ingredients({editable, onChanged}: {editable: boolean; onChanged: () => void}) {
   const api = useMenuApi(), action = useAction();
   const [rows, setRows] = useState<IngredientRow[] | null>(null), [search, setSearch] = useState(''), [only, setOnly] = useState(true);
-  const [picking, setPicking] = useState<IngredientRow | null>(null), [form, setForm] = useState<{row: IngredientRow; product: ProductChoice} | null>(null);
+  const [specs, setSpecs] = useState<ProductChoice | null>(null);
+  const choice = (o: MatchOption): ProductChoice => ({productId: o.productId, supplierId: o.supplierId, productName: o.productName, supplierName: o.supplierName, itemCode: o.itemCode, packSize: o.packSize, note: ''});
+  const [picking, setPicking] = useState<{row: IngredientRow; alternative: boolean} | null>(null), [form, setForm] = useState<{row: IngredientRow; product: ProductChoice; alternative: boolean} | null>(null);
   const load = () => action.run(async () => setRows((await api({action: 'menu-ingredients-list'})).ingredients), '');
   useEffect(() => {void load();}, []);
   if (!rows) return <p role="status">Loading ingredients…</p>;
   const shown = rows.filter(r => (!only || !r.match) && r.name.toLowerCase().includes(search.toLowerCase()));
   return <>
-    <p className="m-help">Match each ingredient once. The match is used in every recipe with that ingredient name. {rows.filter(r => r.match).length} of {rows.length} matched.</p>
+    <p className="m-help">Match each ingredient once to its main supplier product, and add alternatives from other suppliers if you buy it elsewhere too. The match is used in every recipe with that ingredient name. Specs opens the product’s specification sheets: upload one and use Read with AI to draft its allergens. {rows.filter(r => r.match).length} of {rows.length} matched.</p>
     <div className="m-costing-tools"><label className="m-search"><Search size={16}/><input aria-label="Search ingredients" placeholder="Search ingredients" value={search} onChange={e => setSearch(e.target.value)}/></label>
       <label className="h-check"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)}/>Only show unmatched</label></div>
     {action.feedback}
@@ -101,38 +103,47 @@ function Ingredients({editable, onChanged}: {editable: boolean; onChanged: () =>
       <thead><tr><th scope="col">Ingredient</th><th scope="col">Used in</th><th scope="col">Cost of HT</th><th scope="col">Supplier product</th><th scope="col">Costed as</th><th scope="col"><span className="m-visually-hidden">Actions</span></th></tr></thead>
       <tbody>{shown.map(r => <tr key={r.key}><td><strong>{r.name}</strong></td><td>{r.uses} {r.uses === 1 ? 'recipe' : 'recipes'}<small className="m-block">{r.dishes.join(', ')}{r.uses > r.dishes.length ? '…' : ''}</small></td>
         <td>{r.sheetCost == null ? '—' : `${money(r.sheetCost, 4)} per ${r.units[0] || r.match?.recipeUnit || 'unit'}`}</td>
-        <td>{r.match ? <>{r.match.productName}<small className="m-block">{r.match.supplierName} · {r.match.itemCode || 'no code'}</small></> : <span className="m-blank">Awaiting match</span>}</td>
+        <td>{r.match ? <>{r.match.productName} <button type="button" className="h-text-button m-spec-link" onClick={() => setSpecs(choice(r.match!))} aria-label={`Specifications and allergens for ${r.match.productName}`}><FileText size={13}/>Specs</button><small className="m-block">Main · {r.match.supplierName} · {r.match.itemCode || 'no code'}</small>
+          {(r.match.alternatives || []).map(a => <small key={a.productId} className="m-block m-alt">Alternative · {a.productName} · {a.supplierName}<button type="button" className="h-text-button" onClick={() => setSpecs(choice(a))} aria-label={`Specifications and allergens for ${a.productName}`}>Specs</button>{editable && <button type="button" className="h-text-button" aria-label={`Remove alternative ${a.productName}`} onClick={() => void action.run(async () => {await api({action: 'menu-ingredient-alternative-remove', name: r.name, productId: a.productId}); await load(); onChanged();}, 'Alternative removed.')}>Remove</button>}</small>)}</> : <span className="m-blank">Awaiting match</span>}</td>
         <td>{r.match ? `${r.match.basis === 'case' ? 'Case' : 'Pack'} = ${r.match.contains} ${r.match.containsUnit}${r.match.yieldPercent < 100 ? `, ${r.match.yieldPercent}% usable` : ''}${r.match.recipeUnit ? `; recipes in ${r.match.recipeUnit}` : ''}` : '—'}</td>
-        <td>{editable && <Button variant="quiet" onClick={() => setPicking(r)}><Link2 size={15}/>{r.match ? 'Change' : 'Match'}</Button>}</td></tr>)}</tbody>
+        <td>{editable && <div className="m-row-actions"><Button variant="quiet" onClick={() => setPicking({row: r, alternative: false})}><Link2 size={15}/>{r.match ? 'Change' : 'Match'}</Button>
+          {r.match && <Button variant="quiet" onClick={() => setPicking({row: r, alternative: true})}><Plus size={15}/>Alternative</Button>}</div>}</td></tr>)}</tbody>
     </table></div>
-    {picking && <MenuProductPicker ingredientName={picking.name} initialSupplier={picking.match?.supplierId} onClose={() => setPicking(null)} onChoose={product => {setForm({row: picking, product}); setPicking(null);}}/>}
-    {form && <MatchForm row={form.row} product={form.product} onClose={() => setForm(null)} onSaved={() => {setForm(null); void load(); onChanged();}}/>}
+    {picking && <MenuProductPicker ingredientName={picking.row.name} initialSupplier={picking.alternative ? '' : picking.row.match?.supplierId}
+      excluded={picking.alternative && picking.row.match ? [picking.row.match.productId, ...(picking.row.match.alternatives || []).map(a => a.productId)] : []}
+      onClose={() => setPicking(null)} onChoose={product => {setForm({...picking, product}); setPicking(null);}}/>}
+    {specs && <ProductSpecifications product={specs} onClose={() => setSpecs(null)}/>}
+    {form && <MatchForm row={form.row} product={form.product} alternative={form.alternative} onClose={() => setForm(null)} onSaved={() => {setForm(null); void load(); onChanged();}}/>}
   </>;
 }
 
-function MatchForm({row, product, onClose, onSaved}: {row: IngredientRow; product: ProductChoice; onClose: () => void; onSaved: () => void}) {
+function MatchForm({row, product, alternative, onClose, onSaved}: {row: IngredientRow; product: ProductChoice; alternative: boolean; onClose: () => void; onSaved: () => void}) {
   const api = useMenuApi(), action = useAction();
   const guess = guessContents(product.packSize || '');
-  const [basis, setBasis] = useState<'pack' | 'case'>(row.match?.basis || 'pack');
-  const [contains, setContains] = useState(String(row.match?.contains ?? guess?.contains ?? ''));
-  const [unit, setUnit] = useState<CostUnit>(row.match?.containsUnit || guess?.unit || (row.units[0] as CostUnit) || 'g');
+  // Start from what was saved for this exact product, otherwise from the pack size.
+  const saved = alternative ? row.match?.alternatives?.find(a => a.productId === product.productId) : row.match?.productId === product.productId ? row.match : undefined;
+  const [basis, setBasis] = useState<'pack' | 'case'>(saved?.basis || 'pack');
+  const [contains, setContains] = useState(String(saved?.contains ?? guess?.contains ?? ''));
+  const [unit, setUnit] = useState<CostUnit>(saved?.containsUnit || guess?.unit || row.match?.containsUnit || (row.units[0] as CostUnit) || 'g');
   const [yieldPercent, setYield] = useState(String(row.match?.yieldPercent ?? 100));
-  const unitless = row.units.length === 0 || row.blankUnits > 0;
+  const unitless = !alternative && (row.units.length === 0 || row.blankUnits > 0);
   const [recipeUnit, setRecipeUnit] = useState<CostUnit>(row.match?.recipeUnit || (unit === 'kg' ? 'g' : unit === 'l' ? 'ml' : unit));
-  return <Modal title={`Match ${row.name}`} onClose={onClose}>
+  return <Modal title={alternative ? `Alternative for ${row.name}` : `Match ${row.name}`} onClose={onClose}>
     <p><strong>{product.productName}</strong> · {product.supplierName} · {product.itemCode || 'no code'} · {product.packSize || 'pack size not recorded'}</p>
+    {alternative && <p className="m-help">Costing keeps using the main product ({row.match?.productName}). This alternative is used only if the main product has no approved price or is inactive, and HTOS points out when it is cheaper.</p>}
     <p className="m-help">Tell HTOS how much the priced unit holds, so it can work out a cost per {row.units[0] || 'unit'}. Recipes use: {row.units.join(', ') || 'no unit yet'}.</p>
     {action.feedback}
     <form className="m-fields" onSubmit={e => {e.preventDefault(); void action.run(async () => {
-      await api({action: 'menu-ingredient-match-save', name: row.name, match: {productId: product.productId, basis, contains: Number(contains), containsUnit: unit, recipeUnit: unitless ? recipeUnit : null, yieldPercent: Number(yieldPercent)}});
+      await api({action: alternative ? 'menu-ingredient-alternative-save' : 'menu-ingredient-match-save', name: row.name,
+        match: {productId: product.productId, basis, contains: Number(contains), containsUnit: unit, recipeUnit: unitless ? recipeUnit : (row.match?.recipeUnit || null), yieldPercent: Number(yieldPercent)}});
       onSaved();}, 'Match saved.');}}>
       <div className="m-three"><Field label="Price used"><select value={basis} onChange={e => setBasis(e.target.value as any)}><option value="pack">Pack / unit price</option><option value="case">Case / box price</option></select></Field>
         <Field label={`One ${basis} holds`}><input type="number" min="0.001" step="any" required value={contains} onChange={e => setContains(e.target.value)}/></Field>
         <Field label="Unit"><select value={unit} onChange={e => setUnit(e.target.value as CostUnit)}>{COST_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></Field></div>
       {unitless && <Field label="Recipe amounts are in" hint="Cost of HT gives most amounts as a number only. For example, if a recipe says 300 for this ingredient, is that 300 g, 300 ml or 300 pieces?"><select value={recipeUnit} onChange={e => setRecipeUnit(e.target.value as CostUnit)}>{COST_UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></Field>}
-      <Field label="Usable after prep (%)" hint="For example 70% if 30% is lost to bones, skin or trimming. Leave 100 if all of it is used."><input type="number" min={1} max={100} step="1" value={yieldPercent} onChange={e => setYield(e.target.value)}/></Field>
+      {!alternative && <Field label="Usable after prep (%)" hint="For example 70% if 30% is lost to bones, skin or trimming. Leave 100 if all of it is used."><input type="number" min={1} max={100} step="1" value={yieldPercent} onChange={e => setYield(e.target.value)}/></Field>}
       {guess && <p className="m-help">Suggested from the pack size “{product.packSize}”. Check it before saving.</p>}
-      <div className="m-actions"><Button variant="secondary" type="button" onClick={onClose}>Cancel</Button><Button busy={action.busy} type="submit">Save match</Button></div>
+      <div className="m-actions"><Button variant="secondary" type="button" onClick={onClose}>Cancel</Button><Button busy={action.busy} type="submit">{alternative ? 'Save alternative' : 'Save match'}</Button></div>
     </form>
   </Modal>;
 }
