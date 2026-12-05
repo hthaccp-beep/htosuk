@@ -49,8 +49,8 @@ export default function KitchenSafety(){
   <SafetyNote/>
   <OfflineQueueBanner/>
   {done&&<div className="h-notice lf-saved" role="status"><span>✓ Record submitted: <strong>{done.title}</strong></span>{done.id&&<Button variant="quiet" onClick={()=>{setDetail(done.id);setDone(null);}}>View</Button>}<Button variant="quiet" onClick={()=>setDone(null)}>Close</Button></div>}
-  {/* Setup comes first: the guide shows above Overview, Daily HACCP and Setup until the branch is set up. */}
-  {branchId&&setup&&!setup.offline&&['overview','today','setup'].includes(tab)&&<SetupGuide key={branchId} branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} inSetup={tab==='setup'} go={go} onRecord={setRecording}/>}
+  {/* Setup comes first: the guide is its own page (Getting started) and shows above the routines and Branch settings until the branch is set up. */}
+  {branchId&&setup&&!setup.offline&&['start','today','setup'].includes(tab)&&<SetupGuide key={branchId+tab} branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} inSetup={tab==='setup'} page={tab==='start'} canManageUsers={canUser(user,'manage_users')} go={go} onRecord={setRecording}/>}
   {tab==='overview'?<KitchenOverview branchId={branchId} go={go} canRecord={canUser(user,'record_kitchen_checks')}/>
    :!branches.length?<Empty title="No branches available">Ask your administrator to check your branch access.</Empty>
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in to see its checks.</Empty>
@@ -59,7 +59,7 @@ export default function KitchenSafety(){
    :<>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
-    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Daily HACCP, HACCP forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
+    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Checklists & forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
@@ -89,7 +89,8 @@ export default function KitchenSafety(){
 }
 
 const intro:Record<string,string>={
- overview:'Your kitchens at a glance. Preview: not yet approved for live HACCP use.',
+ start:'Set up this branch step by step, in order.',
+ overview:'Every branch at a glance. Preview: not yet approved for live HACCP use.',
  today:'Opening, fridge readings, cleaning and closing in one place.',
  forms:'Every H&T workbook form, ready to record.',
  cooling:'Start a cooling batch and add a reading at each check.',
@@ -100,7 +101,7 @@ const intro:Record<string,string>={
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
  pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',
- scores:'How well checks are kept on time.',setup:'Equipment, checklists, schedules and draft limits.',
+ scores:'How well checks are kept on time.',setup:'Fridges and equipment, checklists, schedules and draft limits for this branch.',
 };
 const ALERT_KEY='htos-kitchen-alerts';
 const alertsOn=()=>{try{return localStorage.getItem(ALERT_KEY)==='on'&&typeof Notification!=='undefined'&&Notification.permission==='granted';}catch{return false;}};
@@ -166,7 +167,7 @@ function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:Kitche
  const waiting=new Set(queue.filter(q=>(q.body.record as any)?.branchId===branchId).map(q=>(q.body.record as any)?.slot).filter(Boolean));
  useEffect(()=>{setData(null);setLateNow([]);setCachedAt('');void load.run(async()=>{
   try{const d=await ks({action:'ks-today',branchId,date});todayCache.set(branchId,date,d);setData(d);}
-  catch(e){const c=isNetworkError(e)&&todayCache.get(branchId,date);if(!c)throw new Error(isNetworkError(e)?'No connection, and this day’s checks were not loaded on this device before. You can still record any form from HACCP forms.':e instanceof Error?e.message:String(e));setCachedAt(c.savedAt);setData(c.data);}
+  catch(e){const c=isNetworkError(e)&&todayCache.get(branchId,date);if(!c)throw new Error(isNetworkError(e)?'No connection, and this day’s checks were not loaded on this device before. You can still record any form from Checklists & forms.':e instanceof Error?e.message:String(e));setCachedAt(c.savedAt);setData(c.data);}
  },'');},[branchId,date]);
  // Overdue alerts: one timer per check already on screen, fired at its due-by time. No polling and no server calls.
  useEffect(()=>{
@@ -185,14 +186,14 @@ function Today({branchId,setup,onRecord,onOpen,go}:{branchId:string;setup:Kitche
  };
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
- return <Panel title={date===today()?'Today’s checks':`Checks for ${date}`} subtitle="Scheduled from your checklists and equipment. Weekly and monthly forms are in HACCP forms. Overdue alerts appear while HTOS is open on this device." action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={date===today()?'Today’s checks':`Checks for ${date}`} subtitle="Scheduled from your checklists and equipment. Weekly and monthly forms are in Checklists & forms. Overdue alerts appear while HTOS is open on this device." action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
    <Routines tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord}/>
-   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
+   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All checklists &amp; forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
-   {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Setup.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
+   {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from Checklists & forms.</Empty>
     :DAY_GROUPS.map(g=>{const rows=tasks.filter(t=>dayGroup(t,setup)===g.id).sort((a,b)=>(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy));return rows.length>0&&<RowGroup key={g.id} title={g.label} note={g.note}>{rows.map(t=>{
      const pending=waiting.has(t.slot)&&!t.recordId;
      return <FormRow key={t.slot} title={t.title} detail={`${t.window} · ${roleName(t.responsibleRole)}`}
@@ -220,7 +221,7 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
   {kind:'SPOT_CHECK',icon:'🔎',hint:'Any food, any time'},
   {kind:'COOLING',icon:'⏬',hint:'Begin cooling and add readings'},
   {kind:'RICE_PH',icon:'🍣',hint:L.riceMaxPh==null?'pH and temperature':`pH at most ${L.riceMaxPh}`},
-  {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Setup first',disabled:!probes.length},
+  {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Branch settings first',disabled:!probes.length},
   {kind:'PH_CALIBRATION',icon:'🧪',hint:'Monthly · pH 7.01 and 4.01 buffers'},
   {kind:'PARASITE_FREEZE',icon:'🐟',hint:'Raw fish: frozen here or supplier evidence'},
   {kind:'VACUUM_PACKING',icon:'📦',hint:'Food temperature when packed'},
@@ -232,7 +233,7 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
   {groups.map(g=>{const list=equipment.filter(e=>g.kinds.includes(e.kind));return list.length>0&&<Panel key={g.title} title={g.title} subtitle="Tap a unit to record its temperature.">
    <div className="lf-tiles lf-pad">{list.map(e=><div key={e.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'TEMPERATURE',equipment:e})}><span className="lf-icon" aria-hidden="true">{equipmentIcon[e.kind]}</span><span>{e.name}<small>{limitLabel(e.draftMin,e.draftMax)}</small></span></button></div>)}</div>
   </Panel>;})}
-  {!equipment.length&&<Panel title="Fridges, freezers and washers"><p className="ks-pad h-muted">No equipment yet. A manager can add it in Setup.</p></Panel>}
+  {!equipment.length&&<Panel title="Fridges, freezers and washers"><p className="ks-pad h-muted">No equipment yet. A manager can add it in Branch settings.</p></Panel>}
   <Panel title="Food checks" subtitle="Pick the check, then the food, then the reading.">
    <div className="lf-tiles lf-pad">{food.map(f=><div key={f.kind} className={`lf-tile ${f.disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={f.disabled}
     onClick={()=>f.kind==='COOLING'?go({tab:'cooling'}):onRecord({kind:'PROCESS',mode:{kind:f.kind} as ProcessMode})}><span className="lf-icon" aria-hidden="true">{f.icon}</span><span>{f.kind==='RICE_PH'?'Sushi rice pH':processKinds[f.kind]}<small>{f.hint}</small></span></button></div>)}</div>

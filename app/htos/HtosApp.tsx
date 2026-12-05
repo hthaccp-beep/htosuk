@@ -10,7 +10,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStor
 import { HashRouter, Route, Routes, Navigate, useNavigate, useLocation, Link } from 'react-router-dom';
 import { onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { LayoutGrid, ShoppingBag, ClipboardList, ClipboardCheck, Truck, TrendingUp, LineChart, Settings2, PanelLeftOpen, PanelLeftClose, LogOut, Menu, X, Printer, Thermometer, Boxes, ArrowUpRight, ArrowRight, Check, CircleHelp, Wrench, BookOpen, CookingPot, CalendarCheck, TriangleAlert, Star, FolderOpen, ShieldCheck, FileText, Repeat2, LayoutDashboard, Snowflake, BookCheck, Trash2, PoundSterling } from 'lucide-react';
+import { Rocket, LayoutGrid, ShoppingBag, ClipboardList, ClipboardCheck, Truck, TrendingUp, LineChart, Settings2, PanelLeftOpen, PanelLeftClose, LogOut, Menu, X, Printer, Thermometer, Boxes, ArrowUpRight, ArrowRight, Check, CircleHelp, Wrench, BookOpen, CookingPot, CalendarCheck, TriangleAlert, Star, FolderOpen, ShieldCheck, FileText, Repeat2, LayoutDashboard, Snowflake, BookCheck, Trash2, PoundSterling } from 'lucide-react';
 import { auth, db } from '../../firebase-config';
 import { useAppStore, can, canApproveCredits } from '../../store';
 import { useAutoLogout } from '../../hooks/useAutoLogout';
@@ -105,7 +105,7 @@ export function Workspace() {
   useEffect(()=>{if(pathWorkspace)rememberWorkspace(pathWorkspace);},[pathWorkspace]);
   const params=new URLSearchParams(location.search);
   const kitchenLink=(tab:string)=>{const next=new URLSearchParams();const branch=location.pathname==='/kitchen'?params.get('branch'):'';if(branch)next.set('branch',branch);next.set('tab',tab);return '/kitchen?'+next.toString();};
-  const kitchenIcons:Record<string,React.ElementType>={overview:LayoutDashboard,today:CalendarCheck,forms:BookCheck,cooling:Snowflake,deliveries:Truck,record:Thermometer,actions:TriangleAlert,records:ClipboardList,scores:Star,documents:FolderOpen,allergens:ShieldCheck,pack:FileText,setup:Wrench,waste:Trash2};
+  const kitchenIcons:Record<string,React.ElementType>={start:Rocket,manual:BookOpen,overview:LayoutDashboard,today:CalendarCheck,forms:BookCheck,cooling:Snowflake,deliveries:Truck,record:Thermometer,actions:TriangleAlert,records:ClipboardList,scores:Star,documents:FolderOpen,allergens:ShieldCheck,pack:FileText,setup:Wrench,waste:Trash2};
   type MenuItem={to:string;label:string;short?:string;icon:React.ElementType;active:boolean;group?:string};
   const at=(path:string)=>location.pathname===path;
   const workspaceMenu:MenuItem[]=current==='kitchen'?KITCHEN_SECTIONS.filter(t=>!t.permission||can(user,t.permission as Permission)).map(t=>({to:kitchenLink(t.id),label:t.label,group:KITCHEN_GROUPS[t.group],short:t.id==='today'?'Daily':t.id==='forms'?'Forms':t.id==='record'?'Temps':t.id==='actions'?'Actions':undefined,icon:kitchenIcons[t.id]||CalendarCheck,active:at('/kitchen')&&(params.get('tab')||KITCHEN_HOME_TAB)===t.id}))

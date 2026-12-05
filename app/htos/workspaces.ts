@@ -18,30 +18,32 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceInfo> = {
 };
 export const WORKSPACE_ORDER: WorkspaceId[] = ['orders', 'kitchen', 'menu'];
 
-// Kitchen Safety sections. They used to be a row of tabs; now they are the workspace menu.
-export interface KitchenSection {id: string; label: string; group: 'kitchen'|'manage'; permission?: string; online?: boolean}
-/** Same order and groups as the KitchenOS validation site the owner approved the look of. */
-export const KITCHEN_GROUPS = {kitchen:'Your kitchen', manage:'Management'} as const;
+// HACCP sections. They used to be a row of tabs; now they are the workspace menu.
+export interface KitchenSection {id: string; label: string; group: 'routines'|'intelligence'|'manager'; permission?: string; online?: boolean}
+/** Owner, 5 Dec 2026: the menu follows Leafe's order (routines first, starting with setup), in HTOS's own look and words. */
+export const KITCHEN_GROUPS = {routines:'Routines', intelligence:'Intelligence', manager:'Manager'} as const;
 export const KITCHEN_SECTIONS: KitchenSection[] = [
-  {id:'overview', label:'Overview', group:'kitchen', online:true},
-  {id:'today', label:'Daily HACCP', group:'kitchen'},
-  {id:'forms', label:'HACCP forms', group:'kitchen'},
-  {id:'cooling', label:'Live cooling', group:'kitchen', online:true},
-  {id:'record', label:'Temperatures & pH', group:'kitchen'},
-  {id:'deliveries', label:'Deliveries', group:'kitchen', online:true},
+  // Setup comes first: fridges, checklists, first record, invite your team.
+  {id:'start', label:'Getting started', group:'routines', online:true},
+  {id:'today', label:'Opening & closing routines', group:'routines'},
+  {id:'cooling', label:'Cooking & cooling', group:'routines', online:true},
+  {id:'forms', label:'Checklists & forms', group:'routines'},
+  {id:'record', label:'Temperatures & pH', group:'routines'},
+  {id:'deliveries', label:'Deliveries', group:'routines', online:true},
+  {id:'allergens', label:'Menu allergens', group:'intelligence', online:true},
   // Waste moved here from Orders (owner, 3 Dec 2026). Uses the Stock & Waste permissions and server actions.
-  {id:'waste', label:'Waste log', group:'kitchen', permission:'view_stock', online:true},
+  {id:'waste', label:'Waste log', group:'intelligence', permission:'view_stock', online:true},
+  {id:'scores', label:'Hygiene scores', group:'intelligence', online:true},
+  {id:'records', label:'Records & reports', group:'manager', online:true},
+  {id:'actions', label:'Corrective actions', group:'manager', online:true},
+  {id:'documents', label:'Documents', group:'manager', online:true},
+  {id:'setup', label:'Branch settings', group:'manager', permission:'manage_kitchen_safety', online:true},
+  {id:'pack', label:'Inspection pack', group:'manager', permission:'review_kitchen_records', online:true},
   // The company HACCP manual (owner, 5 Dec 2026): editable pages linked to the forms.
-  {id:'manual', label:'HACCP manual', group:'manage', online:true},
-  {id:'actions', label:'Corrective actions', group:'manage', online:true},
-  {id:'records', label:'Records & reports', group:'manage', online:true},
-  {id:'pack', label:'Inspection pack', group:'manage', permission:'review_kitchen_records', online:true},
-  {id:'documents', label:'Documents', group:'manage', online:true},
-  {id:'allergens', label:'Allergens', group:'manage', online:true},
-  {id:'scores', label:'Scores', group:'manage', online:true},
-  {id:'setup', label:'Setup', group:'manage', permission:'manage_kitchen_safety', online:true},
+  {id:'manual', label:'HACCP manual', group:'manager', online:true},
+  {id:'overview', label:'All branches', group:'manager', online:true},
 ];
-export const KITCHEN_HOME_TAB = 'overview';
+export const KITCHEN_HOME_TAB = 'today';
 
 export const MENU_SECTIONS = [
   {id:'dish', label:'Menu dishes'},

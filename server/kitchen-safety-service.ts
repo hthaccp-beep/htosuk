@@ -820,6 +820,12 @@ async function manualVersions(ctx:Ctx, body:any) {
   return {versions:page.docs.map(d=>{const {savedBy:_s,...v} = d.data() as any;return v;}).sort((a:any,b:any)=>b.version-a.version)};
 }
 
+async function setupProgress(ctx:Ctx, branchId:string) {
+  const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).limit(20));
+  const people = new Set(page.docs.map(d=>String((d.data() as KitchenRecord).recordedBy||'')).filter(Boolean));
+  return {hasRecords:page.size>0,recorders:people.size};
+}
+
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
@@ -837,8 +843,8 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
       const {branchId} = await branchFor(ctx,body.branchId);
       const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
       result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
-        // For the setup guide's last step ("take your first record"): one document read, never the whole history.
-        hasRecords:(await ctx.tx.get(db.collection(C.records).where('branchId','==',branchId).limit(1))).size>0,
+        // For the setup guide ("take your first record", "invite your team"): at most 20 reads, never the whole history.
+        ...await setupProgress(ctx,branchId),
         permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
     }
     else if (action==='ks-today') {

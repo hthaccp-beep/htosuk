@@ -39,7 +39,7 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
  const date=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/London'});
  return <div className="ks-page">
   <p className="ks-date-line">{date}</p>
-  {!rows&&load.error&&typeof navigator!=='undefined'&&!navigator.onLine?<Empty title="You are offline" action={<Button onClick={()=>go({tab:'today'})}>Open Daily HACCP</Button>}>The overview needs a connection. Daily HACCP, HACCP forms and Temperatures &amp; pH still work and upload when you reconnect.</Empty>
+  {!rows&&load.error&&typeof navigator!=='undefined'&&!navigator.onLine?<Empty title="You are offline" action={<Button onClick={()=>go({tab:'today'})}>Open the opening &amp; closing routines</Button>}>The overview needs a connection. Opening &amp; closing routines, Checklists &amp; forms and Temperatures &amp; pH still work and upload when you reconnect.</Empty>
   :!rows?<>{load.feedback}{!load.error&&<p role="status">Loading your kitchens…</p>}</>:<>
   <section className="h-metrics ks-metrics">
    {[{label:'Checks done today',value:sum(r=>r.score.onTime+r.score.late),note:`of ${sum(r=>r.score.scheduled)} scheduled`},
@@ -50,8 +50,8 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
   <div className="ks-two">
    <Panel title="Start a HACCP record" subtitle={branchId?'For the branch chosen above.':'Choose a branch above first.'}>
     <ul className="ks-rows ks-pad-x">
-     <FormRow title="Daily HACCP" detail="Opening, fridge readings, cleaning and closing" onOpen={()=>go({tab:'today'})} disabled={!canRecord}/>
-     <FormRow title="HACCP forms" detail="Every H&T workbook form in one place" onOpen={()=>go({tab:'forms'})} disabled={!canRecord}/>
+     <FormRow title="Opening &amp; closing routines" detail="Opening, fridge readings, cleaning and closing" onOpen={()=>go({tab:'today'})} disabled={!canRecord}/>
+     <FormRow title="Checklists &amp; forms" detail="Every H&T workbook form in one place" onOpen={()=>go({tab:'forms'})} disabled={!canRecord}/>
      <FormRow title="Live cooling" detail="Start a batch and add readings" onOpen={()=>go({tab:'cooling'})} disabled={!canRecord}/>
     </ul>
    </Panel>
@@ -107,7 +107,7 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
   {key:'hot',freq:'Daily',title:'Food temperature',detail:'Cooking, reheating, hot or cold holding, spot checks · each check',group:'Temperature and receiving',count:countProcess('COOKING','REHEATING','HOT_HOLDING'),open:()=>setPickHot(true),disabled:!canRecord},
   {key:'receipt',freq:'Daily',title:'Delivery receipt: chilled, frozen and fish',detail:'Each relevant delivery · temperature, batch, use-by, packaging and decision',group:'Temperature and receiving',count:recs.filter(r=>r.type==='DELIVERY_TEMPERATURE').length,open:()=>go({tab:'deliveries'}),action:'Open deliveries',disabled:setup.offline},
   {key:'fridge',freq:'Daily',title:'Refrigeration, chill, cold display and bar fridges',detail:fridges.length?`AM and PM · ${fridges.length} unit${fridges.length===1?'':'s'} at this branch`:'No fridges added for this branch yet',group:'Temperature and receiving',count:recs.filter(r=>r.type==='TEMPERATURE').length,open:()=>go({tab:'record'}),action:'Open temperatures'},
-  {key:'probe',freq:'Monthly',title:'Probe calibration',detail:probes.length?'Monthly · iced and boiling water':'Add a probe in Setup first',group:'People and equipment',count:countProcess('PROBE_CALIBRATION'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PROBE_CALIBRATION'}}),disabled:!canRecord||!probes.length},
+  {key:'probe',freq:'Monthly',title:'Probe calibration',detail:probes.length?'Monthly · iced and boiling water':'Add a probe in Branch settings first',group:'People and equipment',count:countProcess('PROBE_CALIBRATION'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PROBE_CALIBRATION'}}),disabled:!canRecord||!probes.length},
   {key:'ph-meter',freq:'Monthly',title:'pH meter calibration',detail:'Monthly · two-point check in pH 7.01 and 4.01 buffers',group:'People and equipment',count:countProcess('PH_CALIBRATION'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PH_CALIBRATION'}}),disabled:!canRecord},
   workbookRow(tpl('opening'),'Daily checks and audit'),workbookRow(tpl('closing'),'Daily checks and audit'),workbookRow(tpl('self-audit'),'Daily checks and audit'),
   {key:'rice',freq:'Daily',title:'Sushi rice pH and temperature',detail:'AM and PM, or each batch',group:'Production and rice',count:countProcess('RICE_PH'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'RICE_PH'}}),disabled:!canRecord},

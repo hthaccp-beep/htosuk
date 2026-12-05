@@ -118,7 +118,7 @@ function ApprovePage({page,onClose,onSaved}:{page:ManualPage;onClose:()=>void;on
  return <Modal title={`Approve: ${page.title}`} onClose={onClose}><form onSubmit={e=>{e.preventDefault();void action.run(async()=>{await ks({action:'ks-manual-approve',id:page.id,expectedVersion:page.version,reviewDue});onSaved();},'Approved.');}}>
   <p>You are approving version {page.version} of this page as part of the company HACCP manual.</p>
   {page.reviewNotes&&<div className="h-notice" role="status">This page still lists suggested updates. Approve only if you are happy with the page as it is.</div>}
-  <p className="h-muted">Approving the page does not set or approve the limits used by the record forms. Set those in Setup.</p>
+  <p className="h-muted">Approving the page does not set or approve the limits used by the record forms. Set those in Branch settings.</p>
   <Field label="Next review date"><input type="date" required value={reviewDue} onChange={e=>setReviewDue(e.target.value)}/></Field>
   {action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Approve</Button></div>

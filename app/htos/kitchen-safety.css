@@ -198,3 +198,4 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-guide-steps li.done strong{color:var(--muted)}
 .ks-guide-steps button{min-height:44px;flex:none}
 @media(max-width:600px){.ks-guide{padding:16px}.ks-guide-steps li{flex-wrap:wrap}.ks-guide-steps li>button{margin-left:48px;width:calc(100% - 48px)}}
+.ks-guide-title{margin:2px 0 6px;font-size:20px;color:var(--forest)}
