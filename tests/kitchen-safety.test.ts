@@ -492,3 +492,45 @@ test('a checklist remembers the workbook form it came from; unknown form keys ar
   const other = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'cl2',name:'Bar wipe-down',kind:'CLEANING',branchIds:['b1'],templateKey:'nope',items:[{id:'x',label:'Test',answer:'YES_NO'}],schedule:emptySchedule()}});
   assert.equal(other.checklist.templateKey,undefined);
 });
+
+test('HACCP manual: owner or GM edits and signs off; every change is a new draft version', async () => {
+  const f = fixture();
+  f.data.set('users/gm',{role:'GM',active:true,displayName:'Test GM'});
+  const empty = await f.run('cook',{action:'ks-manual-list'});
+  assert.deepEqual([empty.pages.length,empty.canEdit],[0,false]);
+  // Branch managers with Setup rights still cannot change the company manual.
+  await assert.rejects(f.run('manager',{action:'ks-manual-start'}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'X',title:'Y'}}),{status:403});
+  const loaded = await f.run('owner',{action:'ks-manual-start'});
+  assert.ok(loaded.pages.length>=25);
+  assert.ok(loaded.pages.every((p:any)=>p.status==='DRAFT'&&p.version===1), 'the imported manual starts as drafts');
+  assert.ok(!loaded.pages.some((p:any)=>/Hello Allan|SIDEWAYS/.test(p.body)), 'the supplier sales letter is left out');
+  await assert.rejects(f.run('owner',{action:'ks-manual-start'}),{status:409});
+  const rice = loaded.pages.find((p:any)=>p.id==='rice');
+  assert.deepEqual(rice.links,['rice']);
+  assert.ok(f.data.has('ks_manual_versions/rice_v1'));
+  // Approval needs the version that was read and a future review date.
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:2,reviewDue:'2027-12-01'}),{status:409});
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2026-12-01'}),/future/);
+  await assert.rejects(f.run('manager',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'}),{status:403});
+  const ok = await f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'});
+  assert.deepEqual([ok.page.status,ok.page.approvedVersion,ok.page.approvedByName],['APPROVED',1,'Test GM']);
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'}),{status:409});
+  // Editing an approved page makes a new draft and keeps the earlier approval in the history.
+  const edited = await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...rice,body:'Critical limit pH 4.3 or below.',links:['rice','probe']}});
+  assert.deepEqual([edited.page.status,edited.page.version,edited.page.approvedVersion],['DRAFT',2,1]);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...rice,body:'stale'}}),/Someone else changed/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:2,page:{...rice,links:['not-a-form']}}),/Choose forms/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:2,page:{...rice,reviewDue:'2026-13-45'}}),/valid date/);
+  const versions = await f.run('cook',{action:'ks-manual-versions',id:'rice'});
+  assert.deepEqual(versions.versions.map((v:any)=>v.version),[2,1]);
+  assert.equal(versions.versions[1].body.includes('Sushi Rice Acidification'),true,'version 1 keeps the original wording');
+  // New pages, and archived pages that staff no longer see.
+  const added = await f.run('owner',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'8. Parasites',title:'Raw fish freezing',body:'-20°C for 24 hours',links:[]}});
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'8. Parasites',title:'Again'}}),{status:409});
+  await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...added.page,archived:true}});
+  const staff = await f.run('cook',{action:'ks-manual-list'});
+  assert.ok(!staff.pages.some((p:any)=>p.id===added.page.id));
+  assert.ok((await f.run('owner',{action:'ks-manual-list'})).pages.some((p:any)=>p.id===added.page.id));
+  assert.ok([...f.data.keys()].some(k=>k.startsWith('_audit_logs/')&&f.data.get(k).action==='KS_MANUAL_PAGE_APPROVED'));
+});

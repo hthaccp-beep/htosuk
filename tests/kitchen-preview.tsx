@@ -89,6 +89,8 @@ async function seed(){
   await call({action:'ks-record',requestId:'p4',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:45'),process:{kind:'COOLING',step:'CHECK',coolingId:'c_r_p3',expectedVersion:1,probeId:'probe1',reading:31}}});
   await call({action:'ks-doc-upload',requestId:'doc1',title:'HACCP plan (test)',category:'HACCP plan',branchIds:[],fileName:'haccp-plan-test.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic preview file\n%%EOF')});
   await call({action:'ks-doc-upload',requestId:'doc2',title:'Pest control visit report',category:'Pest control',branchIds:['b1'],fileName:'pest-visit-nov.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic\n%%EOF')});
+  await call({action:'ks-manual-start'});
+  await call({action:'ks-manual-approve',id:'team',expectedVersion:1,reviewDue:'2027-12-01'});
   clock = NOW;
 }
 useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,

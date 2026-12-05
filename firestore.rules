@@ -249,6 +249,8 @@ service cloud.firestore {
     match /ks_documents/{record=**} { allow read, write: if false; }
     match /ks_document_files/{record=**} { allow read, write: if false; }
     match /ks_record_photos/{record=**} { allow read, write: if false; }
+    match /ks_manual/{record=**} { allow read, write: if false; }
+    match /ks_manual_versions/{record=**} { allow read, write: if false; }
     match /ks_reminder_log/{record=**} { allow read, write: if false; }
     match /menu_spec_reviews/{record=**} { allow read, write: if false; }
     match /menu_allergen_approvals/{record=**} { allow read, write: if false; }

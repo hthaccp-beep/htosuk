@@ -157,3 +157,18 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .lf-tile-main:disabled{color:var(--forest);opacity:1}
 .lf-limit{display:block}
 .lf-routines.ks-pad-x{margin:0 24px 16px}@media(max-width:600px){.lf-routines.ks-pad-x{margin:0 16px 16px}}
+/* HACCP manual */
+.ks-manual{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:20px;margin-top:12px}
+.ks-manual-index h3{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 6px}
+.ks-manual-index ul{list-style:none;margin:0;padding:0}
+.ks-manual-index button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;color:inherit;cursor:pointer}
+.ks-manual-index button:hover{background:var(--soft,rgba(0,0,0,.04))}
+.ks-manual-index button.active{background:var(--soft,rgba(0,0,0,.06));font-weight:600}
+.ks-manual-page h2{margin:4px 0 6px;font-size:20px}
+.ks-manual-links{margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px}
+.ks-manual-links strong{display:block;font-size:12px;margin-bottom:8px}
+.ks-manual-notes{margin:12px 0;padding:10px 14px;border-radius:10px;background:#fff7e6;border:1px solid #f3d9a4}
+.ks-manual-notes summary{cursor:pointer;font-weight:600;font-size:13px}
+.ks-manual-notes p{margin:8px 0 0;font-size:13px;white-space:pre-wrap}
+.ks-manual-body{white-space:pre-wrap;font-size:14px;line-height:1.55;padding:16px 0;border-top:1px solid var(--line);margin-top:12px;overflow-wrap:anywhere}
+@media (max-width:760px){.ks-manual{grid-template-columns:1fr}.ks-manual-index{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:0 6px}}

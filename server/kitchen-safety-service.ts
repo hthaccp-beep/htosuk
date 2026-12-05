@@ -1,4 +1,6 @@
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
+import {MANUAL_EDITOR_ROLES,MANUAL_LIMITS,manualFormLinks,type ManualFormLink,type ManualPage} from '../shared/haccp-manual.ts';
+import {STARTER_MANUAL} from '../shared/haccp-manual-starter.ts';
 import type {Firestore, Transaction} from 'firebase-admin/firestore';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
@@ -13,7 +15,7 @@ import {
 // Kitchen Safety records live in server-only collections (Firestore rules deny all client access).
 // Every write goes through this service so records stay immutable and branch-scoped.
 export class KitchenError extends Error { status:number; constructor(message:string, status=400){super(message);this.status=status;} }
-const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos'};
+const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos',manual:'ks_manual',manualVersions:'ks_manual_versions'};
 type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[];photos?:unknown};
 
 const idPattern = /^[A-Za-z0-9_-]{1,80}$/;
@@ -693,10 +695,89 @@ async function actionUpdate(ctx:Ctx, body:any, close:boolean) {
   return {action:next};
 }
 
+// ---------- HACCP manual (company-wide pages, versioned, signed off by the owner or a GM) ----------
+function manualEditor(ctx:Ctx) {
+  needs(ctx,'manage_kitchen_safety','Only the owner or a GM can change the HACCP manual.');
+  if (!MANUAL_EDITOR_ROLES.includes(String(ctx.user.role||''))) throw new KitchenError('Only the owner or a GM can change the HACCP manual.',403);
+}
+const canEditManual = (ctx:Ctx) => allowed(ctx,'manage_kitchen_safety') && MANUAL_EDITOR_ROLES.includes(String(ctx.user.role||''));
+function reviewDate(value:unknown):string {
+  if (value==null || value==='') return '';
+  if (typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) throw new KitchenError('Review date must be a valid date.');
+  return value;
+}
+async function manualPages(ctx:Ctx):Promise<ManualPage[]> {
+  const page = await ctx.tx.get(ctx.db.collection(C.manual).limit(300));
+  return page.docs.map(d=>({...d.data(),id:d.id}) as ManualPage).sort((a,b)=>a.order-b.order||a.title.localeCompare(b.title));
+}
+function writeManual(ctx:Ctx, page:ManualPage, create:boolean) {
+  const ref = ctx.db.doc(`${C.manual}/${page.id}`);
+  if (create) ctx.tx.create(ref,clean(page)); else ctx.tx.set(ref,clean(page));
+  // Versions are never overwritten: a second save of the same version fails the transaction.
+  ctx.tx.create(ctx.db.doc(`${C.manualVersions}/${page.id}_v${page.version}`),clean({...page,pageId:page.id,savedBy:ctx.uid}));
+}
+async function manualStart(ctx:Ctx) {
+  manualEditor(ctx);
+  if ((await manualPages(ctx)).length) throw new KitchenError('The HACCP manual has already been loaded.',409);
+  const pages = STARTER_MANUAL.map(s=>({id:s.id,chapter:s.chapter,title:s.title,order:s.order,body:s.body,links:s.links.filter(l=>manualFormLinks.includes(l as ManualFormLink)) as ManualFormLink[],
+    reviewNotes:s.reviewNotes,status:'DRAFT',version:1,archived:false,updatedAt:ctx.now,updatedByName:ctx.name,approvedVersion:0,approvedAt:'',approvedByName:'',reviewDue:'',sourcePages:s.sourcePages}) as ManualPage);
+  for (const p of pages) writeManual(ctx,p,true);
+  audit(ctx,'KS_MANUAL_LOADED','manual','',{pages:pages.length,source:'Hare & Tortoise HACCP Food Safety Manual, Aug 2026'});
+  return {pages};
+}
+async function manualSave(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const input = body.page||{};
+  const expected = Number(body.expectedVersion);
+  if (!Number.isInteger(expected) || expected<0) throw new KitchenError('Reload the manual and try again.');
+  const id = expected===0 ? `m_${ksId(body.requestId,'Save')}` : ksId(input.id,'Manual page');
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.manual}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualPage : undefined;
+  if (expected===0 && current) throw new KitchenError('This page was already saved.',409);
+  if (expected>0 && (!current || current.version!==expected)) throw new KitchenError('Someone else changed this page. Reload it and try again.',409);
+  const links = [...new Set(Array.isArray(input.links)?input.links:[])];
+  if (links.some(l=>!manualFormLinks.includes(l as ManualFormLink))) throw new KitchenError('Choose forms from the list.');
+  const order = input.order==null||input.order==='' ? (current?.order ?? 10000) : Number(input.order);
+  if (!Number.isFinite(order) || order<0 || order>100000) throw new KitchenError('Order must be a number from 0 to 100000.');
+  const page:ManualPage = {
+    id,chapter:text(input.chapter,'Chapter',MANUAL_LIMITS.chapter,true),title:text(input.title,'Title',MANUAL_LIMITS.title,true),order,
+    body:text(input.body,'Page text',MANUAL_LIMITS.body),links:links as ManualFormLink[],reviewNotes:text(input.reviewNotes,'Suggested updates',MANUAL_LIMITS.notes),
+    // Any change needs a new sign-off. The last approved version stays in the history.
+    status:'DRAFT',version:(current?.version||0)+1,archived:input.archived===true,updatedAt:ctx.now,updatedByName:ctx.name,
+    approvedVersion:current?.approvedVersion||0,approvedAt:current?.approvedAt||'',approvedByName:current?.approvedByName||'',
+    reviewDue:reviewDate(input.reviewDue),sourcePages:current?.sourcePages||[],
+  };
+  writeManual(ctx,page,!current);
+  audit(ctx,current?'KS_MANUAL_PAGE_CHANGED':'KS_MANUAL_PAGE_ADDED',id,'',{title:page.title,version:page.version,archived:page.archived});
+  return {page};
+}
+async function manualApprove(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const id = ksId(body.id,'Manual page');
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.manual}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualPage : undefined;
+  if (!current) throw new KitchenError('Manual page not found.',404);
+  if (current.version!==Number(body.expectedVersion)) throw new KitchenError('This page changed since you opened it. Read the latest version before approving.',409);
+  if (current.status==='APPROVED') throw new KitchenError('This version is already approved.',409);
+  if (current.archived) throw new KitchenError('Restore this page before approving it.');
+  const reviewDue = reviewDate(body.reviewDue);
+  if (!reviewDue || reviewDue<=ctx.now.slice(0,10)) throw new KitchenError('Set a next review date in the future.');
+  const page:ManualPage = {...current,status:'APPROVED',approvedVersion:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reviewDue};
+  // Approval is recorded on the current page and in the audit log; the version snapshot keeps the text that was approved.
+  ctx.tx.set(ctx.db.doc(`${C.manual}/${id}`),clean(page));
+  audit(ctx,'KS_MANUAL_PAGE_APPROVED',id,'',{title:page.title,version:page.version,reviewDue});
+  return {page};
+}
+async function manualVersions(ctx:Ctx, body:any) {
+  const id = ksId(body.id,'Manual page');
+  const page = await ctx.tx.get(ctx.db.collection(C.manualVersions).where('pageId','==',id).limit(200));
+  return {versions:page.docs.map(d=>{const {savedBy:_s,...v} = d.data() as any;return v;}).sort((a:any,b:any)=>b.version-a.version)};
+}
+
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
-    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save'];
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
@@ -772,6 +853,11 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
     else if (action==='ks-allergens') result = await allergenMatrix(ctx);
     else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
+    else if (action==='ks-manual-list') { const pages = await manualPages(ctx); const edit = canEditManual(ctx); result = {pages:edit?pages:pages.filter(p=>!p.archived),canEdit:edit,canApprove:edit}; }
+    else if (action==='ks-manual-start') result = await manualStart(ctx);
+    else if (action==='ks-manual-save') result = await manualSave(ctx,body);
+    else if (action==='ks-manual-approve') result = await manualApprove(ctx,body);
+    else if (action==='ks-manual-versions') result = await manualVersions(ctx,body);
     else if (action==='ks-photo') {
       const id = ksId(body.id,'Photo');
       const photo = (await tx.get(db.doc(`${C.photos}/${id}`))).data();
