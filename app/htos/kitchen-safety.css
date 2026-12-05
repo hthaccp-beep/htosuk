@@ -266,3 +266,8 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-eho-legend .d.i1{background:#f6c9c3}.ks-eho-legend .d.i3{background:#b3261e}.ks-eho-legend .d.m{background:#6b7280;border-radius:50%;width:8px;height:8px}
 .ks-sideways{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0;padding:12px 14px;border:1px solid var(--h-line,#e2e2e2);border-radius:10px;background:var(--h-soft,#f7f7f5)}
 .ks-sideways p{margin:0;flex:1 1 260px}
+.ks-guide{margin:0 0 14px;padding:12px 16px;border:1px solid var(--h-line,#e2e2e2);border-radius:12px;background:var(--h-soft,#f7f7f5)}
+.ks-guide summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.ks-guide summary small{color:var(--h-muted,#667)}
+.ks-guide ul{margin:10px 0 0;padding-left:20px;display:grid;gap:6px}
+.ks-guide li{line-height:1.45}
