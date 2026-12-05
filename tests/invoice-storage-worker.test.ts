@@ -162,3 +162,12 @@ test('Accounts auto-read continues a paused reading and stops when the server re
  assert.equal(stuck.state,'PAUSED');assert.equal(m,2);
  const stopped=await readInvoiceToEnd(async()=>null,{caseId:'c',documentId:'d',expectedVersion:1});assert.equal(stopped.state,'STOPPED');
 });
+test('Accounts can view the cleaned-up scan the AI reads; nothing before it is saved',async()=>{
+ const f=await setup();
+ assert.deepEqual(await f.call({action:'invoice-case-preparation-scan',...f.identity}),{scan:null});
+ await uploadInvoicePreparation(f.call,f.identity,f.plan);
+ const {scan}=await f.call({action:'invoice-case-preparation-scan',...f.identity});
+ assert.equal(scan.mime,'image/png');assert.equal(scan.base64,f.base64);
+ // Staff outside the delivery report cannot open it.
+ await assert.rejects(()=>f.call({action:'invoice-case-preparation-scan',...f.identity},'sample-no-scan'));
+});

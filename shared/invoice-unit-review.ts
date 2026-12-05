@@ -103,6 +103,22 @@ export function confirmSupplierMatch(record:InvoiceCase,input:any,by:string,at:s
  return {...next,extraction:{...next.extraction,supplierMemory:rememberWording(supplierMemory(record),row.source,line,by,at)}};
 }
 
+/**
+ * After Accounts confirms a row with a pack size ("1 Box = 20 Packet"), remember it for this supplier
+ * so the next invoice offers the same conversion with one tap. Ignored unless the pack explains the figures.
+ */
+export function rememberConfirmedPack(record:InvoiceCase,input:any,by:string,at:string):InvoiceCase {
+ const pack=input?.pack;
+ if(typeof pack!=='number'||!Number.isFinite(pack)||pack<=1||pack>100000)return record;
+ const saved=invoiceExtractionDraft(record);if(!saved)return record;
+ const row=matchInvoiceExtraction(record,saved.documentId,saved.extracted).rows.find(r=>r.source.page===input.page&&r.source.row===input.row);
+ const line=record.lines.find(l=>l.id===input.lineId);
+ if(!row||!line||!row.source.unit||sameUnit(row.source.unit,line.unit)||row.source.quantity==null||typeof input.quantity!=='number')return record;
+ // The pack must turn the printed quantity into the confirmed quantity, otherwise it is not remembered.
+ if(Math.abs(input.quantity*pack-row.source.quantity)>1e-6)return record;
+ return {...record,extraction:{...record.extraction,supplierMemory:rememberWording(supplierMemory(record),row.source,line,by,at,pack)}};
+}
+
 export function forgetSupplierMatch(record:InvoiceCase,input:any):InvoiceCase {
  if(typeof input?.key!=='string'||!supplierMemory(record).some(e=>e.key===input.key))throw new Error('That remembered wording was not found.');
  return {...record,extraction:{...record.extraction,supplierMemory:forgetWording(supplierMemory(record),input.key)}};

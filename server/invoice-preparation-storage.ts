@@ -54,10 +54,22 @@ export async function storedInvoicePreparationLoader(db:any,documentId:string,do
   return {...requested,base64};
  }};
 }
+/** The cleaned-up full page that the AI read (its "header" section is the whole prepared page). Read-only. */
+async function readPreparedScan(db:any,documentId:string,source:any):Promise<{scan:null|{mime:string;base64:string;width:number;height:number}}>{
+ if(!source?.preparedId)return {scan:null};
+ const ref=preparationRef(db,documentId,id(source.preparedId)),stored=(await ref.get()).data() as StoredPreparation|undefined;
+ if(!stored||stored.state!=='READY'||stored.documentHash!==source.document?.sha256)return {scan:null};
+ const page=stored.sections.find(s=>s.kind==='header');if(!page)return {scan:null};
+ const parts=await Promise.all(Array.from({length:page.parts},(_,i)=>ref.collection('parts').doc(page.id+'-'+i).get()));
+ const base64=parts.map((p:any)=>p.data()?.base64||'').join(''),bytes=Buffer.from(base64,'base64');
+ if(base64.length!==page.length||createHash('sha256').update(bytes).digest('hex')!==page.sha256)fail('The cleaned-up scan failed its integrity check. Use the original photo.');
+ const mime=bytes[0]===0x89&&bytes[1]===0x50?'image/png':'image/jpeg';
+ return {scan:{mime,base64,width:page.width,height:page.height}};
+}
 /** Existing private document collection only. Originals, orders and prices are never overwritten. */
 export async function invoicePreparationAction(db:any,uid:string,body:any){
  const caseId=id(body.caseId),documentId=id(body.documentId),caseRef=db.collection('_invoice_cases').doc(caseId),docRef=db.collection('_invoice_case_documents').doc(documentId);
- const statusOnly=body.action==='invoice-case-preparation-status';
+ const statusOnly=body.action==='invoice-case-preparation-status'||body.action==='invoice-case-preparation-scan';
  const authorise=async(tx:any)=>{
   const [snap,profile,roles,source]=await Promise.all([tx.get(caseRef),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions')),tx.get(docRef)]);
   if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
@@ -70,11 +82,12 @@ export async function invoicePreparationAction(db:any,uid:string,body:any){
   if(!statusOnly&&job.exists)throw new InvoiceCaseError('Reading has already started. Its prepared evidence is locked.',409);
   return {record,document,source:source.data(),job:job.data()};
  };
- if(statusOnly)return db.runTransaction(async(tx:any)=>{
+ if(body.action==='invoice-case-preparation-status')return db.runTransaction(async(tx:any)=>{
   const {source,job}=await authorise(tx),preparationId=source.preparedId||source.pendingPreparationId;
   const stored=preparationId?(await tx.get(preparationRef(db,documentId,id(preparationId)))).data():null;
   return {ready:stored?.state==='READY',preparationId:preparationId||null,savedParts:stored?.received?.length||0,totalParts:stored?.sections?.reduce((n:number,s:any)=>n+s.parts,0)||0,locked:!!job};
  });
+ if(body.action==='invoice-case-preparation-scan')return readPreparedScan(db,documentId,(await db.runTransaction(async(tx:any)=>authorise(tx))).source);
  if(body.action==='invoice-case-preparation-start'){
   const manifest=validatePreparationManifest(body.manifest),preparationId=hash(JSON.stringify(manifest));
   return db.runTransaction(async(tx:any)=>{

@@ -3,6 +3,7 @@ import type {InvoiceCase} from '../../shared/invoice-case';
 import type {MatchedInvoiceRow} from '../../shared/invoice-extraction';
 import {invoiceExtractionDraft} from '../../shared/invoice-extraction';
 import {currentUnitReviews,hasConfirmedUnitReview} from '../../shared/invoice-unit-review';
+import {rememberedPackSize} from '../../shared/invoice-supplier-memory';
 import {suggestInvoiceItems} from '../../shared/invoice-match-assistance';
 import {invoiceMatchConfirmation,matchEvidence,type MatchConfirmationInput} from '../../shared/invoice-match-confirmation';
 import {InvoiceField as Field} from './InvoiceCaseCommon';
@@ -22,13 +23,17 @@ export function InvoiceMatchConfirmation({record,row,disabled,confirm,onEditing}
  const reading=invoiceExtractionDraft(record),line=record.lines.find(l=>l.id===input.lineId);
  const draft=invoiceMatchConfirmation(record,row,input),blocked=disabled||saving;
  const suggestedIds=[...new Set([...row.candidateIds,...suggestions.map(s=>s.lineId)])];
+ // Pack size confirmed on an earlier invoice from this supplier: offer it as one tap, still saved as an Accounts decision.
+ const savedPack=line?rememberedPackSize(record,row.source,line):undefined;
+ const savedPackDraft=savedPack&&line?invoiceMatchConfirmation(record,row,{...empty,lineId:line.id,pack:String(savedPack),evidence:'remembered',checked:true}):undefined;
+ const packHint=draft.comparison?.canEnterPack&&!savedPack&&draft.comparison.packHint&&draft.comparison.totalsAgree?draft.comparison.packHint:undefined;
  if(!row.unitReviewRequired)return null;
  if(current&&saved)return <p className="ic-unit-saved" role="status"><strong>Match & pack saved.</strong> {saved.quantity} {saved.unit} × {money(saved.unitPrice)}. Invoice still needs approval.</p>;
  if(reading?.extracted.documentType!=='INVOICE'||record.documents.find(d=>d.id===reading?.documentId)?.kind!=='INVOICE')return <p className="h-notice"><strong>Invoice needed.</strong> This saved reading is a delivery note or its document type is unconfirmed. Keep it for delivery evidence; upload the supplier invoice to confirm charges.</p>;
- const save=async()=>{
-  if(running.current||blocked||!draft.payload)return;
+ const save=async(payload=draft.payload)=>{
+  if(running.current||blocked||!payload)return;
   running.current=true;setSaving(true);setError('');
-  try{const result=await confirm(draft.payload);if(result){setTouched(false);setInput(empty);}else setError('Not saved. Check the message above and try again.');}
+  try{const result=await confirm(payload);if(result){setTouched(false);setInput(empty);}else setError('Not saved. Check the message above and try again.');}
   catch(e){setError(e instanceof Error?e.message:'Could not save. Your entries are still here.');}
   finally{running.current=false;setSaving(false);}
  };
@@ -43,7 +48,9 @@ export function InvoiceMatchConfirmation({record,row,disabled,confirm,onEditing}
     <div><span>Document says</span><strong>{row.source.quantity??'?'} {row.source.unit||'unit unclear'} × {money(row.source.unitPrice??undefined)}</strong><small>Line total {money(row.source.netAmount??undefined)}</small></div>
     <div><span>Order says</span><strong>{line.ordered} {line.unit} × {line.expectedPrice!=null&&line.expectedPrice>0?money(line.expectedPrice):'price not confirmed'}</strong><small>{line.name}</small></div>
    </div>
+   {savedPackDraft?.payload&&!input.manual&&<div className="ic-match-result ic-match-saved-pack" role="status"><strong>Saved pack size: 1 {line.unit} = {savedPack} {row.source.unit}</strong><span>{savedPackDraft.figures?`${savedPackDraft.figures.quantity.toLocaleString('en-GB',{maximumFractionDigits:6})} ${line.unit} × ${money(savedPackDraft.figures.unitPrice)}`:''} · same line total {money(row.source.netAmount??undefined)}</span><Button busy={saving} disabled={blocked} onClick={()=>void save(savedPackDraft.payload)}>Confirm with saved pack size</Button></div>}
    <h4>2. Check the pack</h4>
+   {packHint&&!input.manual&&input.pack===''&&<p className="ic-match-hint" role="status">The totals agree if 1 {line.unit} = {packHint} {row.source.unit}. <Button variant="quiet" disabled={blocked} onClick={()=>update({pack:String(packHint)})}>Use {packHint}</Button></p>}
    {draft.comparison?.canEnterPack&&!input.manual&&<Field label={'Pack size ('+row.source.unit+' per '+line.unit+')'} hint="Use the supplier label or specification, not the order total."><input type="number" inputMode="decimal" min="0.000001" max="1000000" step="any" value={input.pack} disabled={blocked} placeholder="Enter pack size" onChange={e=>update({pack:e.target.value})}/></Field>}
    {!input.manual&&!draft.figures&&<p className="ic-match-warning" role="status">{draft.comparison?.message}</p>}
    {!input.manual&&draft.figures&&<div className="ic-match-result" role="status"><strong>{draft.figures.quantity.toLocaleString('en-GB',{maximumFractionDigits:6})} {line.unit} × {money(draft.figures.unitPrice)} per {line.unit}</strong><span>{draft.comparison?.canEnterPack?'Using your pack size':'Units converted for comparison'} · Line total {money(draft.figures.quantity*draft.figures.unitPrice)}</span><span>{line.expectedPrice==null||line.expectedPrice<=0?'Agreed price not confirmed':Math.round(draft.figures.unitPrice*100)===Math.round(line.expectedPrice*100)?'Same as agreed price':`Invoice price ${draft.figures.unitPrice>line.expectedPrice?'higher':'lower'} by ${money(Math.abs(draft.figures.unitPrice-line.expectedPrice))} per ${line.unit}`}</span></div>}
@@ -55,7 +62,7 @@ export function InvoiceMatchConfirmation({record,row,disabled,confirm,onEditing}
     <label className="ic-match-check"><input type="checkbox" checked={input.checked} disabled={blocked||!input.evidence} onChange={e=>update({checked:e.target.checked})}/><span>I checked the product, variant and pack against this evidence.</span></label>
    </>}
    {error&&<p role="alert" className="ic-match-warning">{error}</p>}
-   <div className="ic-match-save"><Button disabled={blocked||!draft.ready} busy={saving} onClick={()=>void save()}>Save match & pack</Button><small>Saves this item only. Invoice approval is separate.</small></div>
+   <div className="ic-match-save"><Button disabled={blocked||!draft.ready} busy={saving} onClick={()=>void save()}>Save match & pack</Button><small>Saves this item only. A pack size you save is remembered for this supplier's next invoice. Invoice approval is separate.</small></div>
   </>}
  </div>;
 }

@@ -32,3 +32,14 @@
 /* Group headings in the Kitchen Safety menu (Your kitchen / Management), as in KitchenOS. */
 .h-app .h-sidebar nav .h-nav-group{font-size:10.5px;font-weight:650;letter-spacing:1.2px;text-transform:uppercase;color:#a9b89c;padding:14px 12px 4px}
 @media(min-width:1101px){.h-app:not(.is-nav-expanded) .h-sidebar:not(.open) nav .h-nav-group{font-size:0;padding:6px 0 0;margin:6px 10px 2px;border-top:1px solid #ffffff22}}
+/* Workspace tabs in the top bar: one click to switch on desktop and phone. */
+.h-app .h-ws-tabs{display:flex;gap:4px;padding:3px;background:#eef1e8;border:1px solid var(--line);border-radius:11px}
+.h-app .h-ws-tabs a{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:600;color:#4a5a46;white-space:nowrap;text-decoration:none}
+.h-app .h-ws-tabs a:hover{background:#fff;color:var(--ws)}
+.h-app .h-ws-tabs a.active{background:var(--ws);color:#fff;box-shadow:0 1px 2px #0002}
+.h-app .h-ws-tabs a:focus-visible{outline:2px solid var(--ws);outline-offset:2px}
+.h-app .h-topbar>div:first-child{min-width:0}
+/* Narrow screens: the active tab already names the workspace, so the caption keeps only the version. */
+@media(max-width:1150px){.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs){font-size:0}.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-app-version{font-size:10px}}
+@media(max-width:620px){.h-app .h-ws-tabs{gap:2px;padding:2px}.h-app .h-ws-tabs a{padding:7px 9px;font-size:11px;gap:4px}.h-app .h-ws-tabs a:not(.active) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.h-app .h-topbar>div:last-child .h-text-button{font-size:0;gap:0}}
+@media(max-width:620px){.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-update-check{display:none}.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-app-version{font-size:11px;white-space:nowrap}.h-app .h-topbar>div:first-child{gap:10px}}

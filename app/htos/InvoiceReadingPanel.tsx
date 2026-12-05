@@ -6,11 +6,13 @@ import {InvoiceBlankRowReview} from './InvoiceBlankRowReview';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {Button,money} from './ui';
 import {CaseDocuments,InvoiceField as Field} from './InvoiceCaseCommon';
+import {documentDisplayName} from '../../shared/invoice-document-name';
+import {readingTodo,type ReadingTodoJump} from '../../shared/invoice-reading-todo';
 import {InvoiceDraftFacts,InvoiceRowFacts} from './InvoiceDraftFacts';
 import {InvoiceMatchConfirmation} from './InvoiceMatchConfirmation';
 import {InvoiceStoredPreparation} from './InvoiceStoredPreparation';
 
-export function InvoiceReadingPanel({record,busy,dirty,locked,preview,run,act,onChanged,onDirty}:{record:InvoiceCase;busy:boolean;dirty:boolean;locked:boolean;preview:boolean;run:(body:any)=>Promise<any>;act:(kind:string,payload?:any)=>Promise<any>;onChanged:(record:InvoiceCase)=>void;onDirty:(value:boolean)=>void}){
+export function InvoiceReadingPanel({record,busy,dirty,locked,preview,run,act,onChanged,onDirty,onJump}:{record:InvoiceCase;busy:boolean;dirty:boolean;locked:boolean;preview:boolean;run:(body:any)=>Promise<any>;act:(kind:string,payload?:any)=>Promise<any>;onChanged:(record:InvoiceCase)=>void;onDirty:(value:boolean)=>void;onJump?:(target:ReadingTodoJump)=>void}){
  const request=useCheckWorkflow(),saved=invoiceExtractionDraft(record),draft=saved?matchInvoiceExtraction(record,saved.documentId,saved.extracted):null;
  const [edits,setEdits]=useState<Record<string,boolean>>({}),[photoDirty,setPhotoDirty]=useState(false),[refresh,setRefresh]=useState(0),editing=Object.values(edits).some(Boolean);
  const onEditing=useCallback((id:string,value:boolean)=>setEdits(old=>old[id]===value?old:{...old,[id]:value}),[]);
@@ -23,14 +25,14 @@ export function InvoiceReadingPanel({record,busy,dirty,locked,preview,run,act,on
  const lockedReading=locked||!!record.claim||!!record.laterReceipts?.some(r=>r.status==='APPROVED');
  return <details id="ic-review-reading" tabIndex={-1} className="ic-section ic-reading-panel" style={{minWidth:0,overflowWrap:'anywhere'}} open={!!state?.canPrepare||!!state?.canRead}><summary>{draft?'Scanned invoice details':'Open document to read'}</summary>
   <p>Check the original, prepare a readable scan, then read it. AI results stay drafts until Accounts checks them.</p>
-  {!lockedReading&&<div className="ic-row"><Field label="Document to read"><select value={documentId} disabled={busy||dirty||photoDirty||editing} onChange={e=>setDocument(e.target.value)}>{documents.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+  {!lockedReading&&<div className="ic-row">{documents.length>1&&<Field label="Document to read"><select value={documentId} disabled={busy||dirty||photoDirty||editing} onChange={e=>setDocument(e.target.value)}>{documents.map(d=><option key={d.id} value={d.id}>{documentDisplayName(record,d)}</option>)}</select></Field>}
    {state?.canRead&&<Button busy={busy} disabled={dirty||editing||photoDirty} onClick={()=>void execute('invoice-case-read')}>{state.state==='PAUSED'?'Continue unread sections':preview?'Read sample document':'Read document'}</Button>}
    {state?.canRecover&&<Button busy={busy} disabled={dirty||editing} onClick={()=>void execute('invoice-case-reading-recover')}>Recover saved reading — no new AI call</Button>}</div>}
   {dirty&&<p className="ic-step-note">Save your Accounts changes before reading or confirming units.</p>}
   {error&&<p role="alert">{error}</p>}
   {!lockedReading&&state?.canPrepare&&<InvoiceStoredPreparation key={documentId} record={record} documentId={documentId} disabled={busy||dirty||editing} onDirty={setPhotoDirty} onSaved={()=>setRefresh(v=>v+1)}/>}
   {state?.prepared&&!draft&&<p role="status">Prepared photo saved and locked to this original.</p>}
-  {!photoDirty&&!busy&&<Button variant="quiet" onClick={()=>setRefresh(v=>v+1)}>Refresh reading status</Button>}
+  {!photoDirty&&!busy&&(!draft||state?.state==='RUNNING'||state?.state==='PAUSED')&&<Button variant="quiet" onClick={()=>setRefresh(v=>v+1)}>Check if the reading has finished</Button>}
   {state?.preparationRequired&&!state.canPrepare&&!state.prepared&&!draft&&<p>Choose a JPEG or PNG photo for preparation. PDF reading is not connected to this worker yet.</p>}
   {state&&!state.enabled&&!draft&&<p>Document reading is not enabled. Accounts can review the original manually.</p>}
   {state?.state==='FAILED_OR_UNCERTAIN'&&<p role="alert">Reading stopped. No automatic retry; check the saved attempt and usage first.</p>}
@@ -39,7 +41,7 @@ export function InvoiceReadingPanel({record,busy,dirty,locked,preview,run,act,on
   {draft&&<><CaseDocuments record={record} ids={[draft.documentId]}/><InvoiceDraftFacts draft={draft.extracted}/>
    {!!draft.extracted.blankRows?.length&&<details><summary>{draft.extracted.blankRows.length} blank catalogue row{draft.extracted.blankRows.length===1?'':'s'} — not charged</summary><p>{draft.extracted.blankRows.map(r=>r.description).join(' · ')}</p><p>Blank does not mean zero delivered or out of stock.</p></details>}
    {!!invoiceUnitReviewProblems(record).length&&<p className="ic-reading-next"><strong>Next:</strong> Open each row marked “Check item / units”. Match it to an ordered item and confirm the figures. Unclear rows stay on hold.</p>}
-   <details className="ic-reading-warnings"><summary>Details needing correction or confirmation ({draft.warnings.length})</summary><ul>{draft.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul></details>
+   {(()=>{const plan=readingTodo(draft.warnings,draft.extracted.documentType!=='INVOICE'),todo=plan.filter(p=>p.kind==='todo').length;return plan.length>0&&<details className="ic-reading-warnings ic-reading-plan" open={todo>0}><summary>Action plan: {todo} to do{plan.length>todo?`, ${plan.length-todo} for information`:''}</summary><ol>{plan.map((p,i)=><li key={i} className={'is-'+p.kind}><span className="ic-plan-tag">{p.kind==='todo'?'To do':'Info'}</span><div><strong>{p.action}</strong><small>{p.why}</small></div>{p.jump&&p.button&&onJump&&!lockedReading&&<Button variant="secondary" onClick={()=>onJump(p.jump!)}>{p.button}</Button>}</li>)}</ol></details>;})()}
    {draft.rows.map(row=><details id={'ic-reading-row-'+row.source.page+'-'+row.source.row} tabIndex={-1} className="ic-issue ic-reading-row" key={row.source.page+':'+row.source.row}><summary><strong>{row.source.description}</strong><span className="ic-reading-row-status">{row.blankConfirmed?'Blank — not charged':row.blankReviewRequired?'Check blank row':hasConfirmedUnitReview(record,row.source.page,row.source.row)?'Item / units saved':row.unitReviewRequired?'Check item / units':row.mayUseFigures?'Draft match':'Review required'}</span><small>Invoice: {row.source.quantity??'?'} {row.source.unit||'units unclear'} × {money(row.source.unitPrice??undefined)} = {money(row.source.netAmount??undefined)}</small></summary>
     <div className="ic-reading-row-body">
      <InvoiceMatchConfirmation key={draft.documentHash+':'+record.version} record={record} row={row} disabled={busy||dirty||lockedReading} confirm={data=>act('confirm-reading-units',data)} onEditing={onEditing}/>

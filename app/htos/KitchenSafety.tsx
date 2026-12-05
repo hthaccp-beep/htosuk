@@ -109,7 +109,7 @@ const intro:Record<string,string>={
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
  eho:'Scores, records kept, issues and actions for an inspector visit.',
- pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',
+ pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu.',
  scores:'How well checks are kept on time.',setup:'Fridges and equipment, checklists, schedules and draft limits for this branch.',
 };
 const ALERT_KEY='htos-kitchen-alerts';

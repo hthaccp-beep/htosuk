@@ -14,7 +14,7 @@ export interface WorkspaceInfo {
 export const WORKSPACES: Record<WorkspaceId, WorkspaceInfo> = {
   orders: {id:'orders', name:'HTOS Orders', short:'Orders', description:'Place orders, receive deliveries, check invoices and stock.', home:'/overview'},
   kitchen: {id:'kitchen', name:'HTOS HACCP', short:'HACCP', description:'Daily checks, temperatures, waste log, corrective actions and the inspection pack.', home:'/kitchen'},
-  menu: {id:'menu', name:'HTOS Menu & Recipes', short:'Menu & Recipes', description:'Standard recipes, allergen review and Team Menu Cards.', home:'/menu'},
+  menu: {id:'menu', name:'HTOS Menu', short:'Menu', description:'Standard recipes, allergen review and Team Menu Cards.', home:'/menu'},
 };
 export const WORKSPACE_ORDER: WorkspaceId[] = ['orders', 'kitchen', 'menu'];
 

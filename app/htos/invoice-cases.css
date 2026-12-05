@@ -446,3 +446,19 @@
 .ic-check-rules .ic-row{align-items:center;gap:10px;flex-wrap:wrap}
 .ic-check-rules .ic-step-note{margin:0}
 .ic-check-rules-form{display:grid;gap:8px;max-width:520px;padding:12px;border:1px solid var(--line,#e4e8df);border-radius:10px;background:#fbfcfa}
+.ic-simple-reason.ic-simple-pack{color:#3d5a36;font-style:normal}
+/* Action plan for the reading's warnings */
+.ic-reading-plan ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px;counter-reset:plan}
+.ic-reading-plan li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid #e6e1cf;border-radius:9px;background:#fff;counter-increment:plan}
+.ic-reading-plan li.is-info{background:#f7f8f4;border-color:#e3e7dd}
+.ic-reading-plan li div{display:grid;gap:3px;min-width:0}
+.ic-reading-plan li strong::before{content:counter(plan) ". "}
+.ic-reading-plan li small{color:#5f6b5b;font-size:12px;line-height:1.5}
+.ic-plan-tag{font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:3px 7px;border-radius:5px;background:#f6e6c8;color:#7a531a;white-space:nowrap}
+.ic-reading-plan li.is-info .ic-plan-tag{background:#e8ece3;color:#5a6a55}
+@media(max-width:620px){.ic-reading-plan li{grid-template-columns:1fr}.ic-reading-plan li .h-button{justify-self:start}}
+.ic-code-update.h-button{margin-top:6px;padding:4px 8px;font-size:12px;min-height:0}
+.ic-code-update-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:12px}
+.ic-code-update-confirm .h-button{padding:4px 10px;font-size:12px;min-height:0}
+.ic-code-update-confirm small{flex-basis:100%;color:#a23b2a}
+.ic-simple-doc-title strong{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3}

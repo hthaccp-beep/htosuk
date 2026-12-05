@@ -35,7 +35,7 @@ export interface InvoiceIssueItem {
 const pounds=(value:number)=>'£'+value.toFixed(2);
 const staffWords=/^(Damage|Missing|Out of stock|Incorrect)/;
 
-type OrderedInput=Pick<SimpleOrderedRow,'id'|'lineId'|'orderProductName'|'orderPrice'|'orderQty'|'orderUnit'|'receivePrice'|'receiveQty'|'receiveBilledQty'|'priceDiffers'|'qtyDiffers'|'codeDiffers'|'nameDiffers'|'unitNote'|'statusLabel'|'creditEstimatePence'>&Partial<Pick<SimpleOrderedRow,'needsMatchConfirm'|'matchReading'|'orderProductId'|'receiveProductId'>>&{mark:SimpleTableMark};
+type OrderedInput=Pick<SimpleOrderedRow,'id'|'lineId'|'orderProductName'|'orderPrice'|'orderQty'|'orderUnit'|'receivePrice'|'receiveQty'|'receiveBilledQty'|'priceDiffers'|'qtyDiffers'|'codeDiffers'|'nameDiffers'|'unitNote'|'statusLabel'|'creditEstimatePence'>&Partial<Pick<SimpleOrderedRow,'packNote'|'needsMatchConfirm'|'matchReading'|'orderProductId'|'receiveProductId'>>&{mark:SimpleTableMark};
 type ExtraInput=Pick<SimpleUnmatchedRow,'id'|'receiveProductName'|'receivePrice'|'receiveQty'|'receiveUnit'|'lineAmountPence'>&{mark:SimpleTableMark;matchedOpt?:{name:string}};
 
 /** One tap is safe only when the printed row is plain: quantity × price = amount, and the unit is missing or the same. */
@@ -55,7 +55,8 @@ export function orderedIssue(r:OrderedInput):InvoiceIssueItem|null{
   const m=r.matchReading,quick=quickConfirmable(m,r.orderUnit);
   const unitPrinted=m.unit&&m.unit!=='Unit unclear'?` ${m.unit}`:'';
   const billed=m.quantity!=null&&m.price!=null?`: ${m.quantity}${unitPrinted} at ${pounds(m.price)}`:'';
-  problems.push(`Invoice says "${m.name}"${billed}. Is this your ${r.orderProductName} (${r.orderUnit})?`+(quick?'':' Check this row in scan review, because the unit or amount needs a closer look.'));
+  const packed=r.packNote&&r.receiveBilledQty!=null&&r.receivePrice!=null?` That is ${r.receiveBilledQty} ${r.orderUnit} at ${pounds(r.receivePrice)} (${r.packNote.replace(/^.*· /,'')}).`:'';
+  problems.push(`Invoice says "${m.name}"${billed}.${packed} Is this your ${r.orderProductName} (${r.orderUnit})?`+(quick?'':packed?' Confirm the pack size once in scan review and it is remembered for next time.':' Check this row in scan review, because the unit or amount needs a closer look.'));
   confirm={page:m.page,row:m.row,wording:m.name,quick};
   group='CONFIRM';
  }
