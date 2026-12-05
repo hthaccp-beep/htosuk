@@ -31,6 +31,8 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'deliveries', label:'Deliveries', group:'kitchen', online:true},
   // Waste moved here from Orders (owner, 3 Dec 2026). Uses the Stock & Waste permissions and server actions.
   {id:'waste', label:'Waste log', group:'kitchen', permission:'view_stock', online:true},
+  // The company HACCP manual (owner, 5 Dec 2026): editable pages linked to the forms.
+  {id:'manual', label:'HACCP manual', group:'manage', online:true},
   {id:'actions', label:'Corrective actions', group:'manage', online:true},
   {id:'records', label:'Records & reports', group:'manage', online:true},
   {id:'pack', label:'Inspection pack', group:'manage', permission:'review_kitchen_records', online:true},

@@ -27,7 +27,7 @@ test('people with several workspaces see the picker in a fixed order', () => {
 test('workspace names and kitchen sections stay as agreed', () => {
   assert.deepEqual(Object.values(WORKSPACES).map(w => w.name), ['HTOS Orders','HTOS HACCP','HTOS Menu & Recipes']);
   // Same order and groups as the KitchenOS validation site (owner, 2 Dec 2026).
-  assert.deepEqual(KITCHEN_SECTIONS.map(s => s.id), ['overview','today','forms','cooling','record','deliveries','waste','actions','records','pack','documents','allergens','scores','setup']);
+  assert.deepEqual(KITCHEN_SECTIONS.map(s => s.id), ['overview','today','forms','cooling','record','deliveries','waste','manual','actions','records','pack','documents','allergens','scores','setup']);
   assert.deepEqual([...new Set(KITCHEN_SECTIONS.map(s => s.group))], ['kitchen','manage']);
   assert.deepEqual(KITCHEN_SECTIONS.filter(s => !s.online).map(s => s.id), ['today','forms','record'], 'only Daily HACCP, HACCP forms and Temperatures & pH work offline');
 });

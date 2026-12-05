@@ -21,8 +21,16 @@ export const frequencies: Record<Frequency,string> = {NONE:'Not scheduled',DAILY
 export const weekdayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 export type RecordType = 'CHECKLIST'|'TEMPERATURE'|'DELIVERY_TEMPERATURE'|'PROCESS';
 export const recordTypes: Record<RecordType,string> = {CHECKLIST:'Checklist',TEMPERATURE:'Temperature',DELIVERY_TEMPERATURE:'Delivery temperature',PROCESS:'Cooking, cooling and probes'};
-export type ProcessKind = 'COOKING'|'REHEATING'|'HOT_HOLDING'|'COLD_HOLDING'|'SPOT_CHECK'|'COOLING'|'PROBE_CALIBRATION'|'RICE_PH'|'VACUUM_PACKING'|'SOUS_VIDE'|'FOOD_WASHING';
-export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',HOT_HOLDING:'Hot holding',COLD_HOLDING:'Cold holding',SPOT_CHECK:'Spot check',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration',RICE_PH:'Sushi rice pH and temperature',VACUUM_PACKING:'Vacuum packing',SOUS_VIDE:'Sous vide',FOOD_WASHING:'Food washing'};
+export type ProcessKind = 'COOKING'|'REHEATING'|'HOT_HOLDING'|'COLD_HOLDING'|'SPOT_CHECK'|'COOLING'|'PROBE_CALIBRATION'|'RICE_PH'|'VACUUM_PACKING'|'SOUS_VIDE'|'FOOD_WASHING'|'PH_CALIBRATION'|'PARASITE_FREEZE';
+export const processKinds: Record<ProcessKind,string> = {COOKING:'Cooking',REHEATING:'Reheating',HOT_HOLDING:'Hot holding',COLD_HOLDING:'Cold holding',SPOT_CHECK:'Spot check',COOLING:'Cooling',PROBE_CALIBRATION:'Probe calibration',RICE_PH:'Sushi rice pH and temperature',VACUUM_PACKING:'Vacuum packing',SOUS_VIDE:'Sous vide',FOOD_WASHING:'Food washing',PH_CALIBRATION:'pH meter calibration',PARASITE_FREEZE:'Raw fish parasite freezing'};
+/** How raw fish for sushi or sashimi was made safe from parasites (FSA guidance on freezing fishery products). */
+export const parasiteMethods: Record<string,string> = {FROZEN_IN_HOUSE:'Frozen here',SUPPLIER_FROZEN:'Frozen by the supplier (evidence kept)',SUPPLIER_EXEMPT:'Exempt, for example farmed salmon (supplier evidence kept)'};
+/** FSA parasite treatment: at least 24 hours at -20°C or colder, or at least 15 hours at -35°C or colder. */
+export function parasiteFreezeOk(temperature:number, hours:number):boolean {
+  return temperature<=-35&&hours>=15 || temperature<=-20&&hours>=24;
+}
+/** pH meter two-point calibration buffers. */
+export const PH_BUFFERS = {neutral:7.01,acid:4.01};
 /** Food washing records how produce was washed. It has no temperature. */
 export const washMethods: Record<string,string> = {RUNNING_WATER:'Clean running water',PRODUCE_WASH:'Approved produce wash',PRE_WASHED:'Bought ready to eat (not washed)'};
 export type Session = 'AM'|'PM';
@@ -80,15 +88,29 @@ export interface ProcessDetail {
   /** Sushi rice: reading is the pH, reading2 the temperature. */
   session?:Session;acidifiedAt?:string;calibrationRef?:string;
   outcome?:ProbeOutcome;
+  /** Parasite freezing: when the fish went into the freezer, and the supplier evidence when not frozen here. */
+  startedAt?:string;evidence?:string;
 }
 export interface CoolingBatch {
   id:string;branchId:string;branchName:string;product:string;batch:string;method:string;status:'ACTIVE'|'FINISHED'|'STOPPED';
   startedAt:string;startReading:number;steps:{recordId:string;step:CoolingStep;at:string;reading:number;byName:string;exception:boolean}[];
   finishedAt:string;stopReason:string;version:number;
 }
-export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;hotHoldMin:number|null;coldHoldMax:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;riceMaxPh:number|null;version:number;updatedAt:string;updatedByName:string}
-export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string}
-export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier approval','Pest control','Other'];
+export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;hotHoldMin:number|null;coldHoldMax:number|null;coolingTargetMax:number|null;coolingMaxMinutes:number|null;probeTolerance:number|null;riceMaxPh:number|null;phTolerance:number|null;version:number;updatedAt:string;updatedByName:string}
+export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string;
+  /** Supplier certificates and specifications. Optional on older documents. */
+  supplierName?:string;expiresOn?:string}
+export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier certificate','Supplier specification','Supplier approval','Pest control','Other'];
+/** Certificates need an expiry date. Warn this many days ahead. */
+export const CERTIFICATE_CATEGORY = 'Supplier certificate';
+export const EXPIRY_WARNING_DAYS = 30;
+export type ExpiryState = 'EXPIRED'|'DUE'|'VALID'|'';
+/** today and expiresOn are YYYY-MM-DD (UK dates). */
+export function expiryState(expiresOn:string|undefined, today:string):ExpiryState {
+  if (!expiresOn) return '';
+  if (expiresOn < today) return 'EXPIRED';
+  return expiresOn <= addDays(today,EXPIRY_WARNING_DAYS) ? 'DUE' : 'VALID';
+}
 export interface KitchenRecord {
   id:string;type:RecordType;branchId:string;branchName:string;date:string;month:string;observedAt:string;savedAt:string;
   recordedBy:string;recordedByName:string;notes:string;exception:boolean;exceptionReasons:string[];immediateAction:string;actionId:string;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders} from '../server/kitchen-reminders.ts';
-import {buildTasks, dayScore, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {buildTasks, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
 const NOW = '2026-12-02T10:00:00.000Z';
@@ -491,4 +491,102 @@ test('a checklist remembers the workbook form it came from; unknown form keys ar
   assert.equal(second.checklist.templateKey,'opening');
   const other = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'cl2',name:'Bar wipe-down',kind:'CLEANING',branchIds:['b1'],templateKey:'nope',items:[{id:'x',label:'Test',answer:'YES_NO'}],schedule:emptySchedule()}});
   assert.equal(other.checklist.templateKey,undefined);
+});
+
+test('HACCP manual: owner or GM edits and signs off; every change is a new draft version', async () => {
+  const f = fixture();
+  f.data.set('users/gm',{role:'GM',active:true,displayName:'Test GM'});
+  const empty = await f.run('cook',{action:'ks-manual-list'});
+  assert.deepEqual([empty.pages.length,empty.canEdit],[0,false]);
+  // Branch managers with Setup rights still cannot change the company manual.
+  await assert.rejects(f.run('manager',{action:'ks-manual-start'}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'X',title:'Y'}}),{status:403});
+  const loaded = await f.run('owner',{action:'ks-manual-start'});
+  assert.ok(loaded.pages.length>=25);
+  assert.ok(loaded.pages.every((p:any)=>p.status==='DRAFT'&&p.version===1), 'the imported manual starts as drafts');
+  assert.ok(!loaded.pages.some((p:any)=>/Hello Allan|SIDEWAYS/.test(p.body)), 'the supplier sales letter is left out');
+  await assert.rejects(f.run('owner',{action:'ks-manual-start'}),{status:409});
+  const rice = loaded.pages.find((p:any)=>p.id==='rice');
+  assert.deepEqual(rice.links,['rice','ph-meter']);
+  assert.ok(f.data.has('ks_manual_versions/rice_v1'));
+  // Approval needs the version that was read and a future review date.
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:2,reviewDue:'2027-12-01'}),{status:409});
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2026-12-01'}),/future/);
+  await assert.rejects(f.run('manager',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'}),{status:403});
+  const ok = await f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'});
+  assert.deepEqual([ok.page.status,ok.page.approvedVersion,ok.page.approvedByName],['APPROVED',1,'Test GM']);
+  await assert.rejects(f.run('gm',{action:'ks-manual-approve',id:'rice',expectedVersion:1,reviewDue:'2027-12-01'}),{status:409});
+  // Editing an approved page makes a new draft and keeps the earlier approval in the history.
+  const edited = await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...rice,body:'Critical limit pH 4.3 or below.',links:['rice','probe']}});
+  assert.deepEqual([edited.page.status,edited.page.version,edited.page.approvedVersion],['DRAFT',2,1]);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...rice,body:'stale'}}),/Someone else changed/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:2,page:{...rice,links:['not-a-form']}}),/Choose forms/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:2,page:{...rice,reviewDue:'2026-13-45'}}),/valid date/);
+  const versions = await f.run('cook',{action:'ks-manual-versions',id:'rice'});
+  assert.deepEqual(versions.versions.map((v:any)=>v.version),[2,1]);
+  assert.equal(versions.versions[1].body.includes('Sushi Rice Acidification'),true,'version 1 keeps the original wording');
+  // New pages, and archived pages that staff no longer see.
+  const added = await f.run('owner',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'8. Parasites',title:'Raw fish freezing',body:'-20°C for 24 hours',links:[]}});
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',requestId:'m1',expectedVersion:0,page:{chapter:'8. Parasites',title:'Again'}}),{status:409});
+  await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...added.page,archived:true}});
+  const staff = await f.run('cook',{action:'ks-manual-list'});
+  assert.ok(!staff.pages.some((p:any)=>p.id===added.page.id));
+  assert.ok((await f.run('owner',{action:'ks-manual-list'})).pages.some((p:any)=>p.id===added.page.id));
+  assert.ok([...f.data.keys()].some(k=>k.startsWith('_audit_logs/')&&f.data.get(k).action==='KS_MANUAL_PAGE_APPROVED'));
+});
+
+test('pH meter calibration: two buffers, draft tolerance only when set, held or removed meters flag', async () => {
+  const f = fixture();
+  const rec = (process:any, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process,...extra}});
+  const cal = {kind:'PH_CALIBRATION',method:'Hanna pH meter',reading:7.2,reading2:4.0};
+  assert.equal((await rec(cal)).record.exception,false,'no tolerance set means no flag');
+  await assert.rejects(f.run('owner',{action:'ks-process-limits-save',expectedVersion:0,phTolerance:2}),/between 0 and 1/);
+  await f.run('owner',{action:'ks-process-limits-save',expectedVersion:0,phTolerance:0.1});
+  await assert.rejects(rec(cal),/Describe what you did/);
+  const off = await rec(cal,{immediateAction:'Recalibrated the meter'});
+  assert.match(off.record.exceptionReasons[0],/pH 7.01 buffer read 7.2, outside the draft tolerance of ±0.1/);
+  assert.equal(off.record.process.draftTolerance,0.1);
+  assert.equal((await rec({...cal,reading:7.05})).record.exception,false);
+  await assert.rejects(rec({...cal,reading2:15}),/between 0 and 14/);
+  await assert.rejects(rec({...cal,method:''}),/pH meter is required/);
+  const held = await rec({...cal,reading:7.01,outcome:'HELD'},{immediateAction:'Manager to check'});
+  assert.match(held.record.exceptionReasons.join(),/held for a manager/);
+});
+
+test('raw fish parasite freezing: in-house freezing must meet the FSA time and temperature; supplier routes need evidence', async () => {
+  const f = fixture();
+  const rec = (process:any, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process,...extra}});
+  const hoursBefore = (h:number) => new Date(Date.parse(NOW)-h*3600_000).toISOString();
+  const ok = await rec({kind:'PARASITE_FREEZE',product:'Wild tuna',batch:'D12',method:'FROZEN_IN_HOUSE',startedAt:hoursBefore(96),reading:-22});
+  assert.equal(ok.record.exception,false,'four days in the freezer can be recorded');
+  assert.equal(ok.record.process.elapsedMinutes,96*60);
+  assert.equal((await rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'FROZEN_IN_HOUSE',startedAt:hoursBefore(16),reading:-36})).record.exception,false);
+  await assert.rejects(rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'FROZEN_IN_HOUSE',startedAt:hoursBefore(20),reading:-22}),/Describe what you did/);
+  const short = await rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'FROZEN_IN_HOUSE',startedAt:hoursBefore(20),reading:-22},{immediateAction:'Back in the freezer'});
+  assert.match(short.record.exceptionReasons[0],/does not meet the FSA parasite treatment.*Do not serve raw/);
+  await assert.rejects(rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'FROZEN_IN_HOUSE',startedAt:hoursBefore(-1),reading:-22}),/must be after it went in/);
+  await assert.rejects(rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'FROZEN_IN_HOUSE',reading:-22}),/went into the freezer/);
+  await assert.rejects(rec({kind:'PARASITE_FREEZE',product:'Farmed salmon',method:'SUPPLIER_EXEMPT'}),/Supplier evidence/);
+  const exempt = await rec({kind:'PARASITE_FREEZE',product:'Farmed salmon',method:'SUPPLIER_EXEMPT',evidence:'Supplier spec on file'});
+  assert.equal(exempt.record.exception,false);
+  await assert.rejects(rec({kind:'PARASITE_FREEZE',product:'Wild tuna',method:'GUESS'}),/how the fish was made safe/);
+});
+
+test('supplier certificates: expiry date required, warned 30 days ahead, kept per version', async () => {
+  const f = fixture();
+  const pdf = btoa('%PDF-1.4 synthetic certificate');
+  const up = (extra:any) => f.run('manager',{action:'ks-doc-upload',requestId:f.next(),title:'BRCGS certificate',category:'Supplier certificate',fileName:'c.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1'],...extra});
+  await assert.rejects(up({supplierName:'Test supplier'}),/date this certificate expires/);
+  await assert.rejects(up({expiresOn:'2026-13-40'}),/valid date/);
+  const v1 = await up({supplierName:'Test supplier',expiresOn:'2026-12-20'});
+  assert.equal(v1.document.expiresOn,'2026-12-20');
+  assert.equal(v1.document.supplierName,'Test supplier');
+  const v2 = await up({expiresOn:'2027-12-20',replacesId:v1.document.id});
+  assert.equal(v2.document.supplierName,'Test supplier','supplier carries to the new version');
+  assert.equal(expiryState('2026-12-20','2026-12-02'),'DUE');
+  assert.equal(expiryState('2027-12-20','2026-12-02'),'VALID');
+  assert.equal(expiryState('2026-12-01','2026-12-02'),'EXPIRED');
+  assert.equal(expiryState(undefined,'2026-12-02'),'');
+  const plan = await f.run('manager',{action:'ks-doc-upload',requestId:f.next(),title:'Plan',category:'HACCP plan',fileName:'p.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  assert.equal(plan.document.expiresOn,undefined,'other documents do not need an expiry');
 });

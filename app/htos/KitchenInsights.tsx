@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Button,Empty,Field,Modal,Panel,Tag,csv,today,useAction} from './ui';
 import {ks,newRequestId,ukDateTime} from './kitchenApi';
 import {recordTitle} from './KitchenForms';
-import {ALLERGENS,actionStage,actionStages,AWAITING_HACCP,documentCategories,recordTypes,scorePercent,storageLabels,
+import {ALLERGENS,actionStage,actionStages,AWAITING_HACCP,documentCategories,CERTIFICATE_CATEGORY,EXPIRY_WARNING_DAYS,expiryState,recordTypes,scorePercent,storageLabels,
   type AllergenValue,type CorrectiveAction,type DayScore,type KitchenDocument,type KitchenRecord,type Review} from '../../shared/kitchen-safety';
 import type {Branch} from '../../types';
 
@@ -114,6 +114,7 @@ export function InspectionPack({branchId}:{branchId:string}){
 
 // ---------- Documents ----------
 const OFFLINE_CACHE='htos-kitchen-documents';
+const ukDate=(d:string)=>new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
 const kb=(n:number)=>n<1024*1024?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1024/1024).toFixed(1)} MB`;
 function toBlob(base64:string,mime:string){const bin=atob(base64),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new Blob([bytes],{type:mime});}
 async function cachedBlob(id:string){try{const c=await caches.open(OFFLINE_CACHE);const r=await c.match(`/kitchen-documents/${id}`);return r?await r.blob():null;}catch{return null;}}
@@ -128,13 +129,19 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
   if(keep){const c=await caches.open(OFFLINE_CACHE);await c.put(`/kitchen-documents/${d.id}`,new Response(blob,{headers:{'Content-Type':d.mime}}));setVersion(v=>v+1);return;}
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.download=d.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
  },keep?'Saved on this device.':'');
+ const now=today(),certs=latest.filter(d=>d.expiresOn).map(d=>({d,state:expiryState(d.expiresOn,now)})),expired=certs.filter(c=>c.state==='EXPIRED'),due=certs.filter(c=>c.state==='DUE');
+ const expiryTag=(d:KitchenDocument)=>{const st=expiryState(d.expiresOn,now);return st==='EXPIRED'?<Tag tone="red">Expired {ukDate(d.expiresOn!)}</Tag>:st==='DUE'?<Tag tone="amber">Expires {ukDate(d.expiresOn!)}</Tag>:st==='VALID'?<Tag tone="green">Valid to {ukDate(d.expiresOn!)}</Tag>:null;};
  const forget=async(id:string)=>{try{const c=await caches.open(OFFLINE_CACHE);await c.delete(`/kitchen-documents/${id}`);}finally{setVersion(v=>v+1);}};
  return <Panel title="Documents" subtitle="HACCP plan, policies, risk assessments and certificates for this branch. Uploading a document does not approve it." action={canManage&&<Button onClick={()=>setUpload('new')}>Upload</Button>}>
   <div className="ks-pad">{load.feedback}{open.feedback}
+   {(expired.length>0||due.length>0)&&<div className={`ks-cert-alert ${expired.length?'is-red':'is-amber'}`} role="alert">
+    <strong>{[expired.length&&`${expired.length} certificate${expired.length>1?'s have':' has'} expired`,due.length&&`${due.length} certificate${due.length>1?'s expire':' expires'} within ${EXPIRY_WARNING_DAYS} days`].filter(Boolean).join(' and ')}</strong>
+    <ul>{[...expired,...due].map(({d,state})=><li key={d.id}>{d.supplierName?`${d.supplierName}: `:''}{d.title} · {state==='EXPIRED'?'expired':'expires'} {ukDate(d.expiresOn!)}</li>)}</ul>
+    <small>Ask the supplier for the new certificate, then upload it with "New version". Until then, check whether you can keep buying from them.</small></div>}
    {!docs?!load.error&&<p role="status">Loading documents…</p>:!latest.length?<Empty title="No documents yet">{canManage?'Upload your HACCP plan, cleaning schedule or supplier certificates as PDF, JPG or PNG.':'A manager can upload documents here.'}</Empty>
     :documentCategories.filter(c=>latest.some(d=>d.category===c)).map(c=><div key={c} className="ks-subsection"><h3>{c}</h3><ul className="ks-list ks-docs">{latest.filter(d=>d.category===c).map(d=><li key={d.id}>
-     <div><strong>{d.title}</strong><small>Version {d.version} · {d.fileName} · {kb(d.bytes)} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName}{d.branchIds.length?` · ${d.branchIds.map(b=>branches.find(x=>x.id===b)?.name||b).join(', ')}`:' · all branches'}</small>
-      {saved.includes(d.id)&&<Tag tone="green">On this device</Tag>}</div>
+     <div><strong>{d.title}</strong>{d.supplierName&&<small>Supplier: {d.supplierName}</small>}<small>Version {d.version} · {d.fileName} · {kb(d.bytes)} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName}{d.branchIds.length?` · ${d.branchIds.map(b=>branches.find(x=>x.id===b)?.name||b).join(', ')}`:' · all branches'}</small>
+      {expiryTag(d)}{saved.includes(d.id)&&<Tag tone="green">On this device</Tag>}</div>
      <div className="h-actions"><Button variant="secondary" onClick={()=>void view(d)}>Open</Button>
       {saved.includes(d.id)?<Button variant="quiet" onClick={()=>void forget(d.id)}>Remove from device</Button>:<Button variant="quiet" onClick={()=>void view(d,true)}>Keep on this device</Button>}
       {canManage&&<Button variant="quiet" onClick={()=>setUpload(d)}>New version</Button>}</div>
@@ -147,17 +154,22 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
 function UploadDocument({branchId,branches,replaces,onClose,onSaved}:{branchId:string;branches:Branch[];replaces?:KitchenDocument;onClose:()=>void;onSaved:()=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const [title,setTitle]=useState(replaces?.title||''),[category,setCategory]=useState(replaces?.category||documentCategories[0]),[scope,setScope]=useState<string[]>(replaces?.branchIds||[branchId]),[file,setFile]=useState<File|null>(null);
+ const [supplierName,setSupplier]=useState(replaces?.supplierName||''),[expiresOn,setExpires]=useState(''),cert=category===CERTIFICATE_CATEGORY;
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
   if(!file)throw new Error('Choose a file.');
+  if(cert&&!expiresOn)throw new Error('Enter the date this certificate expires.');
   if(!['application/pdf','image/jpeg','image/png'].includes(file.type))throw new Error('Choose a PDF, JPG or PNG.');
   if(file.size>700*1024)throw new Error('Files must be 700 KB or smaller. Save a smaller PDF or photo and try again.');
   const base64=await new Promise<string>((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>fail(new Error('Could not read the file.'));r.readAsDataURL(file);});
-  await ks({action:'ks-doc-upload',requestId,title,category,branchIds:replaces?replaces.branchIds:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id});
+  await ks({action:'ks-doc-upload',requestId,title,category,branchIds:replaces?replaces.branchIds:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id,supplierName,expiresOn});
   onSaved();
  },'Uploaded.');};
  return <Modal title={replaces?`New version of ${replaces.title}`:'Upload a document'} onClose={onClose}><form onSubmit={save}>
   <div className="h-form-grid"><Field label="Title"><input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></Field>
    <Field label="Category"><select value={category} onChange={e=>setCategory(e.target.value)}>{documentCategories.map(c=><option key={c}>{c}</option>)}</select></Field></div>
+  <div className="h-form-grid"><Field label="Supplier (optional)"><input maxLength={120} value={supplierName} onChange={e=>setSupplier(e.target.value)} placeholder="For certificates and specs"/></Field>
+   <Field label={cert?'Expiry date':'Expiry date (optional)'}><input type="date" required={cert} value={expiresOn} onChange={e=>setExpires(e.target.value)}/></Field></div>
+  {cert&&<p className="h-muted">We warn you {EXPIRY_WARNING_DAYS} days before it expires, and again once it has expired.{replaces?.expiresOn?` The current certificate runs to ${ukDate(replaces.expiresOn)}.`:''}</p>}
   <Field label="File (PDF, JPG or PNG, up to 700 KB)"><input type="file" required accept="application/pdf,image/jpeg,image/png" onChange={e=>setFile(e.target.files?.[0]||null)}/></Field>
   {!replaces&&<fieldset className="ks-section"><legend>Branches</legend><p className="h-muted">Leave all unticked to share with every branch (owner and all-branch managers only).</p>
    {branches.map(b=><label key={b.id} className="h-check"><input type="checkbox" checked={scope.includes(b.id)} onChange={e=>setScope(s=>e.target.checked?[...s,b.id]:s.filter(x=>x!==b.id))}/> {b.name}</label>)}</fieldset>}

@@ -13,6 +13,7 @@ import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
 import {can as canUser} from '../../store';
 import {WasteLog} from './StockWaste';
+import {HaccpManual} from './KitchenManual';
 import './kitchen-safety.css';
 
 const tone:Record<TaskStatus,string> = {DONE:'green',DONE_LATE:'amber',UPCOMING:'',DUE:'amber',OVERDUE:'red',MISSED:'red',FUTURE:''};
@@ -67,6 +68,7 @@ export default function KitchenSafety(){
     {tab==='scores'&&<Scores branchId={branchId}/>}
     {tab==='documents'&&<Documents branchId={branchId} branches={branches} canManage={can('manage_kitchen_safety')}/>}
     {tab==='allergens'&&<Allergens/>}
+    {tab==='manual'&&<HaccpManual go={go} onRecord={setRecording} canRecord={can('record_kitchen_checks')} hasProbe={setup.equipment.some(e=>e.active&&e.kind==='PROBE')}/>}
     {tab==='pack'&&can('review_kitchen_records')&&<InspectionPack branchId={branchId}/>}
     </>}
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh}/>}
@@ -91,6 +93,7 @@ const intro:Record<string,string>={
  record:'Fridges, freezers, cooking, reheating, hot holding, sushi rice pH and probes.',
  deliveries:'Receipt checks for this branch’s deliveries.',
  waste:'Anything thrown away, over-prepped, dropped or given away.',
+ manual:'The company HACCP food safety manual, linked to the forms that keep its records.',
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
  pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',
@@ -215,6 +218,8 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
   {kind:'COOLING',icon:'⏬',hint:'Begin cooling and add readings'},
   {kind:'RICE_PH',icon:'🍣',hint:L.riceMaxPh==null?'pH and temperature':`pH at most ${L.riceMaxPh}`},
   {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Setup first',disabled:!probes.length},
+  {kind:'PH_CALIBRATION',icon:'🧪',hint:'Monthly · pH 7.01 and 4.01 buffers'},
+  {kind:'PARASITE_FREEZE',icon:'🐟',hint:'Raw fish: frozen here or supplier evidence'},
   {kind:'VACUUM_PACKING',icon:'📦',hint:'Food temperature when packed'},
   {kind:'SOUS_VIDE',icon:'🛁',hint:'Core and water bath'},
   {kind:'FOOD_WASHING',icon:'💧',hint:'Fruit, salad and vegetables'},
