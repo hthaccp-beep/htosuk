@@ -220,3 +220,7 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .rt-tiles{grid-template-columns:1fr}
 .rt-tiles .lf-tile-main{min-height:190px;padding:18px 20px 56px;font-size:17px}
 .rt-tiles .lf-tile-main .lf-icon{order:2;align-self:center;font-size:60px;margin-top:6px}
+.rt-pick{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.rt-pick input{width:26px;height:26px;accent-color:var(--forest);flex:none}
+.rt-or{text-align:center;font-size:20px;margin:10px 0;color:var(--muted)}
+.rt-cook{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:16px}

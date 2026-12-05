@@ -63,11 +63,7 @@ test('access: Kitchen Safety needs its own permissions and branch scope', async 
   // Setup guide step 3: no record yet, then the first record ticks it.
   assert.equal(setup.hasRecords,false);
   await f.temp('cook',3);
-  const after = await f.run('cook',{action:'ks-setup',branchId:'b1'});
-  assert.equal(after.hasRecords,true);
-  assert.equal(after.recorders,1,'one person has recorded so far');
-  await f.temp('manager',4);
-  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).recorders,2,'a second person recording ticks "invite your team"');
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).hasRecords,true);
   assert.equal((await f.run('owner',{action:'ks-setup',branchId:'b2'})).hasRecords,false);
 });
 

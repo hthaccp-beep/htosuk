@@ -16,10 +16,10 @@ function RolePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
 }
 
 export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onStarted}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onChanged:()=>void;
- /** From the setup guide: 'fridge' opens a new fridge, 'checklist' opens the H&T workbook picker. */
+ /** From the setup guide: 'fridge' opens a new fridge, 'checklist' the H&T workbook picker, 'new-checklist' a blank checklist. */
  startWith?:string;onStarted?:()=>void}){
  const [picking,setPicking]=useState(startWith==='checklist');
- const [equipment,setEquipment]=useState<Equipment|null>(()=>startWith==='fridge'?blankEquipment(branchId):null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
+ const [equipment,setEquipment]=useState<Equipment|null>(()=>startWith==='fridge'?blankEquipment(branchId):null),[checklist,setChecklist]=useState<Checklist|null>(()=>startWith==='new-checklist'?blankChecklist(branchId):null),[history,setHistory]=useState<Checklist|null>(null);
  const user=useAppStore(s=>s.currentUser),roleName=useRoleName();
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
  useEffect(()=>{if(startWith)onStarted?.();},[]);// eslint-disable-line react-hooks/exhaustive-deps

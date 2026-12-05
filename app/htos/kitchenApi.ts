@@ -16,7 +16,7 @@ export const ukTime = (iso:string) => iso?new Date(iso).toLocaleTimeString('en-G
 export const SAFETY_NOTE = `Every limit shown is a draft (${AWAITING_HACCP}). Saving a record is not a pass, a food release or proof of compliance. Records cannot be edited; add a correction instead.`;
 export const numberOrNull = (value:string) => value.trim()===''?null:Number(value);
 
-export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;processLimits:ProcessLimits;reminders?:ReminderSettings;hasRecords?:boolean;recorders?:number;permissions:string[];offline?:boolean}
+export interface KitchenSetupData {equipment:Equipment[];checklists:Checklist[];limits:DeliveryLimits;processLimits:ProcessLimits;reminders?:ReminderSettings;hasRecords?:boolean;permissions:string[];offline?:boolean}
 export function useRoleName(){
  const roles=useAppStore(s=>s.roles);
  return (id:string)=>!id?'Anyone on shift':roles.find(r=>r.id===id)?.name||id.charAt(0)+id.slice(1).toLowerCase();

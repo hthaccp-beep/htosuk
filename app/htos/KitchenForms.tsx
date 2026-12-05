@@ -1,6 +1,6 @@
 import React,{useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
-import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,SAFETY_NOTE} from './kitchenApi';
+import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
 import {ChoiceTiles,FOOD_GROUPS,FoodPicker,PRODUCE_GROUPS,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
 import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
@@ -221,6 +221,8 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  const [session,setSession]=useState<Session|''>(correcting?.process?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
  const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING',phcal=mode.kind==='PH_CALIBRATION',parasite=mode.kind==='PARASITE_FREEZE';
  const [startedAt,setStartedAt]=useState(''),[evidence,setEvidence]=useState('');
+ // Cooking, reheating and every cooling reading record the temperature and its time on the same screen (owner, 5 Dec 2026).
+ const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING';
  const inHouse=parasite&&method==='FROZEN_IN_HOUSE';
  const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
@@ -291,8 +293,11 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   {method&&!inHouse&&<Field label="Supplier evidence" hint="For example the specification, certificate or delivery note that says it was frozen or is exempt."><input required maxLength={200} value={evidence} onChange={e=>setEvidence(e.target.value)} placeholder="e.g. T&S spec Specs-070, delivery note 4512"/></Field>}</>});
  else if(washing)steps.push({title:'How was it washed?',ready:!!method,hint:'Choose how it was washed.',body:<ChoiceTiles value={method} onPick={setMethod} options={Object.entries(washMethods).map(([k,v])=>({id:k,label:v,icon:'💧'}))}/>});
  else if(!phcal)steps.push({title:mode.kind==='COOLING'&&mode.step==='START'?'Start temperature':'Reading',ready:n!=null&&Number.isFinite(n)&&(!probe||!!outcome)&&(!correcting||!!reason.trim()||probe),hint:probe?'Set the reading and what happened to the probe.':'Set the reading first.',body:<>
-  {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C`).join(' → ')}</strong></div></div>}
+  {batch&&<div className="h-review-meta"><div><small>STARTED</small><strong>{ukDateTime(batch.startedAt)} at {batch.startReading}°C</strong></div><div><small>READINGS SO FAR</small><strong>{batch.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</strong></div></div>}
   {product&&!batch&&<p className="lf-picked">{processKinds[mode.kind]}: <strong>{product}</strong></p>}
+  {/* Cooking records the temperature and the time together (owner, 5 Dec 2026). */}
+  {cooked&&<Field label="Time the temperature was taken"><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field>}
+  {batch&&<p className="h-muted">{elapsed} minutes since cooling started.</p>}
   <div className={probe||mode.kind==='SOUS_VIDE'?'lf-two':''}>
    <ReadingDial label={d.label} value={value} setValue={setValue} lo={d.lo} hi={d.hi} start={d.start} min={d.min} max={d.max} limitText={`${d.limit} · ${AWAITING_HACCP}`}/>
    {probe&&<ReadingDial label="Boiling water (optional)" value={value2} setValue={setValue2} lo={95} hi={105} start={100} min={limits.probeTolerance==null?null:100-limits.probeTolerance} max={limits.probeTolerance==null?null:100+limits.probeTolerance} limitText={limits.probeTolerance==null?'No draft tolerance set':`100°C ±${limits.probeTolerance}°C`}/>}

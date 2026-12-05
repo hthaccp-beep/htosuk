@@ -821,9 +821,8 @@ async function manualVersions(ctx:Ctx, body:any) {
 }
 
 async function setupProgress(ctx:Ctx, branchId:string) {
-  const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).limit(20));
-  const people = new Set(page.docs.map(d=>String((d.data() as KitchenRecord).recordedBy||'')).filter(Boolean));
-  return {hasRecords:page.size>0,recorders:people.size};
+  const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).limit(1));
+  return {hasRecords:page.size>0};
 }
 
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
@@ -843,7 +842,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
       const {branchId} = await branchFor(ctx,body.branchId);
       const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
       result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
-        // For the setup guide ("take your first record", "invite your team"): at most 20 reads, never the whole history.
+        // For the setup guide ("take your first record"): one document read, never the whole history.
         ...await setupProgress(ctx,branchId),
         permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
     }
