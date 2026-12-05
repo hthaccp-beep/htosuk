@@ -578,8 +578,24 @@ async function orderFor(ctx:Ctx, value:unknown) {
     ...(order.manualItems||[]).map((i:any)=>({lineId:String(i.id),name:String(i.description||''),productId:''}))].slice(0,150);
   return {orderId, order, lines};
 }
+/** A supplier from HTOS Orders, for a delivery that was not ordered through HTOS (Leafe-style "pick the supplier"). */
+async function supplierFor(ctx:Ctx, value:unknown) {
+  const supplierId = ksId(value,'Supplier');
+  const supplier = (await ctx.tx.get(ctx.db.doc(`suppliers/${supplierId}`))).data();
+  if (!supplier) throw new KitchenError('This supplier was not found.',404);
+  if (!hasSupplierScope(ctx.user,supplierId)) throw new KitchenError('This supplier is outside your account’s access.',403);
+  return {supplierId,supplierName:String(supplier.name||'')};
+}
+async function unplannedDeliveryGet(ctx:Ctx, body:any) {
+  const {supplierId,supplierName} = await supplierFor(ctx,body.supplierId);
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const records = (await recordsFor(ctx,branchId,londonDate(ctx.now))).filter(r=>r.type==='DELIVERY_TEMPERATURE'&&r.delivery?.unplanned&&r.delivery.supplierId===supplierId).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+  const probes = (await listEquipment(ctx,branchId)).filter(e=>e.kind==='PROBE' && e.active).map(e=>({id:e.id,name:e.name}));
+  return {orderId:'',supplierId,branchId,supplierName,unplanned:true,lines:[],records,probes,storage:{},limits:await deliveryLimits(ctx)};
+}
 async function deliveryGet(ctx:Ctx, body:any) {
   needs(ctx,'record_kitchen_checks');
+  if (!body.orderId) return unplannedDeliveryGet(ctx,body);
   const {orderId,order,lines} = await orderFor(ctx,body.orderId);
   const records = (await ctx.tx.get(ctx.db.collection(C.records).where('orderId','==',orderId).limit(50))).docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
   const probes = (await listEquipment(ctx,order.branchId)).filter(e=>e.kind==='PROBE' && e.active).map(e=>({id:e.id,name:e.name}));
@@ -595,7 +611,15 @@ async function deliveryRecord(ctx:Ctx, body:any) {
   const id = `r_${ksId(body.requestId,'Save')}`;
   const existing = await existingFor(ctx,id);
   if (existing) return {record:existing,duplicate:true};
-  const {orderId,order,lines} = await orderFor(ctx,body.orderId);
+  // No order: a delivery not ordered in HTOS. Staff name each item themselves.
+  const unplanned = !body.orderId;
+  const planned = unplanned?null:await orderFor(ctx,body.orderId);
+  const supplier = unplanned?await supplierFor(ctx,body.supplierId):null;
+  const orderId = planned?.orderId||'';
+  const order = planned?.order||{branchId:body.branchId,supplierNameSnapshot:supplier!.supplierName};
+  const lines:{lineId:string;name:string;productId:string}[] = planned?planned.lines
+    :(Array.isArray(body.lines)?body.lines:[]).slice(0,150).map((l:any,i:number)=>({lineId:`u${i+1}`,name:text(l?.name,`Item ${i+1} name`,80,true),productId:''}));
+  if (unplanned && Array.isArray(body.lines)) body.lines = body.lines.map((l:any,i:number)=>({...l,lineId:`u${i+1}`}));
   const {branchId,branchName} = await branchFor(ctx,order.branchId);
   const at = observedAt(body.observedAt,ctx.now);
   ctx.photos = body.photos;
@@ -632,7 +656,7 @@ async function deliveryRecord(ctx:Ctx, body:any) {
     if (productId && !(await ctx.tx.get(ctx.db.doc(`${C.storage}/${productId}`))).exists) tags.push({productId,storage:r.storage});
   }
   const record = baseRecord(ctx,id,'DELIVERY_TEMPERATURE',branchId,branchName,at,body,correction);
-  Object.assign(record,{orderId,delivery:{orderId,supplierName:String(order.supplierNameSnapshot||''),probeId,probeName:probe?.name||'',lines:readings,draftChilledMax:limits.chilledMax,draftFrozenMax:limits.frozenMax}});
+  Object.assign(record,orderId?{orderId}:{},{delivery:{orderId,supplierName:String(order.supplierNameSnapshot||''),...(supplier?{supplierId:supplier.supplierId,unplanned:true}:{}),probeId,probeName:probe?.name||'',lines:readings,draftChilledMax:limits.chilledMax,draftFrozenMax:limits.frozenMax}});
   record.exceptionReasons = readings.filter(r=>r.exception).map(r=>`${r.name}: ${r.reasons!.join('; ')}.`);
   if (body.concern===true) record.exceptionReasons.push('Staff raised a concern.');
   record.exception = record.exceptionReasons.length>0;

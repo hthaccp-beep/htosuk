@@ -228,3 +228,5 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .rt-lists .lf-tile-main{min-height:160px}
 .rt-big-icon{text-align:center;font-size:64px;margin:0 0 8px}
 .rt-new{justify-content:flex-end}
+.ks-item-name{display:flex;gap:6px;align-items:center}
+.ks-item-name input{min-width:0;flex:1}

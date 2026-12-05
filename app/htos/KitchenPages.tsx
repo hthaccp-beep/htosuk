@@ -6,7 +6,7 @@ import {Button,Empty,Modal,Panel,Tag,today,useAction} from './ui';
 import {kitchenQueue,ks,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,scorePercent,type Checklist,type DayScore,type Equipment,type KitchenRecord} from '../../shared/kitchen-safety';
 import {WORKBOOK_TEMPLATES,type WorkbookTemplate} from '../../shared/kitchen-templates';
-import {DeliveryTemperatures} from './DeliveryTemperatures';
+import {DeliveryTemperatureForm,DeliveryTemperatures} from './DeliveryTemperatures';
 import {ChecklistEditor,checklistFromTemplate} from './KitchenSetup';
 import type {ProcessMode} from './KitchenForms';
 import type {Branch} from '../../types';
@@ -139,8 +139,8 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
 
 // ---------- Deliveries ----------
 export function KitchenDeliveries({branchId}:{branchId:string}){
- const orders=useAppStore(s=>s.orders);
- const [openId,setOpenId]=useState(''),[supplier,setSupplier]=useState('');
+ const orders=useAppStore(s=>s.orders),allSuppliers=useAppStore(s=>s.suppliers);
+ const [openId,setOpenId]=useState(''),[supplierId,setSupplierId]=useState(''),[unplanned,setUnplanned]=useState(false);
  const list=useMemo(()=>{
   const from=new Date(Date.now()-7*86400000).toISOString().slice(0,10),to=new Date(Date.now()+86400000).toISOString().slice(0,10);
   return orders.filter(o=>o.branchId===branchId&&o.status==='PLACED'&&!o.archived&&(o.deliveryDate||o.createdAt.slice(0,10))>=from&&(o.deliveryDate||o.createdAt.slice(0,10))<=to)
@@ -148,19 +148,20 @@ export function KitchenDeliveries({branchId}:{branchId:string}){
  },[orders,branchId]);
  const day=(d:string)=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
  const todayIso=today();
- // Leafe-style: pick the supplier first, then the delivery. Each delivery stays linked to its HTOS order.
- const suppliers=[...new Set(list.map(o=>o.supplierNameSnapshot))].map(name=>{const own=list.filter(o=>o.supplierNameSnapshot===name);return {name,orders:own,dueToday:own.some(o=>(o.deliveryDate||o.createdAt.slice(0,10))===todayIso)};})
-  .sort((a,b)=>Number(b.dueToday)-Number(a.dueToday)||a.name.localeCompare(b.name));
- const picked=suppliers.find(x=>x.name===supplier);
+ // Leafe-style (owner, 5 Dec 2026): every supplier is a tile. Pick one, then check an HTOS order or record a delivery that was not ordered in HTOS.
+ const suppliers=allSuppliers.filter(x=>x.active||list.some(o=>o.supplierId===x.id)).map(x=>{const own=list.filter(o=>o.supplierId===x.id);return {id:x.id,name:x.name,orders:own,dueToday:own.some(o=>(o.deliveryDate||o.createdAt.slice(0,10))===todayIso)};})
+  .sort((a,b)=>Number(b.dueToday)-Number(a.dueToday)||Number(b.orders.length>0)-Number(a.orders.length>0)||a.name.localeCompare(b.name));
+ const picked=suppliers.find(x=>x.id===supplierId);
  const opened=list.find(o=>o.id===openId);
- const pick=(name:string)=>{const own=list.filter(o=>o.supplierNameSnapshot===name);if(own.length===1){setOpenId(own[0].id);return;}setSupplier(name);};
  return <div className="ks-page">
-  <Panel title={picked?picked.name:'Deliveries'} subtitle={picked?'Pick the delivery you are checking.':'Pick the supplier, then probe chilled, frozen and fish items and note the batch, use-by, packaging and your decision. Only orders placed in HTOS for this branch in the last week are listed.'}
-   action={picked&&<Button variant="secondary" onClick={()=>setSupplier('')}>All suppliers</Button>}>
-   {!list.length?<Empty title="No recent deliveries">Orders placed for this branch in HTOS Orders appear here on their delivery day.</Empty>
-    :picked?<ul className="ks-rows ks-pad-x">{picked.orders.map(o=><FormRow key={o.id} title={o.deliveryDate?'Delivery '+day(o.deliveryDate):'Ordered '+day(o.createdAt.slice(0,10))} detail={`${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}</ul>
-    :<div className="lf-tiles lf-pad">{suppliers.map(x=><div key={x.name} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>pick(x.name)}><span className="lf-icon" aria-hidden="true">🚚</span><span>{x.name}<small>{x.dueToday?'Due today · ':''}{x.orders.length} {x.orders.length===1?'delivery':'deliveries'} this week</small></span></button></div>)}</div>}
+  <Panel title={picked?picked.name:'Deliveries'} subtitle={picked?'Pick the delivery you are checking.':'Pick the supplier, then probe chilled, frozen and fish items and note the batch, use-by, packaging and your decision.'}
+   action={picked&&<Button variant="secondary" onClick={()=>setSupplierId('')}>All suppliers</Button>}>
+   {!suppliers.length?<Empty title="No suppliers yet">Suppliers are added in HTOS Orders settings.</Empty>
+    :picked?<ul className="ks-rows ks-pad-x">{picked.orders.map(o=><FormRow key={o.id} title={o.deliveryDate?'Delivery '+day(o.deliveryDate):'Ordered '+day(o.createdAt.slice(0,10))} detail={`Ordered in HTOS · ${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}
+      <FormRow title="Delivery not ordered in HTOS" detail="Phoned in, bought in or a standing order. Type each item as you check it." action="Record delivery" onOpen={()=>setUnplanned(true)}/></ul>
+    :<div className="lf-tiles lf-pad">{suppliers.map(x=><div key={x.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>setSupplierId(x.id)}><span className="lf-icon" aria-hidden="true">🚚</span><span>{x.name}<small>{x.dueToday?'Due today · ':''}{x.orders.length?`${x.orders.length} HTOS ${x.orders.length===1?'order':'orders'} this week`:'No HTOS order this week'}</small></span></button></div>)}</div>}
   </Panel>
   {opened&&<Modal title={`Delivery checks: ${opened.supplierNameSnapshot}`} wide className="ks-form-page" onClose={()=>setOpenId('')}><DeliveryTemperatures orderId={opened.id}/></Modal>}
+  {unplanned&&picked&&<Modal title={`Delivery from ${picked.name}`} wide className="ks-form-page" onClose={()=>setUnplanned(false)}><p className="h-muted">Not ordered in HTOS. Add each chilled, frozen or fish item, probe it and save.</p><DeliveryTemperatureForm supplierId={picked.id} branchId={branchId}/></Modal>}
  </div>;
 }

@@ -17,6 +17,7 @@ function fixture() {
     'settings/role_permissions':{map:{}},
     'branches/b1':{name:'Test branch one',active:true},'branches/b2':{name:'Test branch two',active:true},
     'orders/o1':{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'},{productId:'p2',productNameSnapshot:'Test peas'}],manualItems:[{id:'m1',description:'Test manual item'}]},
+    'suppliers/s1':{name:'Synthetic supplier',active:true},
     'orders/o2':{status:'PLACED',branchId:'b2',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'}],manualItems:[]},
   }));
   const snapshot = (path:string) => ({id:path.split('/').at(-1),exists:data.has(path),data:()=>structuredClone(data.get(path))});
@@ -159,6 +160,24 @@ test('review is separate from the record and cannot be repeated; closing an acti
   assert.deepEqual(closed.action.events.map((e:any)=>e.kind),['OPENED','NOTE','STAGE','CLOSED']);
   const audits = [...f.data.keys()].filter(k=>k.startsWith('_audit_logs/')).map(k=>f.data.get(k).action);
   assert.ok(audits.includes('KS_RECORD_REVIEWED') && audits.includes('KS_ACTION_CLOSED') && audits.includes('KS_EQUIPMENT_ADDED'));
+});
+
+test('delivery not ordered in HTOS: pick the supplier, staff name each item, stays off any order (Leafe-style)', async () => {
+  const f = fixture();
+  await f.run('owner',{action:'ks-limits-save',expectedVersion:0,chilledMax:5,frozenMax:-15});
+  await assert.rejects(f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b2'}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-delivery-get',supplierId:'nope',branchId:'b1'}),{status:404});
+  const empty = await f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b1'});
+  assert.equal(empty.unplanned,true); assert.equal(empty.supplierName,'Synthetic supplier'); assert.equal(empty.records.length,0);
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'u0',supplierId:'s1',branchId:'b1',observedAt:NOW,lines:[{name:'',storage:'CHILLED',reading:3}]}),/name/);
+  const saved = await f.run('cook',{action:'ks-delivery-record',requestId:'u1',supplierId:'s1',branchId:'b1',observedAt:NOW,
+    lines:[{lineId:'x9',name:'Salmon fillets',storage:'CHILLED',reading:3},{name:'Prawns',storage:'FROZEN',reading:-10}],immediateAction:'Put the prawns back in the freezer and told the manager'});
+  assert.equal(saved.record.orderId||'','');
+  assert.equal(saved.record.delivery.unplanned,true); assert.equal(saved.record.delivery.supplierId,'s1');
+  assert.deepEqual(saved.record.delivery.lines.map((l:any)=>[l.lineId,l.name,l.exception]),[['u1','Salmon fillets',false],['u2','Prawns',true]]);
+  assert.ok(f.data.get(`ks_actions/${saved.record.actionId}`));
+  const after = await f.run('cook',{action:'ks-delivery-get',supplierId:'s1',branchId:'b1'});
+  assert.equal(after.records.length,1);
 });
 
 test('delivery temperatures: captured once against the order, names come from the order, storage is remembered', async () => {

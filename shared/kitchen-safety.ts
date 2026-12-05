@@ -117,7 +117,9 @@ export interface KitchenRecord {
   slot:string;procedureStatus:typeof PROCEDURE_STATUS;correctsRecordId:string;correctionReason:string;
   checklist?:{id:string;version:number;name:string;kind:ChecklistKind};answers?:Answer[];
   equipment?:{id:string;name:string;kind:EquipmentKind;draftMin:number|null;draftMax:number|null};reading?:number;readingType?:ReadingType;
-  delivery?:{orderId:string;supplierName:string;probeId:string;probeName:string;lines:DeliveryLine[];draftChilledMax:number|null;draftFrozenMax:number|null};
+  delivery?:{orderId:string;supplierName:string;
+    /** Set for a delivery that was not ordered in HTOS (phoned in, bought in, or a standing order). */
+    supplierId?:string;unplanned?:boolean;probeId:string;probeName:string;lines:DeliveryLine[];draftChilledMax:number|null;draftFrozenMax:number|null};
   process?:ProcessDetail;
   photos?:{id:string;mime:string;bytes:number}[];
 }
