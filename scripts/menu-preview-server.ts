@@ -10,9 +10,11 @@ import {MENU_ALLERGENS} from '../shared/menu-allergens.ts';
 import {chickenKatsuCurryExample, katsuCurrySauceExample} from '../shared/menu-recipes.ts';
 
 const access = ['view_menu_recipes','edit_menu_recipes','approve_menu_recipes','manage_product_specs','approve_menu_allergens'];
+process.env.HTOS_MENU_IMPORT_OFFLINE = '1';
 const data = new Map<string, any>(Object.entries({
   'users/chef': {role:'STAFF', active:true, allBranches:true, allSuppliers:true, displayName:'Preview chef', permissionMode:'CUSTOM', customPermissions:access},
   'users/manager': {role:'STAFF', active:true, allBranches:true, allSuppliers:true, displayName:'Preview manager', permissionMode:'CUSTOM', customPermissions:access},
+  'users/owner': {role:'CREATOR', active:true, displayName:'Preview owner'},
   'users/viewer': {role:'STAFF', active:true, allBranches:true, allSuppliers:true, displayName:'Preview viewer', permissionMode:'CUSTOM', customPermissions:['view_menu_recipes']},
   'settings/role_permissions': {map:{}},
   'suppliers/demo-frozen': {name:'Demo Frozen Foods (preview)', active:true},

@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import type {RecipeContent, ProductChoice, RecipeUnit} from '../shared/menu-recipes.ts';
+import type {RecipeContent, ProductChoice, RecipeUnit, MenuInfo} from '../shared/menu-recipes.ts';
 import {RECIPE_UNITS, SPEC_MAX_BYTES} from '../shared/menu-recipes.ts';
 import {MENU_ALLERGENS, NUTRITION_FIELDS, type AllergenStatement, type MenuAllergen, type SupplierStatement} from '../shared/menu-allergens.ts';
 
@@ -47,7 +47,7 @@ export function validateRecipe(value: any): RecipeContent {
     if (!preferred && alternatives.length) throw new MenuError('Select a preferred product before adding alternatives.');
     return {id: menuId(row.id), name: textValue(row.name, 'Ingredient name', 160), quantity: amount(row.quantity), unit: unit(row.unit),
       source: row.source, preferred, alternatives, preparationId: row.source === 'preparation' && row.preparationId ? menuId(row.preparationId) : '',
-      preparationName: '', note: textValue(row.note, 'Ingredient note', 1000)};
+      preparationName: '', note: textValue(row.note, 'Ingredient note', 1000), referenceCost: referenceCost(row.referenceCost)};
   });
   if (new Set(ingredients.map((r: any) => r.id)).size !== ingredients.length) throw new MenuError('Ingredient row references must be unique.');
   const photo = textValue(value.photo, 'Photograph', 350000);
@@ -65,7 +65,34 @@ export function validateRecipe(value: any): RecipeContent {
     portionQuantity: amount(value.portionQuantity), portionUnit: unit(value.portionUnit), ingredients,
     method: textValue(value.method, 'Method', 12000), plating: textValue(value.plating, 'Plating', 5000), packing: textValue(value.packing, 'Takeaway packing', 5000),
     crossContact: MENU_ALLERGENS.filter(a => crossContact.includes(a)), reviewDate: dateValue(value.reviewDate, 'Review date'),
-    notes: textValue(value.notes, 'Notes', 5000), sourceReference: textValue(value.sourceReference, 'Source reference', 500)};
+    notes: textValue(value.notes, 'Notes', 5000), sourceReference: textValue(value.sourceReference, 'Source reference', 500), menuInfo: menuInfo(value.menuInfo)};
+}
+function referenceCost(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100000) throw new MenuError('Reference costs must be between £0 and £100,000.');
+  return Math.round(value * 10000) / 10000;
+}
+function price(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10000) throw new MenuError('Menu prices must be between £0 and £10,000.');
+  return Math.round(value * 100) / 100;
+}
+function textList(value: unknown, label: string, max = 30, length = 300): string[] {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > max) throw new MenuError(`${label} is invalid.`);
+  return value.map(v => textValue(v, label, length)).filter(Boolean);
+}
+/** Menu and delivery-listing details are kept as written so a person can compare them; they never approve allergens. */
+export function menuInfo(value: any): MenuInfo | null {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new MenuError('Menu details are invalid.');
+  const prices = value.prices == null ? [] : value.prices;
+  const deliveroo = value.deliveroo == null ? [] : value.deliveroo;
+  if (!Array.isArray(prices) || prices.length > 10 || !Array.isArray(deliveroo) || deliveroo.length > 5) throw new MenuError('Menu details are invalid.');
+  return {prices: prices.map((p: any) => ({label: textValue(p?.label, 'Price label', 40), price: price(p?.price)})),
+    dietary: textList(value.dietary, 'Dietary labels', 12, 60), menuAllergens: textList(value.menuAllergens, 'Menu allergens', 20, 40),
+    deliveroo: deliveroo.map((d: any) => ({code: textValue(d?.code, 'Deliveroo code', 30), name: textValue(d?.name, 'Deliveroo name', 160), description: textValue(d?.description, 'Deliveroo description', 1000),
+      price: price(d?.price), allergens: textList(d?.allergens, 'Deliveroo allergens', 20, 40)})),
+    checks: textList(value.checks, 'Checks', 20, 400), importedAt: textValue(value.importedAt, 'Import date', 40)};
 }
 export function dateValue(value: unknown, label: string): string {
   const text = textValue(value, label, 10);

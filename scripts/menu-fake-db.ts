@@ -15,8 +15,8 @@ export function createFakeDb(data:Map<string,any>) {
     startAfter(cursor:any){const q=this.copy();q.cursor=cursor;return q;}
     select(...fields:string[]){const q=this.copy();q.fields=fields;return q;}
   }
-  const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`)});
-  const db:any={doc,collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
+  const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`),get:async()=>{reads.push(path);return snapshot(path);}});
+  const db:any={doc,collection:(path:string)=>new Query(path),getAll:async(...refs:any[])=>refs.map(r=>{reads.push(r.path);return snapshot(r.path);}),runTransaction:async(fn:any)=>{
     const writes:Array<{path:string;value:any;create:boolean}>=[];
     const result=await fn({get:async(ref:any)=>{
       if(writes.length)throw new Error('Transactions must finish all reads before writes.');reads.push(ref.path);

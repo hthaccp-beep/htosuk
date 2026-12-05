@@ -22,6 +22,19 @@ export interface RecipeIngredient {
   preparationId: string;
   preparationName: string;
   note: string;
+  /** Line cost copied from an imported costing sheet, for reference only until a supplier product is linked. */
+  referenceCost?: number | null;
+}
+/** What the printed menu and delivery listings say about a dish. Shown for review; never treated as approved allergen data. */
+export interface MenuInfo {
+  prices: {label: string; price: number}[];
+  dietary: string[];
+  /** Allergens as printed on the table menu. */
+  menuAllergens: string[];
+  deliveroo: {code: string; name: string; description: string; price: number; allergens: string[]}[];
+  /** Points an importer flagged for a person to check. */
+  checks: string[];
+  importedAt: string;
 }
 export interface RecipeContent {
   id: string;
@@ -49,6 +62,7 @@ export interface RecipeContent {
   reviewDate: string;
   notes: string;
   sourceReference: string;
+  menuInfo?: MenuInfo | null;
 }
 export interface Recipe extends RecipeContent {
   version: number;

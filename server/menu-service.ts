@@ -4,6 +4,7 @@ import {recipeGaps, withRecipeDefaults} from '../shared/menu-recipes.ts';
 import {dishAllergenSummary, MENU_ALLERGENS, type AllergenSource, type ProductAllergenReview} from '../shared/menu-allergens.ts';
 import {hasSupplierScope, assignedBranches} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
+import {menuImportAction} from './menu-import.ts';
 import {MenuError, menuId, textValue, validateRecipe, validateSpecification, validateAllergenReview, digest} from './menu-validation.ts';
 
 const recipes = 'menu_recipes';
@@ -109,6 +110,7 @@ function reopen(ctx: Context, list: Recipe[], reason: string, skip = '') {
 }
 
 export async function menuAction(db: Firestore, uid: string, body: any) {
+  if (body && (body.action === 'menu-import-preview' || body.action === 'menu-import-run')) return menuImportAction(db, uid, body);
   const supported = ['menu-bootstrap','menu-list','menu-get','menu-products','menu-save','menu-approve','menu-history','menu-spec-list','menu-spec-upload','menu-spec-download',
     'menu-review-get','menu-review-save','menu-allergen-approve'];
   if (!body || !supported.includes(body.action)) throw new MenuError('Unknown Menu & Recipes action.');
@@ -130,10 +132,10 @@ export async function menuAction(db: Firestore, uid: string, body: any) {
       return {account:{id:uid,displayName:ctx.user.displayName || 'HTOS user',permissions},suppliers:page.docs.filter(d => d.data().active === true && hasSupplierScope(ctx.user,d.id)).map(d => ({id:d.id,name:d.data().name})),cursor:page.size === 100 ? page.docs.at(-1)!.id : null};
     }
     if (action === 'menu-list') {
-      let query = db.collection(recipes).orderBy('__name__').limit(40).select('code','name','category','kind','version','status','updatedAt');
+      let query = db.collection(recipes).orderBy('__name__').limit(100).select('code','name','category','kind','version','status','updatedAt');
       if (body.cursor) query = query.startAfter(menuId(body.cursor));
       const page = await tx.get(query);
-      return {recipes:page.docs.map(d => summary({...d.data(),id:d.id} as Recipe)), cursor:page.size === 40 ? page.docs.at(-1)!.id : null};
+      return {recipes:page.docs.map(d => summary({...d.data(),id:d.id} as Recipe)), cursor:page.size === 100 ? page.docs.at(-1)!.id : null};
     }
     if (action === 'menu-products') {
       const supplierId = menuId(body.supplierId); supplierAccess(ctx.user, supplierId);
