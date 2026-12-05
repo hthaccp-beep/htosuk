@@ -317,6 +317,20 @@ test('documents: real file types only, versioned, branch scoped', async () => {
   assert.equal(list.documents.length,2);
   const got = await f.run('cook',{action:'ks-doc-download',id:v2.document.id});
   assert.equal(got.base64,pdf);
+  const own = await f.run('manager',{action:'ks-doc-upload',requestId:'u4',title:'Sushi bar SOP',category:'  Sushi   bar ',fileName:'sop.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  assert.equal(own.document.category,'Sushi bar');
+});
+
+test('missed records: last 7 days with the scheduled checks never recorded', async () => {
+  const f = fixture();
+  await f.fridge();
+  await f.checklist();
+  await f.temp('cook',3,{slot:'e:eq1:Morning'});
+  const missed = await f.run('cook',{action:'ks-missed',branchId:'b1'});
+  assert.equal(missed.days.length,7);
+  assert.equal(missed.days.at(-1).date,'2026-12-02');
+  assert.deepEqual(missed.days.at(-1).missed.map((t:any)=>t.title),['Opening checks']);
+  assert.ok(missed.days[0].missed.length>=1);
 });
 
 test('allergen matrix: blank or unreviewed allergen data shows as unknown, never free from', async () => {

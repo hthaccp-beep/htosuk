@@ -131,6 +131,8 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
  },keep?'Saved on this device.':'');
  const now=today(),certs=latest.filter(d=>d.expiresOn).map(d=>({d,state:expiryState(d.expiresOn,now)})),expired=certs.filter(c=>c.state==='EXPIRED'),due=certs.filter(c=>c.state==='DUE');
  const expiryTag=(d:KitchenDocument)=>{const st=expiryState(d.expiresOn,now);return st==='EXPIRED'?<Tag tone="red">Expired {ukDate(d.expiresOn!)}</Tag>:st==='DUE'?<Tag tone="amber">Expires {ukDate(d.expiresOn!)}</Tag>:st==='VALID'?<Tag tone="green">Valid to {ukDate(d.expiresOn!)}</Tag>:null;};
+ const [folder,setFolder]=useState('');
+ const folders=[...documentCategories,...[...new Set(latest.map(d=>d.category))].filter(c=>!documentCategories.includes(c)).sort()];
  const forget=async(id:string)=>{try{const c=await caches.open(OFFLINE_CACHE);await c.delete(`/kitchen-documents/${id}`);}finally{setVersion(v=>v+1);}};
  return <Panel title="Documents" subtitle="HACCP plan, policies, risk assessments and certificates for this branch. Uploading a document does not approve it." action={canManage&&<Button onClick={()=>setUpload('new')}>Upload</Button>}>
   <div className="ks-pad">{load.feedback}{open.feedback}
@@ -138,22 +140,28 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
     <strong>{[expired.length&&`${expired.length} certificate${expired.length>1?'s have':' has'} expired`,due.length&&`${due.length} certificate${due.length>1?'s expire':' expires'} within ${EXPIRY_WARNING_DAYS} days`].filter(Boolean).join(' and ')}</strong>
     <ul>{[...expired,...due].map(({d,state})=><li key={d.id}>{d.supplierName?`${d.supplierName}: `:''}{d.title} · {state==='EXPIRED'?'expired':'expires'} {ukDate(d.expiresOn!)}</li>)}</ul>
     <small>Ask the supplier for the new certificate, then upload it with "New version". Until then, check whether you can keep buying from them.</small></div>}
-   {!docs?!load.error&&<p role="status">Loading documents…</p>:!latest.length?<Empty title="No documents yet">{canManage?'Upload your HACCP plan, cleaning schedule or supplier certificates as PDF, JPG or PNG.':'A manager can upload documents here.'}</Empty>
-    :documentCategories.filter(c=>latest.some(d=>d.category===c)).map(c=><div key={c} className="ks-subsection"><h3>{c}</h3><ul className="ks-list ks-docs">{latest.filter(d=>d.category===c).map(d=><li key={d.id}>
+   {!docs?!load.error&&<p role="status">Loading documents…</p>:<>
+    {!latest.length&&<p className="h-muted">{canManage?'No documents yet. Upload your HACCP plan, cleaning schedule or supplier certificates as PDF, JPG or PNG.':'No documents yet. A manager can upload documents here.'}</p>}
+    {/* Leafe-style folders (owner, 5 Dec 2026): standard folders plus any a manager made. Tap a folder to open it. */}
+    {!folder?<div className="lf-tiles">{folders.map(c=>{const n=latest.filter(d=>d.category===c).length;return <div key={c} className={`lf-tile ${n?'':'off'}`}><button type="button" className="lf-tile-main" onClick={()=>setFolder(c)}><span className="lf-icon" aria-hidden="true">📁</span><span>{c}<small>{n?`${n} ${n===1?'document':'documents'}`:'Empty'}</small></span></button></div>;})}</div>
+    :<div className="ks-subsection"><div className="ks-folder-head"><Button variant="quiet" onClick={()=>setFolder('')}>‹ All folders</Button><h3>{folder}</h3></div>
+     {!latest.some(d=>d.category===folder)?<p className="h-muted">Nothing in this folder yet.{canManage?' Use Upload to add a file here.':''}</p>
+     :<ul className="ks-list ks-docs">{latest.filter(d=>d.category===folder).map(d=><li key={d.id}>
      <div><strong>{d.title}</strong>{d.supplierName&&<small>Supplier: {d.supplierName}</small>}<small>Version {d.version} · {d.fileName} · {kb(d.bytes)} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName}{d.branchIds.length?` · ${d.branchIds.map(b=>branches.find(x=>x.id===b)?.name||b).join(', ')}`:' · all branches'}</small>
       {expiryTag(d)}{saved.includes(d.id)&&<Tag tone="green">On this device</Tag>}</div>
      <div className="h-actions"><Button variant="secondary" onClick={()=>void view(d)}>Open</Button>
       {saved.includes(d.id)?<Button variant="quiet" onClick={()=>void forget(d.id)}>Remove from device</Button>:<Button variant="quiet" onClick={()=>void view(d,true)}>Keep on this device</Button>}
       {canManage&&<Button variant="quiet" onClick={()=>setUpload(d)}>New version</Button>}</div>
-    </li>)}</ul></div>)}
+    </li>)}</ul>}</div>}
+    </>}
    {older.length>0&&<details className="ks-rules ks-subsection"><summary>Earlier versions ({older.length})</summary><ul className="ks-list">{older.map(d=><li key={d.id}><div><strong>{d.title} · version {d.version}</strong><small>{d.fileName} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName} · replaced</small></div><Button variant="quiet" onClick={()=>void view(d)}>Open</Button></li>)}</ul></details>}
   </div>
-  {upload&&<UploadDocument branchId={branchId} branches={branches} replaces={upload==='new'?undefined:upload} onClose={()=>setUpload(null)} onSaved={()=>{setUpload(null);setVersion(v=>v+1);}}/>}
+  {upload&&<UploadDocument branchId={branchId} branches={branches} folders={folders} folder={folder} replaces={upload==='new'?undefined:upload} onClose={()=>setUpload(null)} onSaved={()=>{setUpload(null);setVersion(v=>v+1);}}/>}
  </Panel>;
 }
-function UploadDocument({branchId,branches,replaces,onClose,onSaved}:{branchId:string;branches:Branch[];replaces?:KitchenDocument;onClose:()=>void;onSaved:()=>void}){
+function UploadDocument({branchId,branches,folders=documentCategories,folder='',replaces,onClose,onSaved}:{branchId:string;branches:Branch[];folders?:string[];folder?:string;replaces?:KitchenDocument;onClose:()=>void;onSaved:()=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
- const [title,setTitle]=useState(replaces?.title||''),[category,setCategory]=useState(replaces?.category||documentCategories[0]),[scope,setScope]=useState<string[]>(replaces?.branchIds||[branchId]),[file,setFile]=useState<File|null>(null);
+ const [title,setTitle]=useState(replaces?.title||''),[category,setCategory]=useState(replaces?.category||folder||documentCategories[0]),[newFolder,setNewFolder]=useState(''),[scope,setScope]=useState<string[]>(replaces?.branchIds||[branchId]),[file,setFile]=useState<File|null>(null);
  const [supplierName,setSupplier]=useState(replaces?.supplierName||''),[expiresOn,setExpires]=useState(''),cert=category===CERTIFICATE_CATEGORY;
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
   if(!file)throw new Error('Choose a file.');
@@ -161,12 +169,14 @@ function UploadDocument({branchId,branches,replaces,onClose,onSaved}:{branchId:s
   if(!['application/pdf','image/jpeg','image/png'].includes(file.type))throw new Error('Choose a PDF, JPG or PNG.');
   if(file.size>700*1024)throw new Error('Files must be 700 KB or smaller. Save a smaller PDF or photo and try again.');
   const base64=await new Promise<string>((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>fail(new Error('Could not read the file.'));r.readAsDataURL(file);});
-  await ks({action:'ks-doc-upload',requestId,title,category,branchIds:replaces?replaces.branchIds:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id,supplierName,expiresOn});
+  if(category==='__new'&&!newFolder.trim())throw new Error('Type a name for the new folder.');
+  await ks({action:'ks-doc-upload',requestId,title,category:category==='__new'?newFolder.trim():category,branchIds:replaces?replaces.branchIds:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id,supplierName,expiresOn});
   onSaved();
  },'Uploaded.');};
  return <Modal title={replaces?`New version of ${replaces.title}`:'Upload a document'} onClose={onClose}><form onSubmit={save}>
   <div className="h-form-grid"><Field label="Title"><input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></Field>
-   <Field label="Category"><select value={category} onChange={e=>setCategory(e.target.value)}>{documentCategories.map(c=><option key={c}>{c}</option>)}</select></Field></div>
+   <Field label="Folder"><select value={category} onChange={e=>setCategory(e.target.value)}>{folders.map(c=><option key={c}>{c}</option>)}<option value="__new">+ New folder…</option></select></Field></div>
+  {category==='__new'&&<Field label="New folder name"><input autoFocus maxLength={40} value={newFolder} onChange={e=>setNewFolder(e.target.value)} placeholder="e.g. Sushi bar"/></Field>}
   <div className="h-form-grid"><Field label="Supplier (optional)"><input maxLength={120} value={supplierName} onChange={e=>setSupplier(e.target.value)} placeholder="For certificates and specs"/></Field>
    <Field label={cert?'Expiry date':'Expiry date (optional)'}><input type="date" required={cert} value={expiresOn} onChange={e=>setExpires(e.target.value)}/></Field></div>
   {cert&&<p className="h-muted">We warn you {EXPIRY_WARNING_DAYS} days before it expires, and again once it has expired.{replaces?.expiresOn?` The current certificate runs to ${ukDate(replaces.expiresOn)}.`:''}</p>}

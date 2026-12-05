@@ -70,7 +70,7 @@ export default function KitchenSafety(){
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
     {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} go={go}/>}
     {tab==='actions'&&!setup.offline&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
-    {tab==='records'&&!setup.offline&&<Records key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
+    {tab==='records'&&!setup.offline&&<Records key={branchId+version} branchId={branchId} onOpen={setDetail} onMonthly={can('review_kitchen_records')?()=>go({tab:'pack'}):undefined}/>}
     {!setup.offline&&<>
     {tab==='scores'&&<Scores branchId={branchId}/>}
     {tab==='documents'&&<Documents branchId={branchId} branches={branches} canManage={can('manage_kitchen_safety')}/>}
@@ -314,15 +314,51 @@ function Actions({branchId,permissions,onOpen}:{branchId:string;permissions:stri
  </Panel>;
 }
 
-function Records({branchId,onOpen}:{branchId:string;onOpen:(id:string)=>void}){
+// Leafe-style records (owner, 5 Dec 2026): pick a day on a week strip, see a tile per record type, and a "Missed records" view for the last 7 days.
+function Records({branchId,onOpen,onMonthly}:{branchId:string;onOpen:(id:string)=>void;onMonthly?:()=>void}){
+ const [view,setView]=useState<'day'|'missed'>('day');
  const [date,setDate]=useState(today()),[type,setType]=useState(''),[data,setData]=useState<{records:KitchenRecord[];reviews:Record<string,Review>}|null>(null),load=useAction();
- useEffect(()=>{setData(null);void load.run(async()=>setData(await ks({action:'ks-records',branchId,date})),'');},[branchId,date]);
- const rows=data?.records.filter(r=>!type||r.type===type)||[];
- return <Panel title="Records" subtitle="Every saved record for one day. Records cannot be edited or deleted." action={<div className="h-actions"><select aria-label="Record type" value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option>{Object.entries(recordTypes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
-  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading records…</p>}</div>:!rows.length?<p className="ks-pad h-muted">No records for this day.</p>
-   :<div className="h-table-wrap"><table className="h-table h-click-table"><thead><tr><th>Time</th><th>Record</th><th>By</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} onClick={()=>onOpen(r.id)}>
+ useEffect(()=>{if(view!=='day')return;setData(null);void load.run(async()=>setData(await ks({action:'ks-records',branchId,date})),'');},[branchId,date,view]);
+ const shift=(iso:string,n:number)=>{const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const end=shift(date,Math.min(3,Math.max(0,Math.round((Date.parse(today())-Date.parse(date))/86400000)))) ;
+ const week=Array.from({length:7},(_,i)=>shift(end,i-6));
+ const dayLabel=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'});
+ const all=data?.records||[],rows=all.filter(r=>!type||r.type===type);
+ const counts=Object.entries(recordTypes).map(([k,v])=>({k,v,n:all.filter(r=>r.type===k).length})).filter(c=>c.n>0);
+ return <Panel title="Records" subtitle="Every saved record. Records cannot be edited or deleted." action={<div className="h-actions">
+   <div className="ks-seg" role="tablist"><button type="button" role="tab" aria-selected={view==='day'} className={view==='day'?'on':''} onClick={()=>setView('day')}>View records</button><button type="button" role="tab" aria-selected={view==='missed'} className={view==='missed'?'on':''} onClick={()=>setView('missed')}>Missed records</button></div>
+   {onMonthly&&<Button variant="secondary" onClick={onMonthly}>Monthly records</Button>}</div>}>
+  {view==='missed'?<MissedRecords branchId={branchId} onDay={d=>{setDate(d);setType('');setView('day');}}/>:<>
+  <div className="ks-week" aria-label="Pick a day">
+   <button type="button" className="ks-week-arrow" aria-label="Earlier week" onClick={()=>{setDate(shift(date,-7));setType('');}}>‹</button>
+   {week.map(d=><button key={d} type="button" disabled={d>today()} className={`ks-week-day ${d===date?'on':''}`} onClick={()=>{setDate(d);setType('');}}><small>{dayLabel(d)}</small><strong>{Number(d.slice(8))}</strong></button>)}
+   <button type="button" className="ks-week-arrow" aria-label="Later week" disabled={shift(date,7)>today()&&date===today()} onClick={()=>{const n=shift(date,7);setDate(n>today()?today():n);setType('');}}>›</button>
+   <input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&(setDate(e.target.value),setType(''))}/>
+  </div>
+  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading records…</p>}</div>:!all.length?<p className="ks-pad h-muted">No records for this day.</p>:<>
+   <div className="lf-tiles lf-pad">
+    <div className={`lf-tile ${type===''?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType('')}><span>All records<small>{all.length} saved</small></span></button></div>
+    {counts.map(c=><div key={c.k} className={`lf-tile ${type===c.k?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType(c.k)}><span>{c.v}<small>{c.n} saved{all.some(r=>r.type===c.k&&r.exception)?' · follow-up':''}</small></span></button></div>)}
+   </div>
+   <div className="h-table-wrap"><table className="h-table h-click-table"><thead><tr><th>Time</th><th>Record</th><th>By</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} onClick={()=>onOpen(r.id)}>
     <td>{ukTime(r.observedAt)}</td><td><button type="button" className="h-text-button" onClick={e=>{e.stopPropagation();onOpen(r.id);}}>{recordTitle(r)}</button><small>{recordTypes[r.type]}</small></td><td>{r.recordedByName}</td>
     <td>{r.exception&&<Tag tone="red">Follow-up</Tag>}{r.correctsRecordId&&<Tag tone="amber">Correction</Tag>}{data.reviews[r.id]?<Tag tone="green">Reviewed</Tag>:<Tag>Not reviewed</Tag>}</td>
-   </tr>)}</tbody></table></div>}
+   </tr>)}</tbody></table></div></>}
+  </>}
  </Panel>;
+}
+function MissedRecords({branchId,onDay}:{branchId:string;onDay:(date:string)=>void}){
+ const [days,setDays]=useState<{date:string;missed:{key:string;title:string;status:string;dueBy:string}[];done:number;total:number}[]|null>(null),load=useAction();
+ useEffect(()=>{setDays(null);void load.run(async()=>setDays((await ks({action:'ks-missed',branchId})).days),'');},[branchId]);
+ if(!days)return <div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Checking the last 7 days…</p>}</div>;
+ const label=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'});
+ const totalMissed=days.reduce((n,d)=>n+d.missed.filter(m=>m.status==='MISSED').length,0);
+ return <div className="ks-pad ks-missed">
+  <p className="h-muted">{totalMissed?`${totalMissed} scheduled ${totalMissed===1?'check was':'checks were'} not recorded in the last 7 days.`:'Every scheduled check in the last 7 days was recorded.'} Based on the checklists and equipment set up now.</p>
+  {[...days].reverse().map(d=><div key={d.date} className="ks-card">
+   <div className="ks-missed-head"><strong>{label(d.date)}</strong>{d.total===0?<Tag>Nothing scheduled</Tag>:d.missed.length?<Tag tone={d.missed.some(m=>m.status==='MISSED')?'red':'amber'}>{d.missed.length} not done</Tag>:<Tag tone="green">All {d.done} done</Tag>}
+    <Button variant="quiet" onClick={()=>onDay(d.date)}>View records</Button></div>
+   {d.missed.length>0&&<ul className="ks-list">{d.missed.map(m=><li key={m.key}><div><strong>{m.title}</strong><small>{m.status==='OVERDUE'?'Overdue today':'Missed'}{m.dueBy?` · due by ${m.dueBy}`:''}</small></div></li>)}</ul>}
+  </div>)}
+ </div>;
 }

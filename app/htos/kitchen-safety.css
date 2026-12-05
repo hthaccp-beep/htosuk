@@ -233,3 +233,19 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-more-equipment{margin-top:16px}
 .ks-more-equipment summary{cursor:pointer;font-weight:600}
 .ks-more-equipment h4{margin:12px 0 4px}
+.ks-seg{display:inline-flex;border:1px solid var(--h-line,#d9ddd3);border-radius:999px;overflow:hidden}
+.ks-seg button{border:0;background:transparent;padding:8px 14px;font:inherit;cursor:pointer}
+.ks-seg button.on{background:#2d4a2b;color:#fff}
+.ks-week{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:16px 24px 0}
+.ks-week-day{display:flex;flex-direction:column;align-items:center;min-width:52px;padding:6px 8px;border:1px solid transparent;border-radius:12px;background:transparent;font:inherit;cursor:pointer}
+.ks-week-day small{font-size:12px;opacity:.7}
+.ks-week-day.on{background:#2d4a2b;color:#fff}
+.ks-week-day:disabled{opacity:.35;cursor:default}
+.ks-week-arrow{border:0;background:transparent;font-size:22px;cursor:pointer;padding:4px 8px}
+.ks-week .ks-date{margin-left:auto}
+.ks-missed .ks-card{margin-top:12px}
+.ks-missed-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ks-missed-head .h-button,.ks-missed-head button:last-child{margin-left:auto}
+.ks-folder-head{display:flex;align-items:center;gap:8px}
+.ks-folder-head h3{margin:0}
+.ks-week-day.on small{color:#fff;opacity:.85}

@@ -100,7 +100,8 @@ export interface ProcessLimits {cookingMin:number|null;reheatingMin:number|null;
 export interface KitchenDocument {id:string;docKey:string;title:string;category:string;branchIds:string[];fileName:string;mime:string;bytes:number;version:number;uploadedAt:string;uploadedByName:string;supersededBy:string;
   /** Supplier certificates and specifications. Optional on older documents. */
   supplierName?:string;expiresOn?:string}
-export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Supplier certificate','Supplier specification','Supplier approval','Pest control','Other'];
+// Standard folders. Leafe-style (owner, 5 Dec 2026): managers can also make their own folder by typing a new name.
+export const documentCategories = ['HACCP plan','Food safety policy','Risk assessment','Cleaning schedule','Training','Allergen information','Delivery notes','Supplier certificate','Supplier specification','Supplier approval','Pest control','Other'];
 /** Certificates need an expiry date. Warn this many days ahead. */
 export const CERTIFICATE_CATEGORY = 'Supplier certificate';
 export const EXPIRY_WARNING_DAYS = 30;

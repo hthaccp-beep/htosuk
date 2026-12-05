@@ -529,7 +529,9 @@ async function documentUpload(ctx:Ctx, body:any) {
     if (mine!==null && (!previous.branchIds.length || previous.branchIds.some(b=>!mine.includes(b)))) throw new KitchenError('This document is used at branches outside your access.',403);
     docKey = previous.docKey; version = previous.version+1;
   }
-  const category = documentCategories.includes(body.category)?body.category:'Other';
+  // A standard folder, or the manager's own folder name (Leafe-style custom folders).
+  const custom = typeof body.category==='string'?body.category.trim().replace(/\s+/g,' '):'';
+  const category = documentCategories.includes(body.category)?body.category:custom?text(custom,'Folder name',40):'Other';
   const supplierName = text(body.supplierName??previous?.supplierName??'','Supplier',120);
   let expiresOn = '';
   if (body.expiresOn!=null && body.expiresOn!=='') {
@@ -850,7 +852,7 @@ async function setupProgress(ctx:Ctx, branchId:string) {
 }
 
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
-  const supported = ['ks-setup','ks-today','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
+  const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
     'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
@@ -878,6 +880,21 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
       const records = await recordsFor(ctx,branchId,day);
       const open = await ctx.tx.get(db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
       result = {date:day,now:ctx.now,tasks:buildTasks(day,ctx.now,checklists,equipment,records),openActions:open.size,recordCount:records.length};
+    }
+    else if (action==='ks-missed') {
+      // "Missed records" (Leafe-style): each of the last 7 days with the scheduled checks that were never recorded.
+      // Uses today's checklists and equipment, so a check added this week also shows on earlier days.
+      const {branchId} = await branchFor(ctx,body.branchId);
+      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      const equipment = await listEquipment(ctx,branchId);
+      const end = londonDate(ctx.now);
+      const days = [];
+      for (let i=6;i>=0;i--) {
+        const day = addDays(end,-i);
+        const tasks = buildTasks(day,ctx.now,checklists,equipment,await recordsFor(ctx,branchId,day));
+        days.push({date:day,missed:tasks.filter(t=>t.status==='MISSED'||t.status==='OVERDUE').map(t=>({key:t.slot,title:t.title,status:t.status,dueBy:t.dueBy||''})),done:tasks.filter(t=>t.status==='DONE'||t.status==='DONE_LATE').length,total:tasks.length});
+      }
+      result = {days};
     }
     else if (action==='ks-records') {
       const {branchId} = await branchFor(ctx,body.branchId);
