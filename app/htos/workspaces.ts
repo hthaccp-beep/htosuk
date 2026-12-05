@@ -27,8 +27,10 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'start', label:'Getting started', group:'routines', online:true},
   {id:'today', label:'Opening & closing routines', group:'routines'},
   {id:'cooling', label:'Cooking & cooling', group:'routines', online:true},
-  {id:'forms', label:'Checklists & forms', group:'routines'},
+  // Leafe-style checklists: Daily, Weekly, Monthly and New checklist (owner, 5 Dec 2026).
+  {id:'checklists', label:'Checklists', group:'routines'},
   {id:'record', label:'Temperatures & pH', group:'routines'},
+  {id:'forms', label:'HACCP forms', group:'routines'},
   {id:'deliveries', label:'Deliveries', group:'routines', online:true},
   {id:'allergens', label:'Menu allergens', group:'intelligence', online:true},
   // Waste moved here from Orders (owner, 3 Dec 2026). Uses the Stock & Waste permissions and server actions.

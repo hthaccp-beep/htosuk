@@ -39,7 +39,7 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
  const date=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/London'});
  return <div className="ks-page">
   <p className="ks-date-line">{date}</p>
-  {!rows&&load.error&&typeof navigator!=='undefined'&&!navigator.onLine?<Empty title="You are offline" action={<Button onClick={()=>go({tab:'today'})}>Open the opening &amp; closing routines</Button>}>The overview needs a connection. Opening &amp; closing routines, Checklists &amp; forms and Temperatures &amp; pH still work and upload when you reconnect.</Empty>
+  {!rows&&load.error&&typeof navigator!=='undefined'&&!navigator.onLine?<Empty title="You are offline" action={<Button onClick={()=>go({tab:'today'})}>Open the opening &amp; closing routines</Button>}>The overview needs a connection. Opening &amp; closing routines, Checklists, HACCP forms and Temperatures &amp; pH still work and upload when you reconnect.</Empty>
   :!rows?<>{load.feedback}{!load.error&&<p role="status">Loading your kitchens…</p>}</>:<>
   <section className="h-metrics ks-metrics">
    {[{label:'Checks done today',value:sum(r=>r.score.onTime+r.score.late),note:`of ${sum(r=>r.score.scheduled)} scheduled`},
@@ -51,7 +51,7 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
    <Panel title="Start a HACCP record" subtitle={branchId?'For the branch chosen above.':'Choose a branch above first.'}>
     <ul className="ks-rows ks-pad-x">
      <FormRow title="Opening &amp; closing routines" detail="Opening, fridge readings, cleaning and closing" onOpen={()=>go({tab:'today'})} disabled={!canRecord}/>
-     <FormRow title="Checklists &amp; forms" detail="Every H&T workbook form in one place" onOpen={()=>go({tab:'forms'})} disabled={!canRecord}/>
+     <FormRow title="HACCP forms" detail="Every H&T workbook form in one place" onOpen={()=>go({tab:'forms'})} disabled={!canRecord}/>
      <FormRow title="Live cooling" detail="Start a batch and add readings" onOpen={()=>go({tab:'cooling'})} disabled={!canRecord}/>
     </ul>
    </Panel>

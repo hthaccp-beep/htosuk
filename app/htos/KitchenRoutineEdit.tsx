@@ -23,10 +23,13 @@ export function newRoutineChecklist(id:RoutineId,branchId:string):Checklist{
 
 const blankTask=(section:string):ChecklistItem=>({id:newItemId(),section,label:'',answer:'YES_NO',required:true,expected:'YES',draftMin:null,draftMax:null,supplement:false});
 
-export function TaskListEditor({value,routine,onClose,onSaved}:{value:Checklist;routine:RoutineId;onClose:()=>void;onSaved:()=>void}){
+export function TaskListEditor({value,title,onClose,onSaved}:{value:Checklist;title:string;onClose:()=>void;onSaved:()=>void}){
  const action=useAction();
- const [items,setItems]=useState<ChecklistItem[]>(value.items);
+ const [items,setItems]=useState<ChecklistItem[]>(()=>value.items.length?value.items:[blankTask('')]);
  const [editing,setEditing]=useState<string>(''),[dragging,setDragging]=useState<number|null>(null);
+ // A new checklist opens with its first task ready to type.
+ const firstBlank=!value.items.length&&items.length===1&&!items[0].label?items[0].id:'';
+ const isEditing=(id:string)=>editing===id||firstBlank===id&&editing==='';
  const setLabel=(id:string,label:string)=>setItems(list=>list.map(i=>i.id===id?{...i,label}:i));
  const remove=(id:string)=>{setItems(list=>list.filter(i=>i.id!==id));setEditing('');};
  const move=(from:number,to:number)=>setItems(list=>{if(to<0||to>=list.length||from===to)return list;const next=[...list];const [x]=next.splice(from,1);next.splice(to,0,x);return next;});
@@ -35,17 +38,17 @@ export function TaskListEditor({value,routine,onClose,onSaved}:{value:Checklist;
   const kept=items.map(i=>({...i,label:i.label.trim()})).filter(i=>i.label);
   if(!kept.length)throw new Error('Add at least one task.');
   await ks({action:'ks-checklist-save',expectedVersion:value.version,checklist:{...value,items:kept,
-   changeNote:value.version?`Task list edited from the ${routine} routine`:''}});
+   changeNote:value.version?'Task list edited':''}});
   onSaved();
  },'Checklist saved as a new version.');
- return <Modal title={`Edit your ${routine} checklist`} wide className="ks-form-page lf-form" onClose={onClose}>
+ return <Modal title={title} wide className="ks-form-page lf-form" onClose={onClose}>
   <p className="h-muted">Tap the pencil to change a task. Drag a task, or use the arrows, to change the order. Saving keeps the old version in the history.</p>
-  <ol className="rt-tasks">{items.map((i,n)=><li key={i.id} className={dragging===n?'dragging':''} draggable={editing!==i.id}
+  <ol className="rt-tasks">{items.map((i,n)=><li key={i.id} className={dragging===n?'dragging':''} draggable={!isEditing(i.id)}
     onDragStart={()=>setDragging(n)} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(dragging!=null)move(dragging,n);setDragging(null);}} onDragEnd={()=>setDragging(null)}>
    <span className="rt-num">Task {n+1}</span>
-   {editing===i.id?<>
-     <label className="rt-edit"><span className="sr-only">Task name</span><input autoFocus maxLength={160} value={i.label} placeholder="Task name" onChange={e=>setLabel(i.id,e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setEditing('');}}}/></label>
-     <Button variant="quiet" aria-label="Done editing" onClick={()=>setEditing('')}>✓</Button>
+   {isEditing(i.id)?<>
+     <label className="rt-edit"><span className="sr-only">Task name</span><input autoFocus maxLength={160} value={i.label} placeholder="Task name" onChange={e=>setLabel(i.id,e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setEditing('-');}}}/></label>
+     <Button variant="quiet" aria-label="Done editing" onClick={()=>setEditing('-')}>✓</Button>
      <Button variant="quiet" aria-label={`Delete task ${n+1}`} onClick={()=>remove(i.id)}>🗑</Button></>
     :<>
      <span className="rt-label">{i.label||<em className="h-muted">No name yet</em>}{i.section&&<small>{i.section}</small>}</span>

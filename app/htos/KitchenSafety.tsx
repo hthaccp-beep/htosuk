@@ -7,6 +7,7 @@ import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,u
 import {ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
 import {KitchenSetup} from './KitchenSetup';
 import {SetupGuide} from './KitchenSetupGuide';
+import {ChecklistsPage} from './KitchenChecklists';
 import {FridgeListEditor,TaskListEditor,newRoutineChecklist,type RoutineId} from './KitchenRoutineEdit';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
 import {checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
@@ -60,8 +61,9 @@ export default function KitchenSafety(){
    :<>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
-    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Checklists & forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
+    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, HACCP forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go} onChanged={refresh} startRoutine={params.get('routine')||''} startEdit={params.get('edit')||''}/>}
+    {tab==='checklists'&&<ChecklistsPage key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onChanged={refresh}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
@@ -93,6 +95,7 @@ const intro:Record<string,string>={
  start:'Set up this branch step by step, in order.',
  overview:'Every branch at a glance. Preview: not yet approved for live HACCP use.',
  today:'Opening, fridge readings, cleaning and closing in one place.',
+ checklists:'Daily, weekly and monthly checklists. Tap one to tick it off.',
  forms:'Every H&T workbook form, ready to record.',
  cooling:'Record cooking, start cooling and add a reading at each check.',
  record:'Fridges, freezers, cooking, reheating, hot holding, sushi rice pH and probes.',
@@ -170,7 +173,7 @@ function Routines({branchId,tasks,setup,waiting,canRecord,start,onRecord,onChang
    {canRecord&&r.list.length>0&&r.done<r.list.length&&<div className="h-dialog-foot"><Button onClick={walk}>Start {r.label.toLowerCase()}</Button></div>}
   </Modal>}
   {r&&editing?.kind==='fridges'&&<FridgeListEditor branchId={branchId} routine={r.id} equipment={setup.equipment} onClose={()=>setEditing(null)} onSaved={saved}/>}
-  {r&&editing?.kind==='tasks'&&<TaskListEditor value={editing.checklist} routine={r.id} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {r&&editing?.kind==='tasks'&&<TaskListEditor value={editing.checklist} title={`Edit your ${r.id} checklist`} onClose={()=>setEditing(null)} onSaved={saved}/>}
  </>;
 }
 function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEdit}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onOpen:(id:string)=>void;go:(next:Record<string,string>)=>void;onChanged:()=>void;startRoutine:string;startEdit:string}){
@@ -180,7 +183,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
  const waiting=new Set(queue.filter(q=>(q.body.record as any)?.branchId===branchId).map(q=>(q.body.record as any)?.slot).filter(Boolean));
  useEffect(()=>{setData(null);setLateNow([]);setCachedAt('');void load.run(async()=>{
   try{const d=await ks({action:'ks-today',branchId,date});todayCache.set(branchId,date,d);setData(d);}
-  catch(e){const c=isNetworkError(e)&&todayCache.get(branchId,date);if(!c)throw new Error(isNetworkError(e)?'No connection, and this day’s checks were not loaded on this device before. You can still record any form from Checklists & forms.':e instanceof Error?e.message:String(e));setCachedAt(c.savedAt);setData(c.data);}
+  catch(e){const c=isNetworkError(e)&&todayCache.get(branchId,date);if(!c)throw new Error(isNetworkError(e)?'No connection, and this day’s checks were not loaded on this device before. You can still record any form from HACCP forms.':e instanceof Error?e.message:String(e));setCachedAt(c.savedAt);setData(c.data);}
  },'');},[branchId,date]);
  // Overdue alerts: one timer per check already on screen, fired at its due-by time. No polling and no server calls.
  useEffect(()=>{
@@ -199,14 +202,14 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
  };
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
- return <Panel title={date===today()?'Today’s checks':`Checks for ${date}`} subtitle="Scheduled from your checklists and equipment. Weekly and monthly forms are in Checklists & forms. Overdue alerts appear while HTOS is open on this device." action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={date===today()?'Today’s checks':`Checks for ${date}`} subtitle="Scheduled from your checklists and equipment. Weekly and monthly forms are in HACCP forms. Overdue alerts appear while HTOS is open on this device." action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
    <Routines branchId={branchId} tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord} onChanged={onChanged} startRoutine={startRoutine} startEdit={startEdit} onStarted={()=>go({routine:'',edit:''})}/>
-   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All checklists &amp; forms</Button></div>
+   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Live cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Cooking, reheating and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
-   {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from Checklists & forms.</Empty>
+   {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
     :DAY_GROUPS.map(g=>{const rows=tasks.filter(t=>dayGroup(t,setup)===g.id).sort((a,b)=>(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy));return rows.length>0&&<RowGroup key={g.id} title={g.label} note={g.note}>{rows.map(t=>{
      const pending=waiting.has(t.slot)&&!t.recordId;
      return <FormRow key={t.slot} title={t.title} detail={`${t.window} · ${roleName(t.responsibleRole)}`}

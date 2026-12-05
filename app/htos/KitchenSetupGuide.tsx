@@ -66,7 +66,7 @@ export function SetupGuide({branchId,branchName,setup,inSetup,page,go,onChanged}
 
 /**
  * "Set up checklists" from the guide: tick the H&T workbook checklists this branch uses and save them in one go,
- * or make your own. Opening and closing are due every day; the others are listed in Checklists & forms until a manager
+ * or make your own. Opening and closing are due every day; the others are listed in HACCP forms until a manager
  * gives them a schedule. Everything stays "Awaiting HACCP approval".
  */
 function ChecklistPicker({branchId,existing,onClose,onOwn,onSaved}:{branchId:string;existing:Checklist[];onClose:()=>void;onOwn:()=>void;onSaved:()=>void}){
