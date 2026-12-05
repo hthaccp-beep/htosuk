@@ -61,7 +61,7 @@ export default function KitchenSafety(){
    :<>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
-    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Cooking, Checklists, HACCP forms and Temperatures & pH work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
+    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Cooking, Checklists, More routines and HACCP forms work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go} onChanged={refresh} startRoutine={params.get('routine')||''} startEdit={params.get('edit')||''}/>}
     {tab==='checklists'&&<ChecklistsPage key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onChanged={refresh}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
@@ -100,7 +100,7 @@ const intro:Record<string,string>={
  forms:'Every H&T workbook form, ready to record.',
  cooking:'Record cooking and reheating: the core temperature and the time it was taken.',
  cooling:'Begin cooling a batch and add a reading and time at each check.',
- record:'Fridges, freezers, cooking, reheating, hot holding, sushi rice pH and probes.',
+ record:'Probe calibration, hot and cold holding, food acidity and vacuum packing.',
  deliveries:'Receipt checks for this branch’s deliveries.',
  waste:'Anything thrown away, over-prepped, dropped or given away.',
  manual:'The company HACCP food safety manual, linked to the forms that keep its records.',
@@ -209,7 +209,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
    <Routines branchId={branchId} tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord} onChanged={onChanged} startRoutine={startRoutine} startEdit={startEdit} onStarted={()=>go({routine:'',edit:''})}/>
-   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooking'})}>Cooking</Button><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>Temperatures and pH</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
+   <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooking'})}>Cooking</Button><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>More routines</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
    {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
     :DAY_GROUPS.map(g=>{const rows=tasks.filter(t=>dayGroup(t,setup)===g.id).sort((a,b)=>(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy));return rows.length>0&&<RowGroup key={g.id} title={g.label} note={g.note}>{rows.map(t=>{
@@ -231,31 +231,30 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
  const canRecord=setup.permissions.includes('record_kitchen_checks');
  if(!canRecord)return <Empty title="View only">Your account can view records but not add them.</Empty>;
  const L=setup.processLimits;
- const food:{kind:ProcessMode['kind'];icon:string;hint:string;disabled?:boolean}[]=[
-  {kind:'COOKING',icon:'🍳',hint:L.cookingMin==null?'No draft minimum set':`At least ${L.cookingMin}°C`},
-  {kind:'REHEATING',icon:'♨️',hint:L.reheatingMin==null?'No draft minimum set':`At least ${L.reheatingMin}°C`},
-  {kind:'HOT_HOLDING',icon:'🔥',hint:L.hotHoldMin==null?'No draft minimum set':`At least ${L.hotHoldMin}°C`},
-  {kind:'COLD_HOLDING',icon:'🧊',hint:L.coldHoldMax==null?'No draft maximum set':`At most ${L.coldHoldMax}°C`},
-  {kind:'SPOT_CHECK',icon:'🔎',hint:'Any food, any time'},
-  {kind:'COOLING',icon:'⏬',hint:'Begin cooling and add readings'},
-  {kind:'RICE_PH',icon:'🍣',hint:L.riceMaxPh==null?'pH and temperature':`pH at most ${L.riceMaxPh}`},
-  {kind:'PROBE_CALIBRATION',icon:'🌡️',hint:probes.length?'Iced and boiling water':'Add a probe in Branch settings first',disabled:!probes.length},
-  {kind:'PH_CALIBRATION',icon:'🧪',hint:'Monthly · pH 7.01 and 4.01 buffers'},
-  {kind:'PARASITE_FREEZE',icon:'🐟',hint:'Raw fish: frozen here or supplier evidence'},
-  {kind:'VACUUM_PACKING',icon:'📦',hint:'Food temperature when packed'},
-  {kind:'SOUS_VIDE',icon:'🛁',hint:'Core and water bath'},
-  {kind:'FOOD_WASHING',icon:'💧',hint:'Fruit, salad and vegetables'},
- ];
+ // Owner, 5 Dec 2026: "More routines" keeps only probe calibration (with the sushi pH meter), hot & cold holding, food acidity and vacuum packing.
+ const [choose,setChoose]=useState<''|'probe'|'holding'>('');
+ const start=(kind:ProcessMode['kind'])=>{setChoose('');onRecord({kind:'PROCESS',mode:{kind} as ProcessMode});};
+ const tile=(icon:string,label:string,hint:string,onClick:()=>void,disabled=false)=><div key={label} className={`lf-tile big ${disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={disabled} onClick={onClick}><span className="lf-icon" aria-hidden="true">{icon}</span><span>{label}<small>{hint}</small></span></button></div>;
  const groups=[{title:'Fridges and freezers',kinds:['FRIDGE','FREEZER','OTHER']},{title:'Dishwashers and glasswashers',kinds:['DISHWASHER']},{title:'Hot holding units',kinds:['HOT_HOLD']}];
  return <div className="ks-page">
-  {groups.map(g=>{const list=equipment.filter(e=>g.kinds.includes(e.kind));return list.length>0&&<Panel key={g.title} title={g.title} subtitle="Tap a unit to record its temperature.">
-   <div className="lf-tiles lf-pad">{list.map(e=><div key={e.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'TEMPERATURE',equipment:e})}><span className="lf-icon" aria-hidden="true">{equipmentIcon[e.kind]}</span><span>{e.name}<small>{limitLabel(e.draftMin,e.draftMax)}</small></span></button></div>)}</div>
-  </Panel>;})}
-  {!equipment.length&&<Panel title="Fridges, freezers and washers"><p className="ks-pad h-muted">No equipment yet. A manager can add it in Branch settings.</p></Panel>}
-  <Panel title="Food checks" subtitle="Pick the check, then the food, then the reading.">
-   <div className="lf-tiles lf-pad">{food.map(f=><div key={f.kind} className={`lf-tile ${f.disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={f.disabled}
-    onClick={()=>f.kind==='COOLING'?go({tab:'cooling'}):onRecord({kind:'PROCESS',mode:{kind:f.kind} as ProcessMode})}><span className="lf-icon" aria-hidden="true">{f.icon}</span><span>{f.kind==='RICE_PH'?'Sushi rice pH':processKinds[f.kind]}<small>{f.hint}</small></span></button></div>)}</div>
-  </Panel>
+  <div className="lf-tiles rt-cook">
+   {tile('🌡️','Probe calibration','Probe thermometer or sushi pH meter',()=>setChoose('probe'))}
+   {tile('🔥','Hot & cold holding','Food kept hot or cold for service',()=>setChoose('holding'))}
+   {tile('🍣','Food acidity','Sushi rice pH and temperature',()=>start('RICE_PH'))}
+   {tile('📦','Vacuum packing','Food temperature when packed',()=>start('VACUUM_PACKING'))}
+  </div>
+  {equipment.length>0&&<details className="ks-card ks-more-equipment"><summary>Other equipment readings</summary>
+   {groups.map(g=>{const list=equipment.filter(e=>g.kinds.includes(e.kind));return list.length>0&&<div key={g.title}><h4>{g.title}</h4>
+    <div className="lf-tiles lf-pad">{list.map(e=><div key={e.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'TEMPERATURE',equipment:e})}><span className="lf-icon" aria-hidden="true">{equipmentIcon[e.kind]}</span><span>{e.name}<small>{limitLabel(e.draftMin,e.draftMax)}</small></span></button></div>)}</div></div>;})}
+  </details>}
+  {choose==='probe'&&<Modal title="Probe calibration" onClose={()=>setChoose('')}><div className="lf-tiles rt-cook">
+   {tile('🌡️','Probe thermometer',probes.length?'Iced and boiling water':'Add a probe in Branch settings first',()=>start('PROBE_CALIBRATION'),!probes.length)}
+   {tile('🧪','Sushi pH meter','Monthly · pH 7.01 and 4.01 buffers',()=>start('PH_CALIBRATION'))}
+  </div></Modal>}
+  {choose==='holding'&&<Modal title="Hot & cold holding" onClose={()=>setChoose('')}><div className="lf-tiles rt-cook">
+   {tile('🔥','Hot holding',L.hotHoldMin==null?'No draft minimum set':`At least ${L.hotHoldMin}°C`,()=>start('HOT_HOLDING'))}
+   {tile('🧊','Cold holding',L.coldHoldMax==null?'No draft maximum set':`At most ${L.coldHoldMax}°C`,()=>start('COLD_HOLDING'))}
+  </div></Modal>}
  </div>;
 }
 

@@ -230,3 +230,6 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .rt-new{justify-content:flex-end}
 .ks-item-name{display:flex;gap:6px;align-items:center}
 .ks-item-name input{min-width:0;flex:1}
+.ks-more-equipment{margin-top:16px}
+.ks-more-equipment summary{cursor:pointer;font-weight:600}
+.ks-more-equipment h4{margin:12px 0 4px}

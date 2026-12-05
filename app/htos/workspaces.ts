@@ -31,7 +31,7 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'cooling', label:'Cooling', group:'routines', online:true},
   // Leafe-style checklists: Daily, Weekly, Monthly and New checklist (owner, 5 Dec 2026).
   {id:'checklists', label:'Checklists', group:'routines'},
-  {id:'record', label:'Temperatures & pH', group:'routines'},
+  {id:'record', label:'More routines', group:'routines'},
   {id:'forms', label:'HACCP forms', group:'routines'},
   {id:'deliveries', label:'Deliveries', group:'routines', online:true},
   {id:'allergens', label:'Menu allergens', group:'intelligence', online:true},

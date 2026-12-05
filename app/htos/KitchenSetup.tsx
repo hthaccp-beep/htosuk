@@ -138,7 +138,7 @@ function TemplatePicker({existing,onClose,onPick}:{existing:string[];onClose:()=
   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Form</th><th>How often (workbook)</th><th>Checks</th><th/></tr></thead><tbody>{WORKBOOK_TEMPLATES.map(t=><tr key={t.key}>
    <td><strong>{t.name}</strong><small>{t.note}</small>{(existing.includes(t.name)||existing.includes(t.key))&&<Tag tone="amber">Already added</Tag>}</td><td>{t.frequency}</td><td>{t.items.length}</td>
    <td className="number"><Button variant="secondary" onClick={()=>onPick(t)}>Use this form</Button></td></tr>)}</tbody></table></div>
-  <p className="h-muted">Fridge and bar fridge readings, hot food, cooling, sushi rice, deliveries and probe checks are recorded from HACCP forms, Temperatures & pH, Live cooling and Deliveries instead.</p>
+  <p className="h-muted">Fridge and bar fridge readings, hot food, cooling, sushi rice, deliveries and probe checks are recorded from HACCP forms, More routines, Cooking & reheating, Cooling and Deliveries instead.</p>
   <div className="h-dialog-foot"><Button onClick={onClose}>Close</Button></div>
  </Modal>;
 }
