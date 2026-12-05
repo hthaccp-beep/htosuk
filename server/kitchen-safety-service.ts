@@ -495,6 +495,70 @@ async function exportPack(ctx:Ctx, body:any) {
   return {branchName,month:m,generatedAt:ctx.now,generatedByName:ctx.name,records,actions,reviews,truncated:page.size>=5000};
 }
 
+// ---------- EHO report (ukfoodsafety.app study, owner 5 Dec 2026) ----------
+/** One page for an Environmental Health Officer visit: scores per area, a record count per record type,
+ *  issues by day, every failure with its corrective action, missed checks, certificates and the HACCP manual.
+ *  A score is null when nothing was recorded: never show 100% for an empty period. */
+const EHO_ROWS:{key:string;label:string;match:(r:KitchenRecord)=>boolean}[] = [
+  {key:'temps',label:'Fridge and freezer temperatures',match:r=>r.type==='TEMPERATURE'},
+  {key:'checklists',label:'Opening, closing and other checklists',match:r=>r.type==='CHECKLIST'},
+  {key:'deliveries',label:'Delivery checks',match:r=>r.type==='DELIVERY_TEMPERATURE'},
+  {key:'cooking',label:'Cooking and reheating',match:r=>r.type==='PROCESS'&&['COOKING','REHEATING'].includes(r.process?.kind||'')},
+  {key:'holding',label:'Hot and cold holding',match:r=>r.type==='PROCESS'&&['HOT_HOLDING','COLD_HOLDING','SPOT_CHECK'].includes(r.process?.kind||'')},
+  {key:'cooling',label:'Cooling',match:r=>r.type==='PROCESS'&&r.process?.kind==='COOLING'},
+  {key:'probes',label:'Probe and pH meter calibration',match:r=>r.type==='PROCESS'&&['PROBE_CALIBRATION','PH_CALIBRATION'].includes(r.process?.kind||'')},
+  {key:'acidity',label:'Sushi rice acidity',match:r=>r.type==='PROCESS'&&r.process?.kind==='RICE_PH'},
+  {key:'vacuum',label:'Vacuum packing',match:r=>r.type==='PROCESS'&&r.process?.kind==='VACUUM_PACKING'},
+  {key:'parasite',label:'Raw fish parasite freezing',match:r=>r.type==='PROCESS'&&r.process?.kind==='PARASITE_FREEZE'},
+  {key:'other',label:'Other food records',match:r=>r.type==='PROCESS'&&['SOUS_VIDE','FOOD_WASHING'].includes(r.process?.kind||'')},
+];
+async function ehoReport(ctx:Ctx, body:any) {
+  needs(ctx,'review_kitchen_records','Manager review access is required for the EHO report.');
+  const {branchId,branchName} = await branchFor(ctx,body.branchId);
+  const period = ['3','6','12','year'].includes(String(body.period))?String(body.period):'3';
+  const to = londonDate(ctx.now);
+  const from = period==='year'?`${to.slice(0,4)}-01-01`:(()=>{const d=new Date(`${to}T12:00:00Z`);d.setUTCMonth(d.getUTCMonth()-Number(period));d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);})();
+  const months:string[] = []; for (let m=from.slice(0,7); m<=to.slice(0,7); m=(()=>{const d=new Date(`${m}-15T12:00:00Z`);d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString().slice(0,7);})()) months.push(m);
+  let records:KitchenRecord[] = [], actions:CorrectiveAction[] = [], truncated = false;
+  for (const m of months) {
+    const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).where('month','==',m).limit(5000));
+    truncated ||= page.size>=5000;
+    records.push(...page.docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord));
+    actions.push(...(await ctx.tx.get(ctx.db.collection(C.actions).where('branchId','==',branchId).where('month','==',m).limit(2000))).docs.map(d=>({...d.data(),id:d.id}) as CorrectiveAction));
+  }
+  records = records.filter(r=>r.date>=from&&r.date<=to);
+  const current = records.filter(r=>!r.correctsRecordId);
+  const pct = (ok:number,total:number) => total?Math.round(ok/total*100):null;
+  const rows = EHO_ROWS.map(row=>{const list=current.filter(row.match);const flagged=list.filter(r=>r.exception).length;return {key:row.key,label:row.label,records:list.length,flagged,withinLimits:pct(list.length-flagged,list.length),last:list.reduce((m,r)=>r.observedAt>m?r.observedAt:m,'')};});
+  // Scheduled checks done, using the checklists and equipment set up now.
+  const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+  const equipment = await listEquipment(ctx,branchId);
+  const byDay = new Map<string,KitchenRecord[]>(); for (const r of records) byDay.set(r.date,[...(byDay.get(r.date)||[]),r]);
+  let scheduled = 0, done = 0; const missedByDay:Record<string,number> = {};
+  // Count scheduled checks only from the first day this branch recorded anything, so days before HACCP was set up don't count as missed.
+  const started = records.reduce((m,r)=>r.date<m?r.date:m,to);
+  for (let d=records.length?started:addDays(to,1); d<=to; d=addDays(d,1)) {
+    const tasks = buildTasks(d,ctx.now,checklists,equipment,byDay.get(d)||[]).filter(t=>t.status!=='FUTURE'&&t.status!=='UPCOMING'&&t.status!=='DUE');
+    scheduled += tasks.length; done += tasks.filter(t=>t.status==='DONE'||t.status==='DONE_LATE').length;
+    const missed = tasks.filter(t=>t.status==='MISSED').length; if (missed) missedByDay[d] = missed;
+  }
+  const issuesByDay:Record<string,number> = {}; for (const r of current.filter(r=>r.exception)) issuesByDay[r.date] = (issuesByDay[r.date]||0)+1;
+  const closed = actions.filter(a=>a.status==='CLOSED'&&a.closedAt);
+  const avgCloseDays = closed.length?Math.round(closed.reduce((n,a)=>n+(Date.parse(a.closedAt)-Date.parse(a.openedAt)),0)/closed.length/86400000*10)/10:null;
+  const failures = current.filter(r=>r.exception).sort((a,b)=>b.observedAt.localeCompare(a.observedAt)).slice(0,300)
+    .map(r=>({record:r,action:actions.find(a=>a.id===r.actionId||a.recordId===r.id)||null}));
+  const docs = (await ctx.tx.get(ctx.db.collection(C.documents).limit(500))).docs.map(d=>({...d.data(),id:d.id}) as KitchenDocument).filter(d=>docApplies(d,branchId)&&!d.supersededBy);
+  const certificates = docs.filter(d=>d.expiresOn).map(d=>({title:d.title,supplierName:d.supplierName||'',expiresOn:d.expiresOn!})).sort((a,b)=>a.expiresOn.localeCompare(b.expiresOn));
+  const manual = (await manualPages(ctx)).filter(p=>!p.archived);
+  const flaggedAll = current.filter(r=>r.exception).length;
+  audit(ctx,'KS_EHO_REPORT_VIEWED',`${branchId}_${from}_${to}`,branchId,{from,to,records:records.length});
+  return {branchName,from,to,period,countedFrom:records.length?started:'',generatedAt:ctx.now,generatedByName:ctx.name,truncated,
+    scores:{checksDone:pct(done,scheduled),scheduled,done,withinLimits:pct(current.length-flaggedAll,current.length),records:current.length,flagged:flaggedAll,
+      actionsClosed:pct(closed.length,actions.length),actions:actions.length,openActions:actions.filter(a=>a.status==='OPEN').length,avgCloseDays},
+    rows,corrections:records.length-current.length,issuesByDay,missedByDay,failures,certificates,documents:docs.length,
+    manual:{pages:manual.length,approved:manual.filter(p=>p.status==='APPROVED'||p.approvedVersion>0).length,nextReview:manual.map(p=>p.reviewDue).filter(Boolean).sort()[0]||''}};
+}
+
 // ---------- documents ----------
 const DOC_MAX_BYTES = 700*1024;
 function validFile(body:any) {
@@ -854,7 +918,7 @@ async function setupProgress(ctx:Ctx, branchId:string) {
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
-    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions'];
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
@@ -942,6 +1006,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-dashboard') result = await dashboard(ctx,body);
     else if (action==='ks-scores') result = await scores(ctx,body);
     else if (action==='ks-export') result = await exportPack(ctx,body);
+    else if (action==='ks-eho') result = await ehoReport(ctx,body);
     else if (action==='ks-doc-list') result = await documentList(ctx,body);
     else if (action==='ks-doc-upload') result = await documentUpload(ctx,body);
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);

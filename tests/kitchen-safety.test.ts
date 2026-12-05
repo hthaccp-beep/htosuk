@@ -321,6 +321,24 @@ test('documents: real file types only, versioned, branch scoped', async () => {
   assert.equal(own.document.category,'Sushi bar');
 });
 
+test('EHO report: no fake 100% when nothing is recorded, then counts, failures and actions', async () => {
+  const f = fixture();
+  await assert.rejects(f.run('cook',{action:'ks-eho',branchId:'b1'}),{status:403});
+  const empty = await f.run('manager',{action:'ks-eho',branchId:'b1',period:'3'});
+  assert.equal(empty.scores.withinLimits,null);
+  assert.equal(empty.rows.find((r:any)=>r.key==='temps').withinLimits,null);
+  assert.equal(empty.from,'2026-09-03'); assert.equal(empty.to,'2026-12-02');
+  await f.fridge();
+  await f.temp('cook',3);
+  await f.temp('cook',9,{immediateAction:'Moved stock to the spare fridge'});
+  const rep = await f.run('manager',{action:'ks-eho',branchId:'b1',period:'year'});
+  const temps = rep.rows.find((r:any)=>r.key==='temps');
+  assert.equal(temps.records,2); assert.equal(temps.flagged,1); assert.equal(temps.withinLimits,50);
+  assert.equal(rep.failures.length,1); assert.ok(rep.failures[0].action);
+  assert.equal(rep.issuesByDay['2026-12-02'],1);
+  assert.equal(rep.scores.openActions,1);
+});
+
 test('missed records: last 7 days with the scheduled checks never recorded', async () => {
   const f = fixture();
   await f.fridge();

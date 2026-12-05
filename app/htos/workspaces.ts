@@ -42,6 +42,8 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'actions', label:'Corrective actions', group:'manager', online:true},
   {id:'documents', label:'Documents', group:'manager', online:true},
   {id:'setup', label:'Branch settings', group:'manager', permission:'manage_kitchen_safety', online:true},
+  // EHO report (owner, 5 Dec 2026, after the ukfoodsafety.app study): one page for an inspector visit.
+  {id:'eho', label:'EHO report', group:'manager', permission:'review_kitchen_records', online:true},
   {id:'pack', label:'Inspection pack', group:'manager', permission:'review_kitchen_records', online:true},
   // The company HACCP manual (owner, 5 Dec 2026): editable pages linked to the forms.
   {id:'manual', label:'HACCP manual', group:'manager', online:true},

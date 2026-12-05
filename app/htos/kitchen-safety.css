@@ -249,3 +249,18 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-folder-head{display:flex;align-items:center;gap:8px}
 .ks-folder-head h3{margin:0}
 .ks-week-day.on small{color:#fff;opacity:.85}
+.ks-eho-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:12px}
+.ks-eho-score{border:1px solid #d9ddd3;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:2px;background:#fff}
+.ks-eho-score strong{font-size:28px}
+.ks-eho-score small{color:#5b6555}
+.ks-eho-score.green strong{color:#2d6a2b}.ks-eho-score.amber strong{color:#9a6a00}.ks-eho-score.red strong{color:#b3261e}
+.ks-eho-cal{display:flex;flex-wrap:wrap;gap:18px}
+.ks-eho-month{min-width:210px}
+.ks-eho-grid{display:grid;grid-template-columns:repeat(7,28px);gap:3px;margin-top:6px}
+.ks-eho-grid small{text-align:center;opacity:.6}
+.ks-eho-grid .c{height:26px;border-radius:6px;font-size:11px;display:flex;align-items:center;justify-content:center;background:#eef2e8;position:relative}
+.ks-eho-grid .c.out{opacity:.3}
+.ks-eho-grid .c.i1{background:#f6c9c3}.ks-eho-grid .c.i3{background:#b3261e;color:#fff}
+.ks-eho-grid .c.m::after{content:'';position:absolute;bottom:2px;width:5px;height:5px;border-radius:50%;background:#6b7280}
+.ks-eho-legend .d{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin:0 4px 0 10px;background:#eef2e8}
+.ks-eho-legend .d.i1{background:#f6c9c3}.ks-eho-legend .d.i3{background:#b3261e}.ks-eho-legend .d.m{background:#6b7280;border-radius:50%;width:8px;height:8px}

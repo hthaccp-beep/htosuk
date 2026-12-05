@@ -17,6 +17,7 @@ import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Rec
 import {can as canUser} from '../../store';
 import {WasteLog} from './StockWaste';
 import {HaccpManual} from './KitchenManual';
+import {EhoReport} from './KitchenEho';
 import './kitchen-safety.css';
 
 const tone:Record<TaskStatus,string> = {DONE:'green',DONE_LATE:'amber',UPCOMING:'',DUE:'amber',OVERDUE:'red',MISSED:'red',FUTURE:''};
@@ -76,6 +77,7 @@ export default function KitchenSafety(){
     {tab==='documents'&&<Documents branchId={branchId} branches={branches} canManage={can('manage_kitchen_safety')}/>}
     {tab==='allergens'&&<Allergens/>}
     {tab==='manual'&&<HaccpManual go={go} onRecord={setRecording} canRecord={can('record_kitchen_checks')} hasProbe={setup.equipment.some(e=>e.active&&e.kind==='PROBE')}/>}
+    {tab==='eho'&&can('review_kitchen_records')&&!setup.offline&&<EhoReport key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
     {tab==='pack'&&can('review_kitchen_records')&&<InspectionPack branchId={branchId}/>}
     </>}
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh} startWith={params.get('add')||''} onStarted={()=>go({add:''})}/>}
@@ -106,6 +108,7 @@ const intro:Record<string,string>={
  manual:'The company HACCP food safety manual, linked to the forms that keep its records.',
  actions:'Follow up checks that needed action.',
  records:'Every saved record. Records cannot be edited or deleted.',
+ eho:'Scores, records kept, issues and actions for an inspector visit.',
  pack:'Records ready to show an inspector.',documents:'Certificates, reports and procedures.',allergens:'Allergen information from Menu & Recipes.',
  scores:'How well checks are kept on time.',setup:'Fridges and equipment, checklists, schedules and draft limits for this branch.',
 };
