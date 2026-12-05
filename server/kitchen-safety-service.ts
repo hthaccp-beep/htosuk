@@ -837,6 +837,8 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
       const {branchId} = await branchFor(ctx,body.branchId);
       const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
       result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
+        // For the setup guide's last step ("take your first record"): one document read, never the whole history.
+        hasRecords:(await ctx.tx.get(db.collection(C.records).where('branchId','==',branchId).limit(1))).size>0,
         permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
     }
     else if (action==='ks-today') {

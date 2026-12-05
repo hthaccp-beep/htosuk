@@ -60,6 +60,11 @@ test('access: Kitchen Safety needs its own permissions and branch scope', async 
   await assert.rejects(f.run('owner',{action:'ks-unknown'}),/Unknown HACCP action/);
   const setup = await f.run('cook',{action:'ks-setup',branchId:'b1'});
   assert.deepEqual(setup.permissions,['view_kitchen_safety','record_kitchen_checks']);
+  // Setup guide step 3: no record yet, then the first record ticks it.
+  assert.equal(setup.hasRecords,false);
+  await f.temp('cook',3);
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).hasRecords,true);
+  assert.equal((await f.run('owner',{action:'ks-setup',branchId:'b2'})).hasRecords,false);
 });
 
 test('temperatures: draft limits flag exceptions, open a corrective action, and never claim a pass', async () => {

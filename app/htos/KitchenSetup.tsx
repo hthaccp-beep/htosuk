@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {useAppStore} from '../../store';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,newItemId,numberOrNull,ukDateTime} from './kitchenApi';
@@ -15,13 +15,16 @@ function RolePicker({value,onChange}:{value:string;onChange:(v:string)=>void}){
  return <select value={value} onChange={e=>onChange(e.target.value)}>{ids.map(id=><option key={id||'any'} value={id}>{name(id)}</option>)}</select>;
 }
 
-export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onChanged:()=>void}){
- const [picking,setPicking]=useState(false);
-  const [equipment,setEquipment]=useState<Equipment|null>(null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
+export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onStarted}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onChanged:()=>void;
+ /** From the setup guide: 'fridge' opens a new fridge, 'checklist' opens the H&T workbook picker. */
+ startWith?:string;onStarted?:()=>void}){
+ const [picking,setPicking]=useState(startWith==='checklist');
+ const [equipment,setEquipment]=useState<Equipment|null>(()=>startWith==='fridge'?blankEquipment(branchId):null),[checklist,setChecklist]=useState<Checklist|null>(null),[history,setHistory]=useState<Checklist|null>(null);
  const user=useAppStore(s=>s.currentUser),roleName=useRoleName();
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
+ useEffect(()=>{if(startWith)onStarted?.();},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const done=()=>{setEquipment(null);setChecklist(null);onChanged();};
- const newEquipment=():Equipment=>({id:newItemId(),branchId,name:'',kind:'FRIDGE',location:'',active:true,draftMin:null,draftMax:null,checks:[],responsibleRole:'',version:0,updatedAt:'',updatedBy:'',updatedByName:''});
+ const newEquipment=()=>blankEquipment(branchId);
  const newChecklist=():Checklist=>blankChecklist(branchId);
  return <div className="ks-setup">
   <Panel title="Equipment" subtitle="Fridges, freezers, hot holding and probes at this branch, with their daily check times." action={<Button onClick={()=>setEquipment(newEquipment())}>Add equipment</Button>}>
@@ -47,6 +50,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged}:{branchId:strin
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
  </div>;
 }
+export const blankEquipment=(branchId:string):Equipment=>({id:newItemId(),branchId,name:'',kind:'FRIDGE',location:'',active:true,draftMin:null,draftMax:null,checks:[],responsibleRole:'',version:0,updatedAt:'',updatedBy:'',updatedByName:''});
 export const blankChecklist=(branchId:string):Checklist=>({id:newItemId(),name:'',kind:'OPENING',branchIds:[branchId],items:[],schedule:emptySchedule(),active:true,version:0,procedureStatus:'AWAITING_HACCP_APPROVAL',changeNote:'',updatedAt:'',updatedBy:'',updatedByName:''});
 /** A new, unsaved checklist pre-filled from a workbook form. A manager checks it and saves it; nothing is saved here. */
 export const checklistFromTemplate=(t:WorkbookTemplate,branchId:string):Checklist=>({...blankChecklist(branchId),name:t.name,kind:t.kind,templateKey:t.key,items:t.items.map(i=>({...i,id:newItemId(),draftMin:null,draftMax:null}))});
