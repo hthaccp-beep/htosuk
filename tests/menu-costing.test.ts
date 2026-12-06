@@ -4,7 +4,7 @@ import {menuAction} from '../server/menu-service.ts';
 import {menuImportAction} from '../server/menu-import.ts';
 import {createFakeDb} from '../scripts/menu-fake-db.ts';
 import {parseSpecDraft} from '../server/menu-spec-ai.ts';
-import {convert, costChanged, costLine, guessContents, ingredientKey, margins, summariseDish, type IngredientMatch} from '../shared/menu-costing.ts';
+import {convert, costChanged, costLine, guessContents, ingredientKey, margins, priceImpact, summariseDish, type IngredientMatch} from '../shared/menu-costing.ts';
 
 // Synthetic accounts, products and prices only.
 const P = (x: any) => new Map([['p-rice', x]]);
@@ -198,4 +198,44 @@ test('Read with AI drafts allergens from a stored PDF spec without saving anythi
   await assert.rejects(menuAction(db, 'viewer', {action: 'menu-review-draft', productId: 'p-rice', id: 'spec-1'}, reader), /cannot review allergens/);
   await assert.rejects(menuAction(db, 'owner', {action: 'menu-review-draft', productId: 'p-rice', id: 'missing'}, reader), /not attached/);
   assert.equal(seen.length, 1);
+});
+
+test('a proposed price shows which dishes move, their GP against target, and a cheaper option', () => {
+  const alt = {productId: 'p-alt', supplierId: 's2', productName: 'Other rice 5kg', supplierName: 'Second supplier', itemCode: 'A1', packSize: '5kg', basis: 'pack' as const, contains: 5, containsUnit: 'kg' as const};
+  const m = match({key: ingredientKey('Rice'), alternatives: [alt]});
+  const products = new Map([['p-rice', {packPrice: 15, casePrice: 15, active: true}], ['p-alt', {packPrice: 4, active: true}]]);
+  const dish = (code: string, price: number | null, extra: {name: string; quantity: number; unit: string; referenceCost?: number}[] = []) => summariseDish(
+    {id: code, code, name: 'Dish ' + code, category: 'Test', kind: 'dish', ingredients: [{name: 'Rice', quantity: 300, unit: 'g'}, ...extra],
+      menuInfo: price == null ? null : {prices: [{label: 'Table', price}], deliveroo: []}}, new Map([[m.key, m]]), products);
+  const d1 = dish('D1', 3.6, [{name: 'Salmon', quantity: 1, unit: 'each', referenceCost: 0.55}]); // £1.00 cost, £3.00 net → 66.7% GP
+  const d2 = dish('D2', null);
+  const d3 = dish('D3', 12, [{name: 'Unknown', quantity: 1, unit: 'g'}]); // not fully costed
+  const other = summariseDish({id: 'X', code: 'X1', name: 'No rice', category: 'Test', kind: 'dish', ingredients: [{name: 'Salt', quantity: 1, unit: 'g', referenceCost: 0.01}]}, new Map(), products);
+  const impact = priceImpact([d1, d2, d3, other], [m], 'p-rice', products, {packPrice: 30, casePrice: null}, 60, '2026-12-06T10:00:00Z');
+  assert.deepEqual(impact.dishes.map(d => d.code), ['D1', 'D2']);
+  assert.equal(impact.incomplete, 1);
+  const first = impact.dishes[0];
+  assert.ok(Math.abs(first.before - 1.0) < 1e-9 && Math.abs(first.after - 1.45) < 1e-9);
+  assert.ok(Math.abs(first.gpBefore! - (100 - 1 / 3 * 100)) < 1e-9);
+  assert.equal(first.belowTarget, true); assert.deepEqual(first.ingredients, ['Rice']);
+  assert.equal(first.cheaper[0].productName, 'Other rice 5kg'); assert.ok(Math.abs(first.cheaper[0].saving - (0.9 - 0.24)) < 1e-9);
+  assert.equal(impact.dishes[1].gpAfter, null); assert.equal(impact.dishes[1].belowTarget, false);
+  assert.equal(products.get('p-rice')!.packPrice, 15, 'the catalogue map is not changed');
+});
+
+test('the price review preview reads the saved sheet and writes nothing', async () => {
+  const {db, data} = fixture();
+  await run(db, 'owner', {action: 'menu-ingredient-match-save', name: 'Rice', match: {productId: 'p-rice', basis: 'pack', contains: 20, containsUnit: 'kg', recipeUnit: 'g', yieldPercent: 100}});
+  const empty = await run(db, 'owner', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: 40});
+  assert.deepEqual(empty.impact.dishes, []);
+  data.set('menu_costing/current', {calculatedAt: '2026-12-06T10:00:00Z', calculatedByName: 'Test', changes: [], recipesRead: 1,
+    dishes: [summariseDish({id: 'r1', code: 'D9', name: 'Rice bowl', category: 'Test', kind: 'dish', ingredients: [{name: 'Rice', quantity: 400, unit: 'g'}], menuInfo: {prices: [{label: 'Table', price: 6}], deliveroo: []}},
+      new Map([[ingredientKey('Rice'), data.get(`menu_ingredient_matches/${ingredientKey('Rice')}`)]]), new Map([['p-rice', {packPrice: 30, active: true}]]))]});
+  const before = new Map(data);
+  const result = await run(db, 'owner', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: 40, newCasePrice: null});
+  assert.equal(result.impact.dishes.length, 1);
+  assert.ok(Math.abs(result.impact.dishes[0].before - 0.6) < 1e-9 && Math.abs(result.impact.dishes[0].after - 0.8) < 1e-9);
+  assert.deepEqual([...data.keys()].sort(), [...before.keys()].sort());
+  await assert.rejects(run(db, 'menu-only', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: 40}), /permission to view prices/);
+  await assert.rejects(run(db, 'owner', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: -1}), /between 0/);
 });
