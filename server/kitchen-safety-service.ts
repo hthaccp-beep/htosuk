@@ -1,6 +1,7 @@
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
 import {MANUAL_EDITOR_ROLES,MANUAL_LIMITS,manualFormLinks,type ManualFormLink,type ManualPage} from '../shared/haccp-manual.ts';
 import {STARTER_MANUAL} from '../shared/haccp-manual-starter.ts';
+import {SUGGESTION_LIMITS,pageSuggestions,splitSuggestions,suggestionStatuses,suggestionsToNotes,type ManualSuggestion} from '../shared/haccp-manual-tools.ts';
 import type {Firestore, Transaction} from 'firebase-admin/firestore';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
@@ -856,7 +857,8 @@ async function manualStart(ctx:Ctx) {
   manualEditor(ctx);
   if ((await manualPages(ctx)).length) throw new KitchenError('The HACCP manual has already been loaded.',409);
   const pages = STARTER_MANUAL.map(s=>({id:s.id,chapter:s.chapter,title:s.title,order:s.order,body:s.body,links:s.links.filter(l=>manualFormLinks.includes(l as ManualFormLink)) as ManualFormLink[],
-    reviewNotes:s.reviewNotes,status:'DRAFT',version:1,archived:false,updatedAt:ctx.now,updatedByName:ctx.name,approvedVersion:0,approvedAt:'',approvedByName:'',reviewDue:'',sourcePages:s.sourcePages}) as ManualPage);
+    reviewNotes:s.reviewNotes,suggestions:splitSuggestions(s.reviewNotes).map((text,i)=>({id:`s${i+1}`,text,status:'OPEN',note:'',byName:'',at:''})),
+    changeReason:'Loaded from the August 2026 manual',status:'DRAFT',version:1,archived:false,updatedAt:ctx.now,updatedByName:ctx.name,approvedVersion:0,approvedAt:'',approvedByName:'',reviewDue:'',sourcePages:s.sourcePages}) as ManualPage);
   for (const p of pages) writeManual(ctx,p,true);
   audit(ctx,'KS_MANUAL_LOADED','manual','',{pages:pages.length,source:'Hare & Tortoise HACCP Food Safety Manual, Aug 2026'});
   return {pages};
@@ -873,19 +875,46 @@ async function manualSave(ctx:Ctx, body:any) {
   if (expected>0 && (!current || current.version!==expected)) throw new KitchenError('Someone else changed this page. Reload it and try again.',409);
   const links = [...new Set(Array.isArray(input.links)?input.links:[])];
   if (links.some(l=>!manualFormLinks.includes(l as ManualFormLink))) throw new KitchenError('Choose forms from the list.');
+  const changeReason = text(input.changeReason,'Reason for the change',MANUAL_LIMITS.reason) || (current?'':'New page');
+  if (!changeReason) throw new KitchenError('Say briefly why you changed this page.');
+  const suggestions = manualSuggestions(ctx,input,current);
   const order = input.order==null||input.order==='' ? (current?.order ?? 10000) : Number(input.order);
   if (!Number.isFinite(order) || order<0 || order>100000) throw new KitchenError('Order must be a number from 0 to 100000.');
   const page:ManualPage = {
     id,chapter:text(input.chapter,'Chapter',MANUAL_LIMITS.chapter,true),title:text(input.title,'Title',MANUAL_LIMITS.title,true),order,
-    body:text(input.body,'Page text',MANUAL_LIMITS.body),links:links as ManualFormLink[],reviewNotes:text(input.reviewNotes,'Suggested updates',MANUAL_LIMITS.notes),
+    body:text(input.body,'Page text',MANUAL_LIMITS.body),links:links as ManualFormLink[],reviewNotes:suggestionsToNotes(suggestions).slice(0,MANUAL_LIMITS.notes),suggestions,changeReason,
     // Any change needs a new sign-off. The last approved version stays in the history.
     status:'DRAFT',version:(current?.version||0)+1,archived:input.archived===true,updatedAt:ctx.now,updatedByName:ctx.name,
     approvedVersion:current?.approvedVersion||0,approvedAt:current?.approvedAt||'',approvedByName:current?.approvedByName||'',
     reviewDue:reviewDate(input.reviewDue),sourcePages:current?.sourcePages||[],
+    approvedChapter:current?.approvedChapter||'',approvedTitle:current?.approvedTitle||'',approvedBody:current?.approvedBody||'',changeLog:current?.changeLog||[],
   };
   writeManual(ctx,page,!current);
   audit(ctx,current?'KS_MANUAL_PAGE_CHANGED':'KS_MANUAL_PAGE_ADDED',id,'',{title:page.title,version:page.version,archived:page.archived});
   return {page};
+}
+/** Suggested updates sent by the editor. Who changed an item, and when, is set here, never by the browser. */
+function manualSuggestions(ctx:Ctx, input:any, current?:ManualPage):ManualSuggestion[] {
+  const before = current ? pageSuggestions(current) : [];
+  if (input.suggestions==null) {
+    // An older screen sent the single note: keep the items that are still in it.
+    const notes = text(input.reviewNotes,'Suggested updates',MANUAL_LIMITS.notes);
+    return notes===suggestionsToNotes(before) ? before : splitSuggestions(notes).map((t,i)=>({id:`s${Date.now()}_${i}`,text:t,status:'OPEN',note:'',byName:ctx.name,at:ctx.now}));
+  }
+  if (!Array.isArray(input.suggestions) || input.suggestions.length>SUGGESTION_LIMITS.count) throw new KitchenError(`Keep suggested updates to ${SUGGESTION_LIMITS.count} or fewer.`);
+  const seen = new Set<string>();
+  return input.suggestions.map((s:any)=>{
+    const id = String(s?.id||'');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || seen.has(id)) throw new KitchenError('Suggested update reference is invalid.');
+    seen.add(id);
+    const status = suggestionStatuses.includes(s.status) ? s.status as ManualSuggestion['status'] : (()=>{throw new KitchenError('Suggested update status is invalid.');})();
+    const note = text(s.note,'Note',SUGGESTION_LIMITS.note);
+    if (status==='SKIPPED' && !note) throw new KitchenError('Say why a suggested update is skipped.');
+    const old = before.find(b=>b.id===id);
+    const itemText = old ? old.text : text(s.text,'Suggested update',SUGGESTION_LIMITS.text,true);
+    const changed = !old || old.status!==status || old.note!==note;
+    return {id,text:itemText,status,note,byName:changed?ctx.name:old.byName,at:changed?ctx.now:old.at};
+  });
 }
 async function manualApprove(ctx:Ctx, body:any) {
   manualEditor(ctx);
@@ -898,7 +927,13 @@ async function manualApprove(ctx:Ctx, body:any) {
   if (current.archived) throw new KitchenError('Restore this page before approving it.');
   const reviewDue = reviewDate(body.reviewDue);
   if (!reviewDue || reviewDue<=ctx.now.slice(0,10)) throw new KitchenError('Set a next review date in the future.');
-  const page:ManualPage = {...current,status:'APPROVED',approvedVersion:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reviewDue};
+  // Reasons given for every version since the last sign-off go into the change log.
+  const saved = await ctx.tx.get(ctx.db.collection(C.manualVersions).where('pageId','==',id).limit(200));
+  const reasons = saved.docs.map(d=>d.data() as ManualPage).filter(v=>v.version>(current.approvedVersion||0)&&v.version<=current.version)
+    .sort((a,b)=>a.version-b.version).map(v=>String(v.changeReason||'').trim()).filter(Boolean);
+  const changeLog = [...(current.changeLog||[]),{version:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reasons:[...new Set(reasons)].slice(0,20)}].slice(-MANUAL_LIMITS.changeLog);
+  const page:ManualPage = {...current,status:'APPROVED',approvedVersion:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reviewDue,
+    approvedChapter:current.chapter,approvedTitle:current.title,approvedBody:current.body,changeLog};
   // Approval is recorded on the current page and in the audit log; the version snapshot keeps the text that was approved.
   ctx.tx.set(ctx.db.doc(`${C.manual}/${id}`),clean(page));
   audit(ctx,'KS_MANUAL_PAGE_APPROVED',id,'',{title:page.title,version:page.version,reviewDue});

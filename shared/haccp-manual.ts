@@ -26,6 +26,8 @@ export const MANUAL_FORM_LINKS = {
 export type ManualFormLink = keyof typeof MANUAL_FORM_LINKS;
 export const manualFormLinks = Object.keys(MANUAL_FORM_LINKS) as ManualFormLink[];
 
+import type {ManualSuggestion} from './haccp-manual-tools.ts';
+
 export interface ManualStarterPage {id:string;chapter:string;title:string;body:string;links:string[];reviewNotes:string;sourcePages:number[];order:number}
 
 export interface ManualPage {
@@ -38,10 +40,19 @@ export interface ManualPage {
   /** Next review date, YYYY-MM-DD, or '' when not set. */
   reviewDue:string;
   sourcePages:number[];
+  /** Suggested updates, one item each, ticked off as done or skipped with a reason. Older pages only have reviewNotes. */
+  suggestions?:ManualSuggestion[];
+  /** Why this version was saved. */
+  changeReason?:string;
+  /** The wording that was approved, so the approved manual can be printed while a newer draft waits. */
+  approvedChapter?:string;approvedTitle?:string;approvedBody?:string;
+  /** Every approval, with the reasons given for the changes it signed off. Newest last. */
+  changeLog?:ManualChange[];
 }
+export interface ManualChange {version:number;approvedAt:string;approvedByName:string;reasons:string[]}
 export interface ManualVersion extends ManualPage {pageId:string}
 
-export const MANUAL_LIMITS = {chapter:80,title:120,body:60000,notes:4000};
+export const MANUAL_LIMITS = {chapter:80,title:120,body:60000,notes:4000,reason:300,changeLog:100};
 /** Only the owner and GMs edit or sign off the company manual. */
 export const MANUAL_EDITOR_ROLES = ['CREATOR','GM'];
 

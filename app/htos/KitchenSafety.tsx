@@ -76,7 +76,7 @@ export default function KitchenSafety(){
     {tab==='scores'&&<Scores branchId={branchId}/>}
     {tab==='documents'&&<Documents branchId={branchId} branches={branches} canManage={can('manage_kitchen_safety')}/>}
     {tab==='allergens'&&<Allergens/>}
-    {tab==='manual'&&<HaccpManual go={go} onRecord={setRecording} canRecord={can('record_kitchen_checks')} hasProbe={setup.equipment.some(e=>e.active&&e.kind==='PROBE')}/>}
+    {tab==='manual'&&<HaccpManual go={go} onRecord={setRecording} canRecord={can('record_kitchen_checks')} hasProbe={setup.equipment.some(e=>e.active&&e.kind==='PROBE')} setup={setup} branchName={branches.find(b=>b.id===branchId)?.name||''}/>}
     {tab==='eho'&&can('review_kitchen_records')&&!setup.offline&&<EhoReport key={branchId+version} branchId={branchId} onOpen={setDetail}/>}
     {tab==='pack'&&can('review_kitchen_records')&&<InspectionPack branchId={branchId}/>}
     </>}

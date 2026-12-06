@@ -100,6 +100,10 @@ async function seed(){
   await call({action:'ks-doc-upload',requestId:'doc2',title:'Pest control visit report',category:'Pest control',branchIds:['b1'],fileName:'pest-visit-nov.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic\n%%EOF')});
   await call({action:'ks-manual-start'});
   await call({action:'ks-manual-approve',id:'team',expectedVersion:1,reviewDue:'2027-12-01'});
+  // A page edited after approval, so the approve screen can show what changed (synthetic wording).
+  const team = (await call({action:'ks-manual-list'})).pages.find((p:any)=>p.id==='team');
+  await call({action:'ks-manual-save',expectedVersion:1,page:{...team,changeReason:'Team list updated and review dates added',suggestions:team.suggestions.map((x:any,i:number)=>i===0?{...x,status:'DONE'}:x),
+    body:team.body.replace('Staff representatives (ideally one from','Staff representatives (one from')+'\nThe team last reviewed this plan on 1 December 2026. Next review: December 2027.'}});
   clock = NOW;
 }
 useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true},{id:'b3',name:'New test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,
