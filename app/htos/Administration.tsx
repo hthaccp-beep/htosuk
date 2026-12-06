@@ -11,6 +11,7 @@ import {ToastContainer} from '../../components/Toast';
 import './admin.css';
 import './settings-polish.css';
 import {useDatabaseStatus} from '../../hooks/databaseStatus';
+import {SquareSettings} from './SquareSettings';
 
 const Users=lazy(()=>import('../../components/admin/AdminUsers').then(m=>({default:m.AdminUsers})));
 const Roles=lazy(()=>import('../../components/admin/AdminRoles').then(m=>({default:m.AdminRoles})));
@@ -35,20 +36,23 @@ export const adminSections:{id:string;label:string;group:string;permission:Permi
  {id:'audit',label:'Audit history',group:'System',permission:'view_audit_logs'},
  {id:'system',label:'Backup & restore',group:'System',permission:'manage_data'},
 ];
+// Square tills (owner, 6 Dec 2026): built but switched off until everything else is stable. VITE_ENABLE_SQUARE=true shows it.
+const SQUARE_SECTION_ON=import.meta.env.VITE_ENABLE_SQUARE==='true';
+const SQUARE_SECTION={id:'square',label:'Square tills',group:'System',permission:'manage_data' as Permission};
 export function Administration(){
  const store=useAppStore(),[params,setParams]=useSearchParams();
- const allowed=adminSections.filter(s=>can(store.currentUser,s.permission));
+ const allowed=[...adminSections,...(SQUARE_SECTION_ON?[SQUARE_SECTION]:[])].filter(s=>can(store.currentUser,s.permission));
  const requested=params.get('tab')||allowed[0]?.id;
  const tab=requested==='services'?'email':requested==='import'?'system':requested;
  const current=allowed.find(s=>s.id===tab);
  useEffect(()=>{if(!params.get('tab')&&allowed[0])setParams({tab:allowed[0].id},{replace:true});},[params,allowed[0]?.id,setParams]);
  const groups=[...new Set(allowed.map(s=>s.group))];
- const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,prices:<Prices/>,email:<EmailSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
+ const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,prices:<Prices/>,email:<EmailSettings/>,square:<SquareSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
  const focusedEditor=tab==='products'&&params.get('view')==='bulk';
  return <>{!focusedEditor&&<><Heading eyebrow="WORKSPACE SETTINGS" title="Settings">Manage users, branches, suppliers and your catalogue.</Heading>
  <nav className="h-settings-groups" aria-label="Settings groups">{groups.map(group=><button key={group} aria-current={current?.group===group?'page':undefined} className={current?.group===group?'active':''} onClick={()=>setParams({tab:allowed.find(s=>s.group===group)!.id})}>{group}</button>)}</nav>
  <nav className="h-tabs" aria-label="Administration sections">{allowed.filter(s=>s.group===current?.group).map(s=><button key={s.id} aria-current={s.id===tab?'page':undefined} className={s.id===tab?'active':''} onClick={()=>setParams({tab:s.id})}>{s.label}</button>)}</nav></>}
- {current?<Suspense fallback={<p role="status">Loading {current.label.toLowerCase()}…</p>}><div className={['email','system','import','products','approvals'].includes(current.id)?'':'h-admin'} key={current.id}>{components[current.id]}</div></Suspense>:<Empty title="Choose an available settings group"/>}
+ {current?<Suspense fallback={<p role="status">Loading {current.label.toLowerCase()}…</p>}><div className={['email','system','import','products','approvals','square'].includes(current.id)?'':'h-admin'} key={current.id}>{components[current.id]}</div></Suspense>:<Empty title="Choose an available settings group"/>}
  <div className="h-admin"><ToastContainer/></div></>;
 }
 function EmailSettings(){

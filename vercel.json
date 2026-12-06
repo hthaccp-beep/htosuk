@@ -23,6 +23,10 @@
       "destination": "/api/auth-sync"
     },
     {
+      "source": "/square/callback",
+      "destination": "/api/admin/workspace?job=square-callback"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
