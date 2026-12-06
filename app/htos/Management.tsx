@@ -1,13 +1,20 @@
 import {CreditNoteReports} from './CreditNoteReports';
+import {GroupWeekly} from './GroupWeekly';
+import {useSearchParams} from 'react-router-dom';
 import React,{useState} from 'react';
 import {Download} from 'lucide-react';
 import {can,useAppStore} from '../../store';
 import {Button,Field,Heading,Panel,Empty,money,today,ukDateKey,total,day,shortId,csv,useAction} from './ui';
 export {Administration} from './Administration';
 export function Reports(){
-  const store=useAppStore(),[view,setView]=useState('orders');
+  const store=useAppStore(),[params,setParams]=useSearchParams();
   const allowed=can(store.currentUser,'view_reports')&&can(store.currentUser,'review_invoices')&&can(store.currentUser,'view_prices');
-  return <>{allowed&&<div className="h-tabs" aria-label="Report type"><button type="button" className={view==='orders'?'active':''} aria-pressed={view==='orders'} onClick={()=>setView('orders')}>Orders</button><button type="button" className={view==='credits'?'active':''} aria-pressed={view==='credits'} onClick={()=>setView('credits')}>Credit notes</button></div>}{allowed&&view==='credits'?<CreditNoteReports branches={store.branches} suppliers={store.suppliers}/>:<OrderReports/>}</>;
+  // Weekly group report (owner, 6 Dec 2026): needs Insights and view prices.
+  const weekly=can(store.currentUser,'view_reports')&&can(store.currentUser,'view_prices');
+  const view=params.get('view')||'orders';
+  const setView=(v:string)=>setParams(old=>{const p=new URLSearchParams(old);p.set('view',v);if(v!=='week')p.delete('week');return p;});
+  const tabs:[string,string][]=[['orders','Orders'],...(allowed?[['credits','Credit notes']] as [string,string][]:[]),...(weekly?[['week','Weekly report']] as [string,string][]:[])];
+  return <>{tabs.length>1&&<div className="h-tabs" aria-label="Report type">{tabs.map(([id,label])=><button key={id} type="button" className={view===id?'active':''} aria-pressed={view===id} onClick={()=>setView(id)}>{label}</button>)}</div>}{weekly&&view==='week'?<GroupWeekly/>:allowed&&view==='credits'?<CreditNoteReports branches={store.branches} suppliers={store.suppliers}/>:<OrderReports/>}</>;
 }
 function OrderReports(){
   const store=useAppStore(),action=useAction();const [from,setFrom]=useState(today().slice(0,7)+'-01'),[to,setTo]=useState(today()),[branch,setBranch]=useState(''),[supplier,setSupplier]=useState('');

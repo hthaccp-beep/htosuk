@@ -18,9 +18,11 @@ export function createFakeDb(data:Map<string,any>) {
   }
   const doc=(path:string):any=>({path,collection:(name:string)=>new Query(`${path}/${name}`),get:async()=>{reads.push(path);return snapshot(path);},
     set:async(value:any)=>{data.set(path,structuredClone(value));},delete:async()=>{data.delete(path);}});
+  // Comparison and 'in' filters too (weekly group report tests, 6 Dec 2026).
+  const match=(field:any,op:string,value:any)=>op==='array-contains'?(field||[]).includes(value):op==='in'?(value as any[]).includes(field):op==='>='?field!==undefined&&field>=value:op==='>'?field!==undefined&&field>value:op==='<'?field!==undefined&&field<value:op==='<='?field!==undefined&&field<=value:field===value;
   const run=(ref:any)=>{
     reads.push(ref.path);
-    let paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===ref.path.split('/').length+1&&ref.filters.every(([key,op,value]:any)=>op==='array-contains'?(data.get(p)[key]||[]).includes(value):data.get(p)[key]===value));
+    let paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===ref.path.split('/').length+1&&ref.filters.every(([key,op,value]:any)=>match(data.get(p)[key],op,value)));
     const key=(p:string)=>ref.sort==='__name__'?p.split('/').at(-1)!:data.get(p)[ref.sort];
     paths.sort((a,b)=>(key(a)<key(b)?-1:key(a)>key(b)?1:0)*(ref.direction==='desc'?-1:1));
     if(ref.cursor)paths=paths.filter(p=>ref.direction==='desc'?key(p)<ref.cursor:key(p)>ref.cursor);
