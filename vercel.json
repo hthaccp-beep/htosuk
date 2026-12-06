@@ -1,19 +1,19 @@
 {
   "functions": {
     "api/admin/invoice-reading.ts": {
-      "includeFiles": "{server/**,shared/**,api/**,app-version.json,constants.ts,types.ts,utils/supplierCatalogImport.ts,utils/invoiceReconciliation.ts,utils/deliveryScheduler.ts,utils/accessControl.ts,utils/creditClaimPdf.ts,utils/pdfTheme.ts,utils/pdfFonts.ts}",
+      "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 120
     },
     "api/ocr.ts": {
-      "includeFiles": "{server/**,shared/**,api/**,app-version.json,constants.ts,types.ts,utils/supplierCatalogImport.ts,utils/invoiceReconciliation.ts,utils/deliveryScheduler.ts,utils/accessControl.ts,utils/creditClaimPdf.ts,utils/pdfTheme.ts,utils/pdfFonts.ts}",
+      "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 60
     },
     "api/scan-invoice.ts": {
-      "includeFiles": "{server/**,shared/**,api/**,app-version.json,constants.ts,types.ts,utils/supplierCatalogImport.ts,utils/invoiceReconciliation.ts,utils/deliveryScheduler.ts,utils/accessControl.ts,utils/creditClaimPdf.ts,utils/pdfTheme.ts,utils/pdfFonts.ts}",
+      "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 60
     },
     "api/**/*.ts": {
-      "includeFiles": "{server/**,shared/**,api/**,app-version.json,constants.ts,types.ts,utils/supplierCatalogImport.ts,utils/invoiceReconciliation.ts,utils/deliveryScheduler.ts,utils/accessControl.ts,utils/creditClaimPdf.ts,utils/pdfTheme.ts,utils/pdfFonts.ts}",
+      "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 30
     }
   },
