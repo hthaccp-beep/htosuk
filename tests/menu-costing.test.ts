@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {menuAction} from '../server/menu-service.ts';
 import {menuImportAction} from '../server/menu-import.ts';
 import {createFakeDb} from '../scripts/menu-fake-db.ts';
-import {parseSpecDraft} from '../server/menu-spec-ai.ts';
+import {parseSpecDraft, openaiSpecReader, openaiSpecRequest, openaiSpecSchema, specAIAvailable} from '../server/menu-spec-ai.ts';
 import {convert, costChanged, costLine, guessContents, ingredientKey, margins, priceImpact, summariseDish, type IngredientMatch} from '../shared/menu-costing.ts';
 
 // Synthetic accounts, products and prices only.
@@ -241,4 +241,29 @@ test('the price review preview reads the saved sheet and writes nothing', async 
   assert.deepEqual([...data.keys()].sort(), [...before.keys()].sort());
   await assert.rejects(run(db, 'menu-only', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: 40}), /permission to view prices/);
   await assert.rejects(run(db, 'owner', {action: 'menu-costing-impact', productId: 'p-rice', newPackPrice: -1}), /between 0/);
+});
+
+test('spec AI uses the invoice OpenAI key: PDFs as files, photos as images, strict schema', async () => {
+  assert.equal(specAIAvailable({} as any), false);
+  assert.equal(specAIAvailable({HTOS_INVOICE_OPENAI_API_KEY: 'not-a-key'} as any), false);
+  assert.equal(specAIAvailable({HTOS_INVOICE_OPENAI_API_KEY: 'sk-test'} as any), true);
+  const check = (schema: any) => { if (schema.type === 'object') { assert.equal(schema.additionalProperties, false); assert.deepEqual([...schema.required].sort(), Object.keys(schema.properties).sort()); Object.values(schema.properties).forEach(check); } if (schema.items) check(schema.items); };
+  check(openaiSpecSchema);
+  const pdf = openaiSpecRequest({mime: 'application/pdf', base64: 'JVBERi0x', fileName: '80035 spec/../x.pdf'}) as any;
+  const parts = pdf.input[0].content;
+  assert.equal(parts[1].type, 'input_file'); assert.equal(parts[1].file_data, 'data:application/pdf;base64,JVBERi0x'); assert.equal(parts[1].filename.includes('/'), false);
+  assert.equal(pdf.store, false); assert.equal(pdf.text.format.strict, true);
+  const photo = openaiSpecRequest({mime: 'image/png', base64: 'iVBO', fileName: 'p.png'}) as any;
+  assert.equal(photo.input[0].content[1].type, 'input_image'); assert.equal(photo.input[0].content[1].image_url, 'data:image/png;base64,iVBO');
+  const answer = JSON.stringify({allergens: [{allergen: 'Soya', contains: 'yes', mayContain: ''}], cerealTypes: '', nutTypes: '', vegetarian: '', vegan: '', evidence: 'Soya: yes', productName: 'Sushi rice', documentDate: '', shelfLife: '18 months', storage: 'Dry', ingredients: 'Rice'});
+  let sent: any;
+  const fake = (async (url: string, init: any) => { sent = {url, init}; return new Response(JSON.stringify({output: [{type: 'message', content: [{type: 'output_text', text: answer}]}]}), {status: 200}); }) as any;
+  const read = await openaiSpecReader('sk-test', fake)({mime: 'application/pdf', base64: 'JVBERi0x', fileName: 'a.pdf'});
+  assert.equal(sent.url, 'https://api.openai.com/v1/responses'); assert.equal(sent.init.headers.Authorization, 'Bearer sk-test');
+  const draft = parseSpecDraft(read.text, read.model);
+  assert.equal(draft.allergens.Soya.contains, 'yes'); assert.equal(draft.facts.shelfLife, '18 months');
+  const failing = (async () => new Response('{"error":{"message":"secret detail"}}', {status: 401})) as any;
+  await assert.rejects(openaiSpecReader('sk-test', failing)({mime: 'application/pdf', base64: 'JVBERi0x', fileName: 'a.pdf'}), (e: any) => e.status === 503 && !/secret/.test(e.message));
+  const refusing = (async () => new Response(JSON.stringify({output: [{type: 'message', content: [{type: 'refusal', refusal: 'no'}]}]}), {status: 200})) as any;
+  await assert.rejects(openaiSpecReader('sk-test', refusing)({mime: 'image/png', base64: 'iVBO', fileName: 'p.png'}), /unavailable/);
 });

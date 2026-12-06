@@ -2,6 +2,7 @@ import type {Firestore} from 'firebase-admin/firestore';
 import {MENU_ALLERGENS, type AllergenStatement, type MenuAllergen, type SupplierStatement} from '../shared/menu-allergens.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {MenuError, menuId} from './menu-validation.ts';
+import {invoiceReaderModel} from './invoice-reader.ts';
 
 // "Read with AI": drafts a specification's allergen answers for a person to check. Nothing is saved here; the draft
 // only pre-fills the review form, and the existing review save still needs the person's confirmation.
@@ -58,11 +59,70 @@ const schema = {
   required: ['allergens', 'evidence']
 };
 
-export function specAIAvailable() { return !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY || process.env.API_KEY); }
+const geminiKey = (env: NodeJS.ProcessEnv) => env.GEMINI_API_KEY || env.GOOGLE_GENAI_API_KEY || env.API_KEY;
+/** One AI for HTOS: spec sheets use the same server-only OpenAI key as invoice reading. */
+const openaiKey = (env: NodeJS.ProcessEnv) => env.HTOS_INVOICE_OPENAI_API_KEY?.startsWith('sk-') ? env.HTOS_INVOICE_OPENAI_API_KEY : '';
+export function specAIAvailable(env: NodeJS.ProcessEnv = process.env) { return !!(openaiKey(env) || geminiKey(env)); }
+
+// Strict JSON schema for the OpenAI Responses API (every field required; "" means not stated).
+const str = {type: 'string'}, answer = {type: 'string', enum: ['yes', 'no', '']};
+export const openaiSpecSchema = {
+  type: 'object', additionalProperties: false,
+  required: ['allergens', 'cerealTypes', 'nutTypes', 'vegetarian', 'vegan', 'evidence', 'productName', 'documentDate', 'shelfLife', 'storage', 'ingredients'],
+  properties: {
+    allergens: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['allergen', 'contains', 'mayContain'],
+      properties: {allergen: {type: 'string', enum: [...MENU_ALLERGENS]}, contains: answer, mayContain: answer}}},
+    cerealTypes: str, nutTypes: str, vegetarian: answer, vegan: answer, evidence: str,
+    productName: str, documentDate: str, shelfLife: str, storage: str, ingredients: str
+  }
+};
+
+/** Builds the OpenAI request body. PDFs go in as files, photos as images. */
+export function openaiSpecRequest(file: {mime: string; base64: string; fileName: string}) {
+  const safeName = file.fileName.replace(/[^\w. -]/g, '_').slice(0, 120) || 'specification';
+  const document = file.mime === 'application/pdf'
+    ? {type: 'input_file', filename: safeName, file_data: `data:application/pdf;base64,${file.base64}`}
+    : {type: 'input_image', image_url: `data:${file.mime};base64,${file.base64}`, detail: 'high'};
+  return {model: invoiceReaderModel, store: false, reasoning: {effort: 'low'}, max_output_tokens: 6000, instructions: PROMPT,
+    input: [{role: 'user', content: [{type: 'input_text', text: `Specification file: ${safeName}`}, document]}],
+    text: {format: {type: 'json_schema', name: 'spec_sheet_reading', strict: true, schema: openaiSpecSchema}}};
+}
+
+/** OpenAI reader used in production when the invoice reading key is set. Tests pass their own fetch. */
+export function openaiSpecReader(apiKey: string, transport: typeof fetch = fetch, timeoutMs = 50000): SpecReader {
+  return async file => {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await transport('https://api.openai.com/v1/responses', {method: 'POST', redirect: 'error', signal: controller.signal,
+        headers: {Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json'}, body: JSON.stringify(openaiSpecRequest(file))});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const raw = await response.text();
+      if (raw.length > 300000) throw new Error('Oversized response.');
+      const reply = JSON.parse(raw);
+      const parts = (reply.output ?? []).flatMap((x: any) => x?.type === 'message' ? x.content ?? [] : []);
+      if (parts.some((x: any) => x?.type === 'refusal')) throw new Error('Reading refused.');
+      const textOut = parts.filter((x: any) => x?.type === 'output_text').map((x: any) => x.text).join('');
+      if (!textOut) throw new Error('Empty reply.');
+      return {text: textOut, model: invoiceReaderModel};
+    } catch (e) {
+      console.error('Specification AI reading failed', e instanceof Error ? e.message : 'unknown');
+      throw new MenuError(controller.signal.aborted ? 'AI reading took too long. Try again, or fill in the answers from the document.'
+        : 'AI reading is unavailable right now. Try again later, or fill in the answers from the document.', 503);
+    } finally { clearTimeout(timer); }
+  };
+}
+
+/** Picks the server's AI: OpenAI (shared with invoice reading) first, Gemini only if that is all that is set. */
+export const defaultSpecReader: SpecReader = async file => {
+  const key = openaiKey(process.env);
+  if (key) return openaiSpecReader(key)(file);
+  if (geminiKey(process.env)) return geminiSpecReader(file);
+  throw new MenuError('AI reading is not set up on this server. Fill in the answers from the document.', 503);
+};
 
 /** Gemini reader used in production. Tests pass their own reader. */
 export const geminiSpecReader: SpecReader = async file => {
-  if (!specAIAvailable()) throw new MenuError('AI reading is not set up on this server. Fill in the answers from the document.', 503);
+  if (!geminiKey(process.env)) throw new MenuError('AI reading is not set up on this server. Fill in the answers from the document.', 503);
   const {GoogleGenAI} = await import('@google/genai');
   const ai = new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_GENAI_API_KEY || process.env.API_KEY, httpOptions: {timeout: 22000, retryOptions: {attempts: 1}}});
   const models = [...new Set([process.env.HTOS_MENU_AI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest'].filter(Boolean) as string[])];

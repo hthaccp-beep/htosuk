@@ -4,7 +4,7 @@ import {recipeGaps, withRecipeDefaults} from '../shared/menu-recipes.ts';
 import {dishAllergenSummary, MENU_ALLERGENS, type AllergenSource, type ProductAllergenReview} from '../shared/menu-allergens.ts';
 import {hasSupplierScope, assignedBranches} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
-import {draftSpecReview, geminiSpecReader, type SpecReader} from './menu-spec-ai.ts';
+import {draftSpecReview, defaultSpecReader, type SpecReader} from './menu-spec-ai.ts';
 import {menuImportAction} from './menu-import.ts';
 import {menuCostingAction} from './menu-costing.ts';
 import {MenuError, menuId, textValue, validateRecipe, validateSpecification, validateAllergenReview, digest} from './menu-validation.ts';
@@ -111,7 +111,7 @@ function reopen(ctx: Context, list: Recipe[], reason: string, skip = '') {
   for (const r of list) if (r.id !== skip) ctx.tx.set(ctx.db.doc(`${recipes}/${r.id}`), {...r, ...clearedAllergens, allergenReopenedAt:now, allergenReopenedReason:reason});
 }
 
-export async function menuAction(db: Firestore, uid: string, body: any, specReader: SpecReader = geminiSpecReader) {
+export async function menuAction(db: Firestore, uid: string, body: any, specReader: SpecReader = defaultSpecReader) {
   if (body && body.action === 'menu-review-draft') {
     // Fetch through the normal download path (access + integrity checks), then read it with AI outside the transaction.
     const file = await menuAction(db, uid, {action: 'menu-spec-download', productId: body.productId, id: body.id}) as {fileName: string; mime: string; base64: string};
