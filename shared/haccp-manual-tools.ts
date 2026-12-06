@@ -108,12 +108,15 @@ const TEMP = /(-?\d{1,3}(?:\.\d)?)\s*(?:°|º|˚|o)\s*C\b|(-?\d{1,3}(?:\.\d)?)\s
 export interface ManualMention {key:LimitKey;value:number;pageId:string;pageTitle:string;snippet:string}
 
 /** Find the numbers in the manual that look like limits used by the HACCP forms. */
-export function manualMentions(pages:{id:string;title:string;body:string;archived?:boolean}[]):ManualMention[] {
+type TextPage = {id:string;title:string;body:string;archived?:boolean;ccps?:{step:string;hazard:string;limit:string}[]};
+/** Page text plus its CCP table rows, one line each, so CCP limits are checked too. */
+export const pageText = (p:TextPage) => [p.body||'',...(p.ccps||[]).filter(r=>r.limit).map(r=>`${r.step}: ${r.limit}`)].join('\n');
+export function manualMentions(pages:TextPage[]):ManualMention[] {
   const out:ManualMention[] = [];
   const add = (m:ManualMention) => { if (!out.some(o=>o.key===m.key&&o.value===m.value&&o.pageId===m.pageId)) out.push(m); };
   for (const page of pages) {
     if (page.archived) continue;
-    for (const raw of String(page.body||'').split(/\n|(?<=[.;])\s+/)) {
+    for (const raw of pageText(page).split(/\n|(?<=[.;])\s+/)) {
       if (!raw.trim() || /°\s*F|buffer|calibrat|ice water|boiling|electrode|solution|LCD/i.test(raw)) continue;
       // A range such as 1-4°C or -18°C to -22°C counts as its warmer end, which is the one a check fails on.
       const line = raw.trim().replace(/(-?\d{1,3}(?:\.\d)?)\s*(?:(?:°|º|˚|o)\s*C)?\s*(?:-|–|to)\s*(-?\d{1,3}(?:\.\d)?)\s*((?:°|º|˚|o)\s*C)/g,(_m,a,b,u)=>`${Math.max(Number(a),Number(b))}${u}`);
@@ -152,7 +155,7 @@ export interface LimitRow {key:LimitKey;label:string;unit:string;state:LimitStat
   manualDisagrees:boolean}
 
 /** Compare the manual with the draft limits the forms use. Never changes anything. */
-export function limitsCheck(pages:{id:string;title:string;body:string;archived?:boolean}[], forms:{process:ProcessLimits;delivery:DeliveryLimits;equipment:Equipment[]}):LimitRow[] {
+export function limitsCheck(pages:TextPage[], forms:{process:ProcessLimits;delivery:DeliveryLimits;equipment:Equipment[]}):LimitRow[] {
   const mentions = manualMentions(pages);
   const P = forms.process, D = forms.delivery;
   const units = (kind:Equipment['kind']) => forms.equipment.filter(e=>e.active&&e.kind===kind).map(e=>({source:e.name,value:e.draftMax}));

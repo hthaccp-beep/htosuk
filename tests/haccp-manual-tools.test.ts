@@ -72,3 +72,12 @@ test('printed manual: approved wording only, drafts marked, document control on 
   assert.equal((all.match(/DRAFT: not approved/g)||[]).length,2);
   assert.ok(all.includes('Section 2 of 2'));
 });
+
+test('page formatting: headings, lists, bold and tables, never HTML', async () => {
+  const {parseManual,manualHtml} = await import('../shared/manual-format.ts');
+  const blocks = parseManual('# Title\n## Sub\n• one\n- two\nPlain **bold** line\n\n| A | B |\n| --- | --- |\n| 1 | <b>2</b> |\n-18°C is not a list');
+  assert.deepEqual(blocks.map(b=>b.type),['heading','heading','list','line','gap','table','line']);
+  const html = manualHtml('Plain **bold** <script>x</script>\n| A | B |\n| --- | --- |\n| 1 | 2 |');
+  assert.ok(html.includes('<strong>bold</strong>') && html.includes('&lt;script&gt;') && !html.includes('<script>'));
+  assert.ok(html.includes('<th>A</th>') && html.includes('<td>2</td>'));
+});

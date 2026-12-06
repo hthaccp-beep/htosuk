@@ -1,7 +1,9 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
 import {ks,newRequestId,ukDateTime,type KitchenSetupData} from './kitchenApi';
-import {MANUAL_FORM_LINKS,MANUAL_LIMITS,manualFormLinks,manualStatusLabel,reviewOverdue,type ManualFormLink,type ManualPage,type ManualVersion} from '../../shared/haccp-manual';
+import {CCP_FIELDS,MANUAL_FORM_LINKS,MANUAL_LIMITS,READ_BY_LABELS,manualFormLinks,manualStatusLabel,mustRead,reviewOverdue,type CcpRow,type ManualBranchNote,type ManualFormLink,type ManualPage,type ManualReadBy,type ManualSettings,type ManualVersion} from '../../shared/haccp-manual';
+import {manualHtml} from '../../shared/manual-format';
+import {ApproveChapter,BranchSection,CcpEditor,CcpTable,Comments,FormatBar,ManualSettingsModal,ManualText,ReadStatus,Reviews,SignBox} from './KitchenManualExtras';
 import {SUGGESTION_LIMITS,applyReplacement,diffChanged,diffText,limitsCheck,openSuggestions,pageSuggestions,suggestedReplacement,type DiffPart,type LimitRow,type ManualSuggestion} from '../../shared/haccp-manual-tools';
 import type {Recording} from './KitchenPages';
 
@@ -10,22 +12,26 @@ const ukDate = (d:string) => d?new Date(`${d}T12:00:00Z`).toLocaleDateString('en
 const escapeHtml = (s:string) => s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 
 /** The company HACCP manual: editable pages, each linked to the HACCP forms that keep its records. */
-export function HaccpManual({go,onRecord,canRecord,hasProbe,setup,branchName}:{go:Go;onRecord:(r:Recording)=>void;canRecord:boolean;hasProbe:boolean;setup?:KitchenSetupData;branchName?:string}){
- const [data,setData]=useState<{pages:ManualPage[];canEdit:boolean;canApprove:boolean}|null>(null),[version,setVersion]=useState(0);
+export function HaccpManual({go,onRecord,canRecord,hasProbe,setup,branchId='',branchName=''}:{go:Go;onRecord:(r:Recording)=>void;canRecord:boolean;hasProbe:boolean;setup?:KitchenSetupData;branchId?:string;branchName?:string}){
+ const [data,setData]=useState<{pages:ManualPage[];canEdit:boolean;canApprove:boolean;canComment?:boolean;settings?:ManualSettings;role?:string;signed?:Record<string,number>}|null>(null),[version,setVersion]=useState(0);
+ const [branch,setBranch]=useState<{notes:ManualBranchNote[];canEdit:boolean;canApprove:boolean}|null>(null),[branchVersion,setBranchVersion]=useState(0),branchLoad=useAction();
+ const [reviews,setReviews]=useState(false),[settingsOpen,setSettingsOpen]=useState(false),[chapterApprove,setChapterApprove]=useState(''),[readStatus,setReadStatus]=useState<ManualPage|null>(null),[toSignOnly,setToSignOnly]=useState(false);
  const [selected,setSelected]=useState(''),[query,setQuery]=useState(''),[editing,setEditing]=useState<ManualPage|'new'|null>(null),[approving,setApproving]=useState<ManualPage|null>(null),[history,setHistory]=useState<ManualPage|null>(null);
  const [printing,setPrinting]=useState(false),[checking,setChecking]=useState(false);
  const load=useAction(),start=useAction();
  useEffect(()=>{void load.run(async()=>setData(await ks({action:'ks-manual-list'})),'');},[version]);
+ useEffect(()=>{if(branchId)void branchLoad.run(async()=>setBranch(await ks({action:'ks-manual-branch-notes',branchId})),'');},[branchId,branchVersion]);
  const day=today();
+ const needsSign=(p:ManualPage)=>!p.archived&&p.approvedVersion>0&&mustRead(p.readBy,data?.role||'')&&(data?.signed?.[p.id]||0)<p.approvedVersion;
  const pages=useMemo(()=>{
-  const q=query.trim().toLowerCase(),all=(data?.pages||[]);
-  return q?all.filter(p=>`${p.title}\n${p.chapter}\n${p.body}`.toLowerCase().includes(q)):all;
- },[data,query]);
+  const q=query.trim().toLowerCase(),all=(data?.pages||[]).filter(p=>!toSignOnly||needsSign(p));
+  return q?all.filter(p=>`${p.title}\n${p.chapter}\n${p.body}\n${(p.ccps||[]).map(r=>Object.values(r).join(' ')).join('\n')}`.toLowerCase().includes(q)):all;
+ },[data,query,toSignOnly]);
  const live=(data?.pages||[]).filter(p=>!p.archived);
  const page=pages.find(p=>p.id===selected)||pages[0];
  const chapters=[...new Set(pages.map(p=>p.chapter))];
  const approved=live.filter(p=>p.status==='APPROVED').length,due=live.filter(p=>reviewOverdue(p,day)).length;
- const todo=live.reduce((n,p)=>n+openSuggestions(pageSuggestions(p)).length,0);
+ const todo=live.reduce((n,p)=>n+openSuggestions(pageSuggestions(p)).length,0),toSign=live.filter(needsSign).length;
 
  const openLink=(l:ManualFormLink)=>{
   const process:Partial<Record<ManualFormLink,'COOKING'|'REHEATING'|'HOT_HOLDING'|'RICE_PH'|'PROBE_CALIBRATION'|'PH_CALIBRATION'|'PARASITE_FREEZE'>>={cooking:'COOKING',reheating:'REHEATING','hot-holding':'HOT_HOLDING',rice:'RICE_PH',probe:'PROBE_CALIBRATION','ph-meter':'PH_CALIBRATION',parasite:'PARASITE_FREEZE'};
@@ -43,14 +49,15 @@ export function HaccpManual({go,onRecord,canRecord,hasProbe,setup,branchName}:{g
 
  const suggestions=page?pageSuggestions(page):[],open=openSuggestions(suggestions);
  return <Panel title="HACCP manual" subtitle={`${approved} of ${live.length} pages approved${due?` · ${due} past their review date`:''}${data.canEdit&&todo?` · ${todo} suggested updates to do`:''}. Approving a page does not approve the limits used by the forms.`}
-  action={<div className="h-actions">{data.canEdit&&setup&&<Button variant="secondary" onClick={()=>setChecking(true)}>Limits check</Button>}<Button variant="secondary" onClick={()=>setPrinting(true)}>Print or save PDF</Button>{data.canEdit&&<Button onClick={()=>setEditing('new')}>Add page</Button>}</div>}>
+  action={<div className="h-actions">{data.canEdit&&<Button variant="secondary" onClick={()=>setReviews(true)}>Reviews</Button>}{data.canEdit&&setup&&<Button variant="secondary" onClick={()=>setChecking(true)}>Limits check</Button>}{data.canEdit&&data.settings&&<Button variant="quiet" onClick={()=>setSettingsOpen(true)}>Settings</Button>}<Button variant="secondary" onClick={()=>setPrinting(true)}>Print or save PDF</Button>{data.canEdit&&<Button onClick={()=>setEditing('new')}>Add page</Button>}</div>}>
   <div className="ks-pad">{start.feedback}{load.feedback}
+   {(toSign>0||toSignOnly)&&<div className="h-notice ks-sign" role="status"><strong>{toSign} page{toSign===1?'':'s'} to read and sign.</strong> <label className="h-check"><input type="checkbox" checked={toSignOnly} onChange={e=>setToSignOnly(e.target.checked)}/> Show only these</label></div>}
    <Field label="Search the manual"><input type="search" value={query} placeholder="For example pH, salmon, 63°C, allergens" onChange={e=>setQuery(e.target.value)}/></Field>
    {!pages.length?<Empty title="No pages match">Try another word.</Empty>:<div className="ks-manual">
     <nav className="ks-manual-index" aria-label="Manual pages">{chapters.map(c=><div key={c}><h3>{c}</h3><ul>{pages.filter(p=>p.chapter===c).map(p=><li key={p.id}>
      <button className={p.id===page?.id?'active':''} aria-current={p.id===page?.id?'page':undefined} onClick={()=>setSelected(p.id)}>
       <span>{p.title}</span>
-      {p.archived?<Tag>Archived</Tag>:p.status==='APPROVED'?(reviewOverdue(p,day)?<Tag tone="amber">Review due</Tag>:<Tag tone="green">Approved</Tag>):<Tag tone="amber">Draft</Tag>}
+      {needsSign(p)?<Tag tone="amber">To sign</Tag>:p.archived?<Tag>Archived</Tag>:p.status==='APPROVED'?(reviewOverdue(p,day)?<Tag tone="amber">Review due</Tag>:<Tag tone="green">Approved</Tag>):<Tag tone="amber">Draft</Tag>}
      </button></li>)}</ul></div>)}</nav>
     {page&&<article className="ks-manual-page">
      <small className="h-muted">{page.chapter}{page.sourcePages.length?` · original manual page ${page.sourcePages.join(', ')}`:''}</small>
@@ -69,20 +76,31 @@ export function HaccpManual({go,onRecord,canRecord,hasProbe,setup,branchName}:{g
       </li>)}</ul>
       {open.length>0&&<Button variant="secondary" onClick={()=>setEditing(page)}>Work through these</Button>}
      </details>}
-     <div className="ks-manual-body">{page.body||<span className="h-muted">This page has no text yet.</span>}</div>
+     {mustRead(page.readBy,data.role||'')&&!page.archived&&<SignBox page={page} signed={data.signed?.[page.id]||0} onSigned={()=>setVersion(v=>v+1)}/>}
+     {page.body?<ManualText text={page.body}/>:<div className="ks-manual-body"><span className="h-muted">This page has no text yet.</span></div>}
+     <CcpTable rows={page.ccps||[]} onOpen={openLink} disabled={linkDisabled}/>
+     {branchId&&branch&&<BranchSection page={page} branchId={branchId} branchName={branchName} note={branch.notes.find(n=>n.pageId===page.id)} canEdit={branch.canEdit} canApprove={branch.canApprove} onChanged={()=>setBranchVersion(v=>v+1)}/>}
+     {branchLoad.error&&branchLoad.feedback}
      <div className="h-actions">
       {data.canEdit&&<Button variant="secondary" onClick={()=>setEditing(page)}>Edit page</Button>}
+      {data.canApprove&&data.pages.filter(p=>p.chapter===page.chapter&&p.status!=='APPROVED'&&!p.archived).length>1&&<Button variant="secondary" onClick={()=>setChapterApprove(page.chapter)}>Approve this chapter</Button>}
+      {data.canEdit&&page.readBy&&<Button variant="quiet" onClick={()=>setReadStatus(page)}>Who has signed</Button>}
       {data.canApprove&&page.status!=='APPROVED'&&!page.archived&&<Button onClick={()=>setApproving(page)}>Check changes and approve version {page.version}</Button>}
       {data.canApprove&&page.status==='APPROVED'&&reviewOverdue(page,day)&&<Button variant="secondary" onClick={()=>setEditing(page)}>Review and save a new version</Button>}
       <Button variant="quiet" onClick={()=>setHistory(page)}>Version history</Button>
      </div>
+     {data.canComment&&<Comments key={page.id} page={page}/>}
     </article>}
    </div>}
   </div>
   {editing&&<EditPage page={editing==='new'?undefined:editing} chapters={[...new Set(data.pages.map(p=>p.chapter))]} onClose={()=>setEditing(null)} onSaved={p=>{setEditing(null);setSelected(p.id);setVersion(v=>v+1);}}/>}
   {approving&&<ApprovePage page={approving} onClose={()=>setApproving(null)} onSaved={()=>{setApproving(null);setVersion(v=>v+1);}}/>}
   {history&&<History page={history} onClose={()=>setHistory(null)}/>}
-  {printing&&<PrintManual pages={live} onClose={()=>setPrinting(false)}/>}
+  {printing&&<PrintManual pages={live} branchName={branchName} branchNotes={branch?.notes||[]} onClose={()=>setPrinting(false)}/>}
+  {reviews&&<Reviews pages={live} onClose={()=>setReviews(false)} onOpenPage={id=>{setReviews(false);setQuery('');setSelected(id);}}/>}
+  {settingsOpen&&data.settings&&<ManualSettingsModal settings={data.settings} onClose={()=>setSettingsOpen(false)} onSaved={()=>{setSettingsOpen(false);setVersion(v=>v+1);}}/>}
+  {chapterApprove&&<ApproveChapter chapter={chapterApprove} pages={data.pages.filter(p=>p.chapter===chapterApprove)} onClose={()=>setChapterApprove('')} onSaved={()=>{setChapterApprove('');setVersion(v=>v+1);}}/>}
+  {readStatus&&<ReadStatus page={readStatus} onClose={()=>setReadStatus(null)}/>}
   {checking&&setup&&<LimitsCheck pages={live} setup={setup} branchName={branchName||''} onOpen={id=>{setChecking(false);setQuery('');setSelected(id);}} onClose={()=>setChecking(false)}/>}
  </Panel>;
 }
@@ -99,6 +117,17 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
  const [links,setLinks]=useState<ManualFormLink[]>(page?.links||[]),[reviewDue,setReviewDue]=useState(page?.reviewDue||''),[order,setOrder]=useState(String(page?.order??''));
  const [items,setItems]=useState<ManualSuggestion[]>(()=>page?pageSuggestions(page):[]),[skipping,setSkipping]=useState(''),[skipNote,setSkipNote]=useState(''),[added,setAdded]=useState('');
  const [reason,setReason]=useState(''),[showChanges,setShowChanges]=useState(false),[tip,setTip]=useState('');
+ const [ccps,setCcps]=useState<CcpRow[]>(page?.ccps||[]),[readBy,setReadBy]=useState<ManualReadBy>(page?.readBy||''),[confirmClose,setConfirmClose]=useState(false);
+ // Autosave on this device, so a lost connection or a closed tab doesn't lose the work.
+ const draftKey=`htos-manual-draft-${page?.id||'new'}`;
+ const [restore,setRestore]=useState<any>(()=>{try{const d=JSON.parse(localStorage.getItem(draftKey)||'null');return d&&d.baseVersion===(page?.version||0)&&(d.body!==(page?.body||'')||d.title!==(page?.title||''))?d:null;}catch{return null;}});
+ const snapshot={chapter,title,body,ccps,items,reason,readBy,links,reviewDue,order};
+ const dirty=JSON.stringify(snapshot)!==JSON.stringify({chapter:page?.chapter||chapters[0]||'',title:page?.title||'',body:page?.body||'',ccps:page?.ccps||[],items:page?pageSuggestions(page):[],reason:'',readBy:page?.readBy||'',links:page?.links||[],reviewDue:page?.reviewDue||'',order:String(page?.order??'')});
+ useEffect(()=>{if(!dirty||restore)return;const t=setTimeout(()=>{try{localStorage.setItem(draftKey,JSON.stringify({...snapshot,baseVersion:page?.version||0,at:new Date().toISOString()}));}catch{/* storage full or blocked: nothing to do */}},800);return()=>clearTimeout(t);});
+ useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
+ const forget=()=>{try{localStorage.removeItem(draftKey);}catch{/* ignore */}};
+ const close=()=>{if(dirty&&!confirmClose){setConfirmClose(true);return;}forget();onClose();};
+ const doRestore=()=>{const d=restore;setChapter(d.chapter);setTitle(d.title);setBody(d.body);setCcps(d.ccps||[]);setItems(d.items||[]);setReason(d.reason||'');setReadBy(d.readBy||'');setLinks(d.links||[]);setReviewDue(d.reviewDue||'');setOrder(d.order||'');setRestore(null);};
  const text=useRef<HTMLTextAreaElement>(null),cursorSet=useRef(false);
  const original=page?.body||'',changed=body!==original||title!==(page?.title||'')||chapter!==(page?.chapter||'');
  const setItem=(id:string,patch:Partial<ManualSuggestion>)=>setItems(list=>list.map(s=>s.id===id?{...s,...patch}:s));
@@ -117,12 +146,13 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
  };
  const save=(e:React.FormEvent,archived=page?.archived||false)=>{e.preventDefault();void action.run(async()=>{
   const r=await ks({action:'ks-manual-save',requestId,expectedVersion:page?.version||0,page:{id:page?.id,chapter,title,body,links,reviewDue,order,archived,
-   suggestions:items.map(({id,text,status,note})=>({id,text,status,note})),changeReason:reason.trim()||(archived!==(page?.archived||false)?(archived?'Archived':'Restored'):'')}});
-  onSaved(r.page);
+   suggestions:items.map(({id,text,status,note})=>({id,text,status,note})),ccps,readBy,changeReason:reason.trim()||(archived!==(page?.archived||false)?(archived?'Archived':'Restored'):'')}});
+  forget();onSaved(r.page);
  },'Saved.');};
  const skip=(id:string)=>{if(!skipNote.trim())return;setItem(id,{status:'SKIPPED',note:skipNote.trim().slice(0,SUGGESTION_LIMITS.note)});setSkipping('');setSkipNote('');};
  const openCount=openSuggestions(items).length;
- return <Modal wide title={page?`Edit: ${page.title}`:'Add a manual page'} onClose={onClose}><form onSubmit={save}>
+ return <Modal wide title={page?`Edit: ${page.title}`:'Add a manual page'} onClose={close}><form onSubmit={save}>
+  {restore&&<div className="h-notice" role="status">You have unsaved changes to this page from {ukDateTime(restore.at)} on this device. <span className="h-actions"><Button type="button" variant="secondary" onClick={doRestore}>Restore them</Button><Button type="button" variant="quiet" onClick={()=>{forget();setRestore(null);}}>Discard</Button></span></div>}
   <div className="h-form-grid">
    <Field label="Chapter"><input required list="ks-manual-chapters" maxLength={MANUAL_LIMITS.chapter} value={chapter} onChange={e=>setChapter(e.target.value)}/><datalist id="ks-manual-chapters">{chapters.map(c=><option key={c} value={c}/>)}</datalist></Field>
    <Field label="Title"><input required maxLength={MANUAL_LIMITS.title} value={title} onChange={e=>setTitle(e.target.value)}/></Field>
@@ -131,6 +161,7 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
   </div>
   <div className={items.length?'ks-edit-split':''}>
    <div>
+    <FormatBar area={text} value={body} onChange={setBody}/>
     <Field label="Page text"><textarea ref={text} rows={20} onSelect={()=>{cursorSet.current=true;}} maxLength={MANUAL_LIMITS.body} value={body} onChange={e=>setBody(e.target.value)}/></Field>
     {tip&&<p className="h-muted" role="status">{tip}</p>}
     {page&&<Button type="button" variant="quiet" onClick={()=>setShowChanges(v=>!v)}>{showChanges?'Hide my changes':'Show my changes'}</Button>}
@@ -155,6 +186,8 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
   </div>
   {!items.length&&<div className="ks-suggest-add"><input aria-label="Add a suggested update" placeholder="Add something still to do on this page (optional)" maxLength={SUGGESTION_LIMITS.text} value={added} onChange={e=>setAdded(e.target.value)}/>
    <Button type="button" variant="quiet" disabled={!added.trim()} onClick={()=>{setItems([{id:`n${Date.now().toString(36)}`,text:added.trim(),status:'OPEN',note:'',byName:'',at:''}]);setAdded('');}}>Add</Button></div>}
+  <CcpEditor rows={ccps} onChange={setCcps}/>
+  <Field label="Who must read and sign this page" hint="Once approved, these people see it on their reading list and sign it on their phone. They sign again after each new approved version."><select value={readBy} onChange={e=>setReadBy(e.target.value as ManualReadBy)}>{(Object.keys(READ_BY_LABELS) as ManualReadBy[]).map(k=><option key={k} value={k}>{READ_BY_LABELS[k]}</option>)}</select></Field>
   <fieldset className="ks-section"><legend>Records for this page</legend>
    {manualFormLinks.map(l=><label key={l} className="h-check"><input type="checkbox" checked={links.includes(l)} onChange={e=>setLinks(s=>e.target.checked?[...s,l]:s.filter(x=>x!==l))}/> {MANUAL_FORM_LINKS[l].label}</label>)}</fieldset>
   {page&&<Field label="Why did you change this page?" hint="This goes in the change log and is shown to whoever approves it."><input required maxLength={MANUAL_LIMITS.reason} value={reason} placeholder={autoReason()||'For example: hot holding changed to 63°C to match the law'} onFocus={()=>{if(!reason&&autoReason())setReason(autoReason());}} onChange={e=>setReason(e.target.value)}/></Field>}
@@ -162,7 +195,8 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
   {action.feedback}
   <div className="h-dialog-foot">
    {page&&<Button type="button" variant="quiet" onClick={e=>save(e as any,!page.archived)}>{page.archived?'Restore page':'Archive page'}</Button>}
-   <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Save draft</Button></div>
+   <Button type="button" variant="secondary" onClick={close}>{confirmClose?'Close without saving':'Cancel'}</Button><Button type="submit" busy={action.busy}>Save draft</Button></div>
+  {confirmClose&&<p className="h-notice" role="alert">You have changes that are not saved. Press “Close without saving” to lose them, or Save draft to keep them. A copy is kept on this device for now.</p>}
  </form></Modal>;
 }
 
@@ -181,7 +215,8 @@ function ApprovePage({page,onClose,onSaved}:{page:ManualPage;onClose:()=>void;on
   <h3 className="ks-subhead">{page.approvedVersion?`What changed since approved version ${page.approvedVersion}`:'Page wording'}</h3>
   {page.approvedVersion?(before==null?(load.error?load.feedback:<p role="status">Loading the approved wording…</p>)
    :<>{(page.approvedTitle&&page.approvedTitle!==page.title)&&<p>Title: <del>{page.approvedTitle}</del> <ins>{page.title}</ins></p>}<DiffView parts={diffText(before,page.body)}/><p className="h-muted">Added words are underlined in green. Removed words are struck through in red.</p></>)
-   :<><p className="h-muted">This page has never been approved, so all of it is new. Read the whole page below.</p><div className="ks-manual-body ks-approve-body">{page.body}</div></>}
+   :<><p className="h-muted">This page has never been approved, so all of it is new. Read the whole page below.</p><div className="ks-approve-body"><ManualText text={page.body}/></div></>}
+  <CcpTable rows={page.ccps||[]}/>
   {open.length>0&&<div className="h-notice" role="status">{open.length} suggested update{open.length===1?' is':'s are'} still to do on this page. Approve only if you are happy with the page as it is.</div>}
   <p className="h-muted">Approving the page does not set or approve the limits used by the record forms. Set those in Branch settings, and use Limits check to compare them.</p>
   <Field label="Next review date"><input type="date" required value={reviewDue} onChange={e=>setReviewDue(e.target.value)}/></Field>
@@ -205,7 +240,7 @@ function History({page,onClose}:{page:ManualPage;onClose:()=>void}){
 }
 
 /** Builds the printable manual: cover, contents, one numbered section per page with its document control details, and the change log. */
-export function manualPrintHtml(pages:ManualPage[], mode:'approved'|'all', printedAt:Date){
+export function manualPrintHtml(pages:ManualPage[], mode:'approved'|'all', printedAt:Date, branch?:{name:string;notes:ManualBranchNote[]}){
  const when=(iso:string)=>new Date(iso).toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
  const printed=printedAt.toLocaleString('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
  const list=pages.map(p=>{
@@ -217,6 +252,8 @@ export function manualPrintHtml(pages:ManualPage[], mode:'approved'|'all', print
  const left=mode==='approved'?pages.filter(p=>!list.some(x=>x.p.id===p.id)):[];
  const n=list.length,approvedCount=pages.filter(p=>p.approvedVersion>0).length;
  const changes=pages.flatMap(p=>(p.changeLog||[]).map(c=>({...c,title:p.title}))).sort((a,b)=>b.approvedAt.localeCompare(a.approvedAt));
+ const ccpHtml=(rows:CcpRow[])=>rows.length?`<table class="tbl"><caption>Critical control points</caption><tr>${CCP_FIELDS.map(f=>`<th>${escapeHtml(f.label)}</th>`).join('')}<th>Record</th></tr>${rows.map(r=>`<tr>${CCP_FIELDS.map(f=>`<td>${escapeHtml(r[f.key]||'—')}</td>`).join('')}<td>${r.record?escapeHtml(MANUAL_FORM_LINKS[r.record].label):'—'}</td></tr>`).join('')}</table>`:'';
+ const branchHtml=(id:string)=>{const n=branch?.notes.find(b=>b.pageId===id),t=mode==='approved'?n?.approvedText:n?.text;return n&&t?`<div class="branch"><h3>${escapeHtml(branch!.name)} only${mode==='all'&&n.status!=='APPROVED'?' (draft)':''}</h3>${manualHtml(t)}</div>`:'';};
  const meta=(x:typeof list[number])=>{const p=x.p;return `<table class="ctl"><tr><th>Section</th><td>${list.indexOf(x)+1} of ${n}</td><th>Version</th><td>${x.version}${x.draft?' (draft, not approved)':''}</td></tr>
   <tr><th>Approved by</th><td>${x.draft?'Not approved yet':escapeHtml(p.approvedByName||'')}</td><th>Approved on</th><td>${x.draft||!p.approvedAt?'—':escapeHtml(when(p.approvedAt))}</td></tr>
   <tr><th>Next review</th><td>${p.reviewDue?escapeHtml(ukDate(p.reviewDue)):'—'}</td><th>Records in HTOS</th><td>${p.links.length?p.links.map(l=>escapeHtml(MANUAL_FORM_LINKS[l]?.label||l)).join(', '):'—'}</td></tr></table>`;};
@@ -227,26 +264,31 @@ export function manualPrintHtml(pages:ManualPage[], mode:'approved'|'all', print
   .draft-mark{position:absolute;top:140px;left:0;right:0;text-align:center;font-size:80pt;font-weight:800;color:rgba(200,0,0,.12);transform:rotate(-24deg);pointer-events:none}
   .draft-banner{border:2px solid #c00;color:#c00;padding:4px 8px;font-weight:700;display:inline-block;margin-bottom:6px}
   .foot{position:fixed;bottom:0;left:0;right:0;font-size:8pt;color:#555;text-align:center;padding:4px;background:#fff}
+  .body p.ln{margin:0}.body .gap{height:.7em}.body h3{font-size:13pt;margin:12px 0 4px}.body h4{font-size:11.5pt;margin:10px 0 4px}
+  .tbl{width:100%;border-collapse:collapse;font-size:9pt;margin:10px 0}.tbl th,.tbl td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}.tbl th{background:#f2f2f2}.tbl caption{text-align:left;font-weight:700;padding:4px 0}
+  .branch{border:1px solid #bbb;border-radius:6px;padding:6px 10px;margin-top:12px}.branch h3{font-size:11pt;margin:2px 0 6px}
   .log{width:100%;border-collapse:collapse;font-size:9pt}.log th,.log td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}</style></head><body>
   <div class="foot">HACCP Food Safety Manual · printed ${escapeHtml(printed)} from HTOS HACCP · Uncontrolled when printed: the current version is always the one in HTOS</div>
   <div class="cover"><h1>HACCP Food Safety Manual</h1><p>${mode==='approved'?'Approved wording only':'All pages, including drafts that are not approved yet'}</p>
    <p class="muted">${approvedCount} of ${pages.length} pages have an approved version · printed ${escapeHtml(printed)}</p>
    ${left.length?`<p class="muted">Left out because they have no approved version yet: ${left.map(p=>escapeHtml(p.title)).join(', ')}.</p>`:''}</div>
   <section><h2>Contents</h2><ol class="toc">${list.map(x=>`<li>${escapeHtml(x.chapter)}: ${escapeHtml(x.title)}${x.draft?' (draft)':''}</li>`).join('')}</ol></section>
-  ${list.map((x,i)=>`<section>${x.draft?'<div class="draft-mark" aria-hidden="true">DRAFT</div><div class="draft-banner">DRAFT: not approved</div>':''}<small>Section ${i+1} of ${n} · ${escapeHtml(x.chapter)}</small><h2>${escapeHtml(x.title)}</h2>${meta(x)}<pre>${escapeHtml(x.body)}</pre></section>`).join('')}
+  ${list.map((x,i)=>`<section>${x.draft?'<div class="draft-mark" aria-hidden="true">DRAFT</div><div class="draft-banner">DRAFT: not approved</div>':''}<small>Section ${i+1} of ${n} · ${escapeHtml(x.chapter)}</small><h2>${escapeHtml(x.title)}</h2>${meta(x)}<div class="body">${manualHtml(x.body)}</div>${ccpHtml(x.p.ccps||[])}${branchHtml(x.p.id)}</section>`).join('')}
   <section><h2>Change log</h2>${changes.length?`<table class="log"><tr><th>Approved</th><th>Page</th><th>Version</th><th>Approved by</th><th>What changed</th></tr>${changes.map(c=>`<tr><td>${escapeHtml(when(c.approvedAt))}</td><td>${escapeHtml(c.title)}</td><td>${c.version}</td><td>${escapeHtml(c.approvedByName)}</td><td>${c.reasons.map(escapeHtml).join('<br>')||'—'}</td></tr>`).join('')}</table>`:'<p class="muted">No pages have been approved yet.</p>'}</section>
   </body></html>`;
 }
 
-function PrintManual({pages,onClose}:{pages:ManualPage[];onClose:()=>void}){
+function PrintManual({pages,branchName,branchNotes,onClose}:{pages:ManualPage[];branchName:string;branchNotes:ManualBranchNote[];onClose:()=>void}){
+ const [withBranch,setWithBranch]=useState(false);
  const anyApproved=pages.some(p=>p.approvedVersion>0);
  const [mode,setMode]=useState<'approved'|'all'>(anyApproved?'approved':'all');
- const print=()=>{const w=window.open('','_blank');if(!w)return;w.document.write(manualPrintHtml(pages,mode,new Date()));w.document.close();w.focus();w.print();onClose();};
+ const print=()=>{const w=window.open('','_blank');if(!w)return;w.document.write(manualPrintHtml(pages,mode,new Date(),withBranch?{name:branchName,notes:branchNotes}:undefined));w.document.close();w.focus();w.print();onClose();};
  return <Modal title="Print or save the manual" onClose={onClose}>
   <fieldset className="ks-section"><legend>What to print</legend>
    <label className="h-check"><input type="radio" name="ks-print" disabled={!anyApproved} checked={mode==='approved'} onChange={()=>setMode('approved')}/> Approved manual: the last approved wording of each page{!anyApproved&&' (no pages approved yet)'}</label>
    <label className="h-check"><input type="radio" name="ks-print" checked={mode==='all'} onChange={()=>setMode('all')}/> Everything, with unapproved pages marked DRAFT</label>
   </fieldset>
+  {branchName&&branchNotes.length>0&&<label className="h-check"><input type="checkbox" checked={withBranch} onChange={e=>setWithBranch(e.target.checked)}/> Include the {branchName} branch sections</label>}
   <p className="h-muted">Includes a cover, contents, version and approval details on every section, and a change log. Every printed page says it is uncontrolled when printed. Choose “Save as PDF” in the print window to keep a copy.</p>
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="button" onClick={print}>Print</Button></div>
  </Modal>;

@@ -1,5 +1,5 @@
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
-import {MANUAL_EDITOR_ROLES,MANUAL_LIMITS,manualFormLinks,type ManualFormLink,type ManualPage} from '../shared/haccp-manual.ts';
+import {BRANCH_NOTE_LIMIT,CCP_FIELDS,CCP_LIMITS,COMMENT_LIMIT,MANUAL_EDITOR_ROLES,MANUAL_LIMITS,REVIEW_LIMITS,REVIEW_QUESTIONS,REVIEW_TRIGGERS,manualFormLinks,mustRead,type CcpRow,type ManualBranchNote,type ManualComment,type ManualFormLink,type ManualPage,type ManualReadBy,type ManualReview,type ManualSettings,type ReviewTrigger} from '../shared/haccp-manual.ts';
 import {STARTER_MANUAL} from '../shared/haccp-manual-starter.ts';
 import {SUGGESTION_LIMITS,pageSuggestions,splitSuggestions,suggestionStatuses,suggestionsToNotes,type ManualSuggestion} from '../shared/haccp-manual-tools.ts';
 import type {Firestore, Transaction} from 'firebase-admin/firestore';
@@ -16,7 +16,7 @@ import {
 // Kitchen Safety records live in server-only collections (Firestore rules deny all client access).
 // Every write goes through this service so records stay immutable and branch-scoped.
 export class KitchenError extends Error { status:number; constructor(message:string, status=400){super(message);this.status=status;} }
-const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos',manual:'ks_manual',manualVersions:'ks_manual_versions'};
+const C = {equipment:'ks_equipment',checklists:'ks_checklists',versions:'ks_checklist_versions',records:'ks_records',actions:'ks_actions',reviews:'ks_reviews',storage:'ks_product_storage',settings:'ks_settings',cooling:'ks_cooling',documents:'ks_documents',files:'ks_document_files',photos:'ks_record_photos',manual:'ks_manual',manualVersions:'ks_manual_versions',manualReviews:'ks_manual_reviews',manualReads:'ks_manual_reads',manualBranch:'ks_manual_branch',manualComments:'ks_manual_comments'};
 type Ctx = {db:Firestore;tx:Transaction;uid:string;user:AuthenticatedUser;roles:Record<string,string[]>;name:string;now:string;audits:any[];photos?:unknown};
 
 const idPattern = /^[A-Za-z0-9_-]{1,80}$/;
@@ -888,6 +888,7 @@ async function manualSave(ctx:Ctx, body:any) {
     approvedVersion:current?.approvedVersion||0,approvedAt:current?.approvedAt||'',approvedByName:current?.approvedByName||'',
     reviewDue:reviewDate(input.reviewDue),sourcePages:current?.sourcePages||[],
     approvedChapter:current?.approvedChapter||'',approvedTitle:current?.approvedTitle||'',approvedBody:current?.approvedBody||'',changeLog:current?.changeLog||[],
+    ccps:input.ccps==null?(current?.ccps||[]):ccpRows(input.ccps),readBy:readByValue(input.readBy??current?.readBy),updatedById:ctx.uid,
   };
   writeManual(ctx,page,!current);
   audit(ctx,current?'KS_MANUAL_PAGE_CHANGED':'KS_MANUAL_PAGE_ADDED',id,'',{title:page.title,version:page.version,archived:page.archived});
@@ -916,28 +917,234 @@ function manualSuggestions(ctx:Ctx, input:any, current?:ManualPage):ManualSugges
     return {id,text:itemText,status,note,byName:changed?ctx.name:old.byName,at:changed?ctx.now:old.at};
   });
 }
-async function manualApprove(ctx:Ctx, body:any) {
-  manualEditor(ctx);
-  const id = ksId(body.id,'Manual page');
+function ccpRows(value:unknown):CcpRow[] {
+  if (!Array.isArray(value) || value.length>CCP_LIMITS.rows) throw new KitchenError(`Keep the CCP table to ${CCP_LIMITS.rows} rows or fewer.`);
+  const seen = new Set<string>();
+  return value.map((r:any)=>{
+    const id = String(r?.id||'');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || seen.has(id)) throw new KitchenError('CCP row reference is invalid.');
+    seen.add(id);
+    const record = r.record ? String(r.record) : '';
+    if (record && !manualFormLinks.includes(record as ManualFormLink)) throw new KitchenError('Choose CCP records from the list.');
+    const row:any = {id,record};
+    for (const f of CCP_FIELDS) row[f.key] = text(r[f.key],`CCP ${f.label.toLowerCase()}`,CCP_LIMITS.field);
+    if (!row.step) throw new KitchenError('Each CCP row needs a step.');
+    return row as CcpRow;
+  });
+}
+function readByValue(value:unknown):ManualReadBy {
+  if (value==null || value==='') return '';
+  if (value!=='ALL' && value!=='MANAGERS') throw new KitchenError('Choose who must read this page.');
+  return value;
+}
+async function manualSettings(ctx:Ctx):Promise<ManualSettings> {
+  const d = (await ctx.tx.get(ctx.db.doc(`${C.settings}/manual`))).data();
+  return {twoPerson:d?.twoPerson===true,version:d?.version||0,updatedAt:d?.updatedAt||'',updatedByName:d?.updatedByName||''};
+}
+/** Reads for one approval. Every read happens before any write, as Firestore transactions need. */
+async function prepareApproval(ctx:Ctx, item:any, reviewDue:string, settings:ManualSettings):Promise<ManualPage> {
+  const id = ksId(item.id,'Manual page');
   const snap = await ctx.tx.get(ctx.db.doc(`${C.manual}/${id}`));
   const current = snap.exists ? {...snap.data(),id} as ManualPage : undefined;
   if (!current) throw new KitchenError('Manual page not found.',404);
-  if (current.version!==Number(body.expectedVersion)) throw new KitchenError('This page changed since you opened it. Read the latest version before approving.',409);
-  if (current.status==='APPROVED') throw new KitchenError('This version is already approved.',409);
-  if (current.archived) throw new KitchenError('Restore this page before approving it.');
-  const reviewDue = reviewDate(body.reviewDue);
-  if (!reviewDue || reviewDue<=ctx.now.slice(0,10)) throw new KitchenError('Set a next review date in the future.');
+  if (current.version!==Number(item.expectedVersion)) throw new KitchenError(`“${current.title}” changed since you opened it. Read the latest version before approving.`,409);
+  if (current.status==='APPROVED') throw new KitchenError(`“${current.title}” is already approved.`,409);
+  if (current.archived) throw new KitchenError(`Restore “${current.title}” before approving it.`);
+  if (settings.twoPerson && current.updatedById===ctx.uid) throw new KitchenError(`You wrote the latest change to “${current.title}”. Someone else must approve it.`,403);
   // Reasons given for every version since the last sign-off go into the change log.
   const saved = await ctx.tx.get(ctx.db.collection(C.manualVersions).where('pageId','==',id).limit(200));
   const reasons = saved.docs.map(d=>d.data() as ManualPage).filter(v=>v.version>(current.approvedVersion||0)&&v.version<=current.version)
     .sort((a,b)=>a.version-b.version).map(v=>String(v.changeReason||'').trim()).filter(Boolean);
   const changeLog = [...(current.changeLog||[]),{version:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reasons:[...new Set(reasons)].slice(0,20)}].slice(-MANUAL_LIMITS.changeLog);
-  const page:ManualPage = {...current,status:'APPROVED',approvedVersion:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reviewDue,
+  return {...current,status:'APPROVED',approvedVersion:current.version,approvedAt:ctx.now,approvedByName:ctx.name,reviewDue,
     approvedChapter:current.chapter,approvedTitle:current.title,approvedBody:current.body,changeLog};
+}
+function futureReviewDate(value:unknown, ctx:Ctx) {
+  const reviewDue = reviewDate(value);
+  if (!reviewDue || reviewDue<=ctx.now.slice(0,10)) throw new KitchenError('Set a next review date in the future.');
+  return reviewDue;
+}
+async function manualApprove(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const reviewDue = futureReviewDate(body.reviewDue,ctx);
+  const page = await prepareApproval(ctx,body,reviewDue,await manualSettings(ctx));
   // Approval is recorded on the current page and in the audit log; the version snapshot keeps the text that was approved.
-  ctx.tx.set(ctx.db.doc(`${C.manual}/${id}`),clean(page));
-  audit(ctx,'KS_MANUAL_PAGE_APPROVED',id,'',{title:page.title,version:page.version,reviewDue});
+  ctx.tx.set(ctx.db.doc(`${C.manual}/${page.id}`),clean(page));
+  audit(ctx,'KS_MANUAL_PAGE_APPROVED',page.id,'',{title:page.title,version:page.version,reviewDue});
   return {page};
+}
+/** Sign off several pages of a chapter at once. Each page still gets its own approval and change log entry. */
+async function manualApproveMany(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length || items.length>40) throw new KitchenError('Choose from 1 to 40 pages to approve.');
+  if (new Set(items.map((i:any)=>i?.id)).size!==items.length) throw new KitchenError('Each page can only be approved once.');
+  const reviewDue = futureReviewDate(body.reviewDue,ctx), settings = await manualSettings(ctx);
+  const pages:ManualPage[] = [];
+  for (const item of items) pages.push(await prepareApproval(ctx,item,reviewDue,settings));
+  for (const page of pages) { ctx.tx.set(ctx.db.doc(`${C.manual}/${page.id}`),clean(page)); audit(ctx,'KS_MANUAL_PAGE_APPROVED',page.id,'',{title:page.title,version:page.version,reviewDue,together:pages.length}); }
+  return {pages};
+}
+async function manualSettingsSave(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const current = await manualSettings(ctx);
+  if (current.version!==Number(body.expectedVersion)) throw new KitchenError('These settings changed. Reload and try again.',409);
+  const next:ManualSettings = {twoPerson:body.twoPerson===true,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  ctx.tx.set(ctx.db.doc(`${C.settings}/manual`),clean(next));
+  audit(ctx,'KS_MANUAL_SETTINGS_CHANGED','manual','',{twoPerson:next.twoPerson});
+  return {settings:next};
+}
+
+// ---------- read and sign ----------
+async function manualSign(ctx:Ctx, body:any) {
+  const id = ksId(body.id,'Manual page');
+  const page = (await ctx.tx.get(ctx.db.doc(`${C.manual}/${id}`))).data() as ManualPage|undefined;
+  if (!page || page.archived) throw new KitchenError('Manual page not found.',404);
+  if (!page.approvedVersion) throw new KitchenError('Only approved pages can be signed.');
+  if (Number(body.version)!==page.approvedVersion) throw new KitchenError('A newer approved version of this page is available. Read it before signing.',409);
+  if (!mustRead(page.readBy,String(ctx.user.role||''))) throw new KitchenError('This page is not on your reading list.');
+  const read = {pageId:id,uid:ctx.uid,name:ctx.name,role:String(ctx.user.role||''),version:page.approvedVersion,at:ctx.now};
+  ctx.tx.set(ctx.db.doc(`${C.manualReads}/${id}_${ctx.uid}`),read);
+  audit(ctx,'KS_MANUAL_PAGE_SIGNED',id,'',{title:page.title,version:page.approvedVersion});
+  return {read};
+}
+async function manualReadStatus(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const id = ksId(body.id,'Manual page');
+  const page = (await ctx.tx.get(ctx.db.doc(`${C.manual}/${id}`))).data() as ManualPage|undefined;
+  if (!page) throw new KitchenError('Manual page not found.',404);
+  const reads = (await ctx.tx.get(ctx.db.collection(C.manualReads).where('pageId','==',id).limit(500))).docs.map(d=>d.data());
+  const users = (await ctx.tx.get(ctx.db.collection('users').where('active','==',true).limit(500))).docs
+    .map(d=>({id:d.id,...d.data()} as any)).filter(u=>checkUserActionPermission(u,'view_kitchen_safety',ctx.roles)&&mustRead(page.readBy,String(u.role||'')));
+  return {people:users.map(u=>{const r = reads.find(x=>x.uid===u.id);return {name:String(u.displayName||u.username||'HTOS user'),role:String(u.role||''),signedVersion:r?.version||0,signedAt:r?.at||''};})
+    .sort((a,b)=>a.name.localeCompare(b.name)),approvedVersion:page.approvedVersion||0};
+}
+
+// ---------- reviews ----------
+function reviewEditor(ctx:Ctx) { manualEditor(ctx); }
+async function manualReviews(ctx:Ctx) {
+  manualEditor(ctx);
+  const docs = (await ctx.tx.get(ctx.db.collection(C.manualReviews).limit(200))).docs.map(d=>({...d.data(),id:d.id}) as ManualReview);
+  return {reviews:docs.sort((a,b)=>b.createdAt.localeCompare(a.createdAt))};
+}
+async function manualReviewSave(ctx:Ctx, body:any) {
+  reviewEditor(ctx);
+  const input = body.review||{}, expected = Number(body.expectedVersion);
+  if (!Number.isInteger(expected) || expected<0) throw new KitchenError('Reload the reviews and try again.');
+  const id = expected===0 ? `r_${ksId(body.requestId,'Save')}` : ksId(input.id,'Review');
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.manualReviews}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualReview : undefined;
+  if (expected===0 && current) throw new KitchenError('This review was already saved.',409);
+  if (expected>0 && (!current || current.version!==expected)) throw new KitchenError('Someone else changed this review. Reload it and try again.',409);
+  if (current?.status==='CLOSED') throw new KitchenError('This review is closed.');
+  const trigger = input.trigger as ReviewTrigger;
+  if (!(trigger in REVIEW_TRIGGERS)) throw new KitchenError('Choose why the manual is being reviewed.');
+  const pageIds = [...new Set(Array.isArray(input.pageIds)?input.pageIds:[])].map(v=>ksId(v,'Manual page')).slice(0,300);
+  const answers:Record<string,'YES'|'NO'|'NA'> = {};
+  for (const q of REVIEW_QUESTIONS) { const a = input.answers?.[q.id]; if (a==null||a==='') continue; if (!['YES','NO','NA'].includes(a)) throw new KitchenError('Answer each question yes, no or not applicable.'); answers[q.id] = a; }
+  const items = Array.isArray(input.actions) ? input.actions : [];
+  if (items.length>REVIEW_LIMITS.actions) throw new KitchenError(`Keep actions to ${REVIEW_LIMITS.actions} or fewer.`);
+  const seen = new Set<string>();
+  const actions = items.map((a:any)=>{
+    const aid = String(a?.id||'');
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(aid) || seen.has(aid)) throw new KitchenError('Action reference is invalid.');
+    seen.add(aid);
+    const due = reviewDate(a.due), done = a.done===true, old = current?.actions.find(x=>x.id===aid);
+    const changed = !old || old.done!==done;
+    return {id:aid,text:text(a.text,'Action',REVIEW_LIMITS.action,true),owner:text(a.owner,'Action owner',REVIEW_LIMITS.owner,true),due,done,
+      doneAt:done?(changed?ctx.now:old!.doneAt):'',doneByName:done?(changed?ctx.name:old!.doneByName):''};
+  });
+  const review:ManualReview = {id,trigger,title:text(input.title,'Review title',REVIEW_LIMITS.title,true),details:text(input.details,'What changed',REVIEW_LIMITS.details),pageIds,answers,
+    people:text(input.people,'Who took part',REVIEW_LIMITS.people),findings:text(input.findings,'What the review found',REVIEW_LIMITS.findings),actions,status:'OPEN',
+    createdAt:current?.createdAt||ctx.now,createdByName:current?.createdByName||ctx.name,closedAt:'',closedByName:'',closeNote:'',version:(current?.version||0)+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  if (current) ctx.tx.set(ctx.db.doc(`${C.manualReviews}/${id}`),clean(review)); else ctx.tx.create(ctx.db.doc(`${C.manualReviews}/${id}`),clean(review));
+  audit(ctx,current?'KS_MANUAL_REVIEW_CHANGED':'KS_MANUAL_REVIEW_STARTED',id,'',{trigger,title:review.title});
+  return {review};
+}
+async function manualReviewClose(ctx:Ctx, body:any) {
+  reviewEditor(ctx);
+  const id = ksId(body.id,'Review');
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.manualReviews}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualReview : undefined;
+  if (!current) throw new KitchenError('Review not found.',404);
+  if (current.version!==Number(body.expectedVersion)) throw new KitchenError('Someone else changed this review. Reload it and try again.',409);
+  if (current.status==='CLOSED') throw new KitchenError('This review is already closed.',409);
+  const closeNote = text(body.closeNote,'Closing note',REVIEW_LIMITS.closeNote);
+  if (!current.people) throw new KitchenError('Say who took part before closing the review.');
+  if (!current.findings) throw new KitchenError('Write what the review found before closing it.');
+  const open = current.actions.filter(a=>!a.done).length;
+  if (open && !closeNote) throw new KitchenError(`${open} action${open===1?' is':'s are'} not done. Finish them, or say in the closing note why the review can close.`);
+  const review:ManualReview = {...current,status:'CLOSED',closedAt:ctx.now,closedByName:ctx.name,closeNote,version:current.version+1,updatedAt:ctx.now,updatedByName:ctx.name};
+  ctx.tx.set(ctx.db.doc(`${C.manualReviews}/${id}`),clean(review));
+  audit(ctx,'KS_MANUAL_REVIEW_CLOSED',id,'',{trigger:review.trigger,openActions:open});
+  return {review};
+}
+
+// ---------- branch sections ----------
+async function manualBranchNotes(ctx:Ctx, body:any) {
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const notes = (await ctx.tx.get(ctx.db.collection(C.manualBranch).where('branchId','==',branchId).limit(300))).docs.map(d=>({...d.data(),id:d.id}) as ManualBranchNote);
+  // Staff see only the approved wording; the owner, GMs and branch managers also see drafts.
+  const editor = allowed(ctx,'manage_kitchen_safety');
+  return {notes:editor?notes:notes.filter(n=>n.approvedText).map(n=>({...n,text:n.approvedText,status:'APPROVED'})),canEdit:editor,canApprove:canEditManual(ctx)};
+}
+async function manualBranchSave(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety','Only managers with HACCP setup access can write a branch section.');
+  const {branchId,branchName} = await branchFor(ctx,body.branchId);
+  const pageId = ksId(body.pageId,'Manual page');
+  const page = (await ctx.tx.get(ctx.db.doc(`${C.manual}/${pageId}`))).data();
+  if (!page) throw new KitchenError('Manual page not found.',404);
+  const id = `${pageId}_${branchId}`, snap = await ctx.tx.get(ctx.db.doc(`${C.manualBranch}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualBranchNote : undefined;
+  if ((current?.version||0)!==Number(body.expectedVersion)) throw new KitchenError('Someone else changed this branch section. Reload it and try again.',409);
+  const note:ManualBranchNote = {id,pageId,branchId,branchName,text:text(body.text,'Branch section',BRANCH_NOTE_LIMIT),status:'DRAFT',version:(current?.version||0)+1,
+    updatedAt:ctx.now,updatedByName:ctx.name,updatedById:ctx.uid,approvedText:current?.approvedText||'',approvedAt:current?.approvedAt||'',approvedByName:current?.approvedByName||''};
+  ctx.tx.set(ctx.db.doc(`${C.manualBranch}/${id}`),clean(note));
+  audit(ctx,'KS_MANUAL_BRANCH_SECTION_CHANGED',pageId,branchId,{version:note.version});
+  return {note};
+}
+async function manualBranchApprove(ctx:Ctx, body:any) {
+  manualEditor(ctx);
+  const {branchId} = await branchFor(ctx,body.branchId);
+  const pageId = ksId(body.pageId,'Manual page'), id = `${pageId}_${branchId}`;
+  const snap = await ctx.tx.get(ctx.db.doc(`${C.manualBranch}/${id}`));
+  const current = snap.exists ? {...snap.data(),id} as ManualBranchNote : undefined;
+  if (!current) throw new KitchenError('Branch section not found.',404);
+  if (current.version!==Number(body.expectedVersion)) throw new KitchenError('This branch section changed. Read it again before approving.',409);
+  if (current.status==='APPROVED') throw new KitchenError('This branch section is already approved.',409);
+  if ((await manualSettings(ctx)).twoPerson && current.updatedById===ctx.uid) throw new KitchenError('You wrote this branch section. Someone else must approve it.',403);
+  const note:ManualBranchNote = {...current,status:'APPROVED',approvedText:current.text,approvedAt:ctx.now,approvedByName:ctx.name};
+  ctx.tx.set(ctx.db.doc(`${C.manualBranch}/${id}`),clean(note));
+  audit(ctx,'KS_MANUAL_BRANCH_SECTION_APPROVED',pageId,branchId,{version:note.version});
+  return {note};
+}
+
+// ---------- comments ----------
+async function manualComments(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const pageId = ksId(body.pageId,'Manual page');
+  const docs = (await ctx.tx.get(ctx.db.collection(C.manualComments).where('pageId','==',pageId).limit(200))).docs.map(d=>({...d.data(),id:d.id}) as ManualComment);
+  return {comments:docs.sort((a,b)=>a.at.localeCompare(b.at))};
+}
+async function manualComment(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety','Only managers with HACCP setup access can comment on the manual.');
+  const pageId = ksId(body.pageId,'Manual page'), id = `c_${ksId(body.requestId,'Comment')}`;
+  if (!(await ctx.tx.get(ctx.db.doc(`${C.manual}/${pageId}`))).exists) throw new KitchenError('Manual page not found.',404);
+  const comment:ManualComment = {id,pageId,text:text(body.text,'Comment',COMMENT_LIMIT,true),byName:ctx.name,byId:ctx.uid,at:ctx.now,resolved:false,resolvedAt:'',resolvedByName:''};
+  ctx.tx.create(ctx.db.doc(`${C.manualComments}/${id}`),clean(comment));
+  audit(ctx,'KS_MANUAL_COMMENT_ADDED',pageId,'',{comment:id});
+  return {comment};
+}
+async function manualCommentResolve(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const id = ksId(body.id,'Comment');
+  const current = (await ctx.tx.get(ctx.db.doc(`${C.manualComments}/${id}`))).data() as ManualComment|undefined;
+  if (!current) throw new KitchenError('Comment not found.',404);
+  if (current.resolved) throw new KitchenError('This comment is already resolved.',409);
+  if (current.byId!==ctx.uid && !canEditManual(ctx)) throw new KitchenError('Only the person who wrote it, the owner or a GM can resolve this comment.',403);
+  const comment = {...current,resolved:true,resolvedAt:ctx.now,resolvedByName:ctx.name};
+  ctx.tx.set(ctx.db.doc(`${C.manualComments}/${id}`),clean(comment));
+  return {comment};
 }
 async function manualVersions(ctx:Ctx, body:any) {
   const id = ksId(body.id,'Manual page');
@@ -953,7 +1160,9 @@ async function setupProgress(ctx:Ctx, branchId:string) {
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
-    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions'];
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
+    'ks-manual-approve-many','ks-manual-settings-save','ks-manual-sign','ks-manual-read-status','ks-manual-reviews','ks-manual-review-save','ks-manual-review-close',
+    'ks-manual-branch-notes','ks-manual-branch-save','ks-manual-branch-approve','ks-manual-comments','ks-manual-comment','ks-manual-comment-resolve'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
@@ -1047,7 +1256,26 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
     else if (action==='ks-allergens') result = await allergenMatrix(ctx);
     else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
-    else if (action==='ks-manual-list') { const pages = await manualPages(ctx); const edit = canEditManual(ctx); result = {pages:edit?pages:pages.filter(p=>!p.archived),canEdit:edit,canApprove:edit}; }
+    else if (action==='ks-manual-list') {
+      const pages = await manualPages(ctx), edit = canEditManual(ctx), settings = await manualSettings(ctx);
+      // One query for this person's own signatures, so the page can show what they still need to read.
+      const mine = (await tx.get(db.collection(C.manualReads).where('uid','==',uid).limit(400))).docs.map(d=>d.data());
+      result = {pages:edit?pages:pages.filter(p=>!p.archived),canEdit:edit,canApprove:edit,canComment:allowed(ctx,'manage_kitchen_safety'),settings,role:String(user.role||''),
+        signed:Object.fromEntries(mine.map(r=>[r.pageId,r.version]))};
+    }
+    else if (action==='ks-manual-approve-many') result = await manualApproveMany(ctx,body);
+    else if (action==='ks-manual-settings-save') result = await manualSettingsSave(ctx,body);
+    else if (action==='ks-manual-sign') result = await manualSign(ctx,body);
+    else if (action==='ks-manual-read-status') result = await manualReadStatus(ctx,body);
+    else if (action==='ks-manual-reviews') result = await manualReviews(ctx);
+    else if (action==='ks-manual-review-save') result = await manualReviewSave(ctx,body);
+    else if (action==='ks-manual-review-close') result = await manualReviewClose(ctx,body);
+    else if (action==='ks-manual-branch-notes') result = await manualBranchNotes(ctx,body);
+    else if (action==='ks-manual-branch-save') result = await manualBranchSave(ctx,body);
+    else if (action==='ks-manual-branch-approve') result = await manualBranchApprove(ctx,body);
+    else if (action==='ks-manual-comments') result = await manualComments(ctx,body);
+    else if (action==='ks-manual-comment') result = await manualComment(ctx,body);
+    else if (action==='ks-manual-comment-resolve') result = await manualCommentResolve(ctx,body);
     else if (action==='ks-manual-start') result = await manualStart(ctx);
     else if (action==='ks-manual-save') result = await manualSave(ctx,body);
     else if (action==='ks-manual-approve') result = await manualApprove(ctx,body);
