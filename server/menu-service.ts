@@ -119,7 +119,7 @@ export async function menuAction(db: Firestore, uid: string, body: any, specRead
   }
   if (body && (body.action === 'menu-import-preview' || body.action === 'menu-import-run')) return menuImportAction(db, uid, body);
   if (body && typeof body.action === 'string' && (body.action.startsWith('menu-costing-') || body.action.startsWith('menu-ingredient'))) return menuCostingAction(db, uid, body);
-  const supported = ['menu-bootstrap','menu-list','menu-get','menu-products','menu-save','menu-approve','menu-history','menu-spec-list','menu-spec-upload','menu-spec-download',
+  const supported = ['menu-bootstrap','menu-list','menu-get','menu-products','menu-save','menu-approve','menu-history','menu-spec-list','menu-spec-upload','menu-spec-download','menu-spec-status',
     'menu-review-get','menu-review-save','menu-allergen-approve'];
   if (!body || !supported.includes(body.action)) throw new MenuError('Unknown Menu & Recipes action.');
   const action = body.action as string;
@@ -155,6 +155,25 @@ export async function menuAction(db: Firestore, uid: string, body: any, specRead
       return {products:page.docs.filter(d => d.data().active === true && branchAccess(ctx.user,d.data())).map(d => {
         const p = d.data(); return {id:d.id, supplierId, name:p.name, itemCode:p.itemCode || '', packSize:p.packSize || ''};
       }), cursor:page.size === 60 ? page.docs.at(-1)!.id : null};
+    }
+    if (action === 'menu-spec-status') {
+      // One supplier's spec-sheet status for the Orders bulk editor: counts and dates only, never file contents.
+      const supplierId = menuId(body.supplierId); supplierAccess(ctx.user, supplierId);
+      const [specs, reviews] = await Promise.all([
+        tx.get(db.collection('menu_product_specs').where('supplierId','==',supplierId).select('productId','fileName','specificationDate','uploadedAt').limit(2000)),
+        tx.get(db.collection('menu_spec_reviews').where('supplierId','==',supplierId).select('productId','reviewedAt','specificationId').limit(2000))]);
+      const products: Record<string,{count:number;latestId:string;latestFileName:string;latestDate:string;latestUploadedAt:string;reviewedAt:string;reviewedLatest:boolean}> = {};
+      for (const d of specs.docs) {
+        const s = d.data(); if (typeof s.productId !== 'string') continue;
+        const row = products[s.productId] ||= {count:0,latestId:'',latestFileName:'',latestDate:'',latestUploadedAt:'',reviewedAt:'',reviewedLatest:false};
+        row.count++;
+        if (String(s.uploadedAt || '') >= row.latestUploadedAt) Object.assign(row,{latestId:d.id,latestFileName:s.fileName || '',latestDate:s.specificationDate || '',latestUploadedAt:String(s.uploadedAt || '')});
+      }
+      for (const d of reviews.docs) {
+        const r = d.data(), row = products[r.productId];
+        if (row) {row.reviewedAt = r.reviewedAt || ''; row.reviewedLatest = r.specificationId === row.latestId;}
+      }
+      return {products, complete: specs.size < 2000};
     }
     if (action === 'menu-review-get' || action === 'menu-review-save') {
       const productId = menuId(body.productId);
@@ -194,7 +213,8 @@ export async function menuAction(db: Firestore, uid: string, body: any, specRead
         let query = db.collection('menu_product_specs').where('productId','==',productId).orderBy('__name__').limit(20);
         if (body.cursor) query = query.startAfter(menuId(body.cursor));
         const page = await tx.get(query);
-        return {specifications:page.docs.map(d => {const {chunks,...meta} = d.data(); return {...meta,id:d.id};}), cursor:page.size === 20 ? page.docs.at(-1)!.id : null};
+        return {specifications:page.docs.map(d => {const {chunks,...meta} = d.data(); return {...meta,id:d.id};}), cursor:page.size === 20 ? page.docs.at(-1)!.id : null,
+          archived:!!product.removedAt, productActive:product.active === true};
       }
       if (action === 'menu-spec-download') {
         const id = menuId(body.id);
@@ -211,6 +231,7 @@ export async function menuAction(db: Firestore, uid: string, body: any, specRead
         return {fileName:meta.fileName,mime:meta.mime,base64};
       }
       requirePermission(ctx, 'manage_product_specs');
+      if (product.removedAt) throw new MenuError('This product was deleted. Its specifications are kept as archived records and cannot be changed.');
       if (product.active !== true) throw new MenuError('Upload specifications to an active catalogue product.');
       const supplier = (await tx.get(db.doc(`suppliers/${product.supplierId}`))).data();
       if (supplier?.active !== true) throw new MenuError('The product’s supplier is inactive.');

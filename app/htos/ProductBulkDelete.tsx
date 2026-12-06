@@ -19,6 +19,7 @@ export function ProductBulkDelete({supplierId,selected,blocked,onSaved}:{supplie
   <p><strong>{suppliers.find(s=>s.id===supplierId)?.name}</strong></p>
   <p>Remove these active or inactive items from ordering and the product list. Past orders and their saved prices stay unchanged.</p>
   <p>Deleted items will also be removed from <strong>Show inactive</strong>.</p>
+  <p>Any spec sheets are kept as archived, read-only records for allergen and food-safety history.</p>
   <ul className="h-import-change-list">{review.rows.map(row=><li key={row.id}><strong>{row.original.name}</strong><span>{row.original.itemCode||'No supplier code'}{row.original.active===false?' · Inactive':''}</span></li>)}</ul>
   {action.feedback}<div className="h-dialog-foot"><Button variant="secondary" disabled={action.busy} onClick={close}>Cancel</Button><Button variant="danger" busy={action.busy} onClick={()=>action.run(async()=>{
    const result=await request({action:'product-remove',supplierId,requestId:review.requestId,rows:review.rows.map(({id,expected})=>({id,expected}))});
