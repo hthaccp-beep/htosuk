@@ -591,6 +591,109 @@ test('HACCP manual: owner or GM edits and signs off; every change is a new draft
   assert.ok([...f.data.keys()].some(k=>k.startsWith('_audit_logs/')&&f.data.get(k).action==='KS_MANUAL_PAGE_APPROVED'));
 });
 
+test('HACCP manual: suggested updates are ticked off one by one, every change gives a reason, approvals build the change log', async () => {
+  const f = fixture();
+  f.data.set('users/gm',{role:'GM',active:true,displayName:'Test GM'});
+  const loaded = await f.run('owner',{action:'ks-manual-start'});
+  const duties = loaded.pages.find((p:any)=>p.id==='duties');
+  assert.deepEqual(duties.suggestions.map((s:any)=>[s.id,s.status]),[['s1','OPEN']],'the starter notes become separate items');
+  const general = loaded.pages.find((p:any)=>p.id==='general');
+  assert.ok(general.suggestions.length>=4);
+  // A change to an existing page needs a reason.
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...duties,changeReason:'',body:'free from pests'}}),/why you changed/);
+  // Skipping needs a reason; who and when are set by the server, not the browser.
+  const items = general.suggestions.map((s:any,i:number)=>i===0?{...s,status:'SKIPPED',note:''}:s);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...general,changeReason:'Frozen deliveries',suggestions:items}}),/why a suggested update is skipped/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...general,changeReason:'x',suggestions:[{id:'bad id!',text:'x',status:'OPEN'}]}}),/reference is invalid/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...general,changeReason:'x',suggestions:[{id:'s1',text:'x',status:'MAYBE'}]}}),/status is invalid/);
+  const next = general.suggestions.map((s:any,i:number)=>i===0?{id:s.id,text:'browser cannot rewrite this',status:'DONE',note:'',byName:'Someone else',at:'2020-01-01'}:i===1?{...s,status:'SKIPPED',note:'Not needed'}:s);
+  next.push({id:'n1',text:'Add the new walk-in fridge',status:'OPEN',note:''});
+  const saved = await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...general,body:general.body+'\nReject frozen goods above -15°C.',changeReason:'Frozen deliveries now -15°C',suggestions:next}});
+  const s = saved.page.suggestions;
+  assert.deepEqual([s[0].status,s[0].text,s[0].byName,s[0].at],['DONE',general.suggestions[0].text,'Test owner',NOW]);
+  assert.deepEqual([s[1].status,s[1].note],['SKIPPED','Not needed']);
+  assert.equal(s.at(-1).text,'Add the new walk-in fridge');
+  assert.ok(!saved.page.reviewNotes.includes(general.suggestions[0].text) && saved.page.reviewNotes.includes('walk-in fridge'),'the plain note keeps only open items');
+  assert.equal(f.data.get('ks_manual_versions/general_v2').changeReason,'Frozen deliveries now -15°C');
+  // A second edit before approval: both reasons go in the change log, and the approved wording is kept.
+  const again = await f.run('owner',{action:'ks-manual-save',expectedVersion:2,page:{...saved.page,changeReason:'Reheat to 75°C',body:saved.page.body.replace('82','75')}});
+  const ok = await f.run('gm',{action:'ks-manual-approve',id:'general',expectedVersion:3,reviewDue:'2027-12-01'});
+  assert.deepEqual(ok.page.changeLog.map((c:any)=>[c.version,c.approvedByName,c.reasons]),[[3,'Test GM',['Loaded from the August 2026 manual','Frozen deliveries now -15°C','Reheat to 75°C']]]);
+  assert.equal(ok.page.approvedBody,again.page.body);
+  // Editing after approval keeps the approved wording for printing until the next sign-off.
+  const draft = await f.run('owner',{action:'ks-manual-save',expectedVersion:3,page:{...ok.page,changeReason:'Typo',body:'changed'}});
+  assert.deepEqual([draft.page.status,draft.page.approvedBody,draft.page.changeLog.length],['DRAFT',again.page.body,1]);
+  const second = await f.run('owner',{action:'ks-manual-approve',id:'general',expectedVersion:4,reviewDue:'2027-12-01'});
+  assert.deepEqual(second.page.changeLog.map((c:any)=>c.reasons),[['Loaded from the August 2026 manual','Frozen deliveries now -15°C','Reheat to 75°C'],['Typo']]);
+  // A new page needs no reason; an older screen that sends only the plain note still works.
+  const added = await f.run('owner',{action:'ks-manual-save',requestId:'m9',expectedVersion:0,page:{chapter:'8',title:'New',body:'x',reviewNotes:'Add A. Add B.'}});
+  assert.deepEqual([added.page.changeReason,added.page.suggestions.map((x:any)=>x.text)],['New page',['Add A.','Add B.']]);
+});
+
+test('HACCP manual extras: chapter sign-off, two-person rule, CCP rows, read and sign, reviews, branch sections, comments', async () => {
+  const f = fixture();
+  f.data.set('users/gm',{role:'GM',active:true,displayName:'Test GM'});
+  const loaded = await f.run('owner',{action:'ks-manual-start'});
+  const chapter = loaded.pages.filter((p:any)=>p.chapter===loaded.pages.find((x:any)=>x.id==='team').chapter);
+  assert.ok(chapter.length>=2);
+  // I. A chapter is approved together, all or nothing.
+  await assert.rejects(f.run('owner',{action:'ks-manual-approve-many',reviewDue:'2027-12-01',items:[...chapter.map((p:any)=>({id:p.id,expectedVersion:1})),{id:'rice',expectedVersion:9}]}),{status:409});
+  assert.equal(f.data.get('ks_manual/team').status,'DRAFT','nothing was approved when one page failed');
+  await assert.rejects(f.run('manager',{action:'ks-manual-approve-many',reviewDue:'2027-12-01',items:[{id:'team',expectedVersion:1}]}),{status:403});
+  const many = await f.run('owner',{action:'ks-manual-approve-many',reviewDue:'2027-12-01',items:chapter.map((p:any)=>({id:p.id,expectedVersion:1}))});
+  assert.ok(many.pages.every((p:any)=>p.status==='APPROVED'&&p.changeLog.length===1));
+  // L. Two-person rule: whoever saved the latest version cannot approve it.
+  const settings = await f.run('owner',{action:'ks-manual-settings-save',expectedVersion:0,twoPerson:true});
+  assert.equal(settings.settings.twoPerson,true);
+  await assert.rejects(f.run('manager',{action:'ks-manual-settings-save',expectedVersion:1,twoPerson:false}),{status:403});
+  const ccp = loaded.pages.find((p:any)=>p.id==='ccp');
+  // E. CCP rows are checked; links must be real forms.
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...ccp,changeReason:'CCP table',ccps:[{id:'c1',step:'',record:'cooking'}]}}),/needs a step/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...ccp,changeReason:'CCP table',ccps:[{id:'c1',step:'Cooking',record:'oven'}]}}),/Choose CCP records/);
+  const saved = await f.run('owner',{action:'ks-manual-save',expectedVersion:1,page:{...ccp,changeReason:'CCP table',readBy:'ALL',ccps:[{id:'c1',step:'Cooking',hazard:'Bacteria',limit:'75°C core',record:'cooking'}]}});
+  assert.deepEqual([saved.page.ccps[0].limit,saved.page.readBy,saved.page.updatedById],['75°C core','ALL','owner']);
+  await assert.rejects(f.run('owner',{action:'ks-manual-approve',id:'ccp',expectedVersion:2,reviewDue:'2027-12-01'}),/Someone else must approve/);
+  // H. Staff can't sign a page before it is approved; after approval they sign the approved version.
+  await assert.rejects(f.run('cook',{action:'ks-manual-sign',id:'ccp',version:2}),/Only approved pages/);
+  await f.run('gm',{action:'ks-manual-approve',id:'ccp',expectedVersion:2,reviewDue:'2027-12-01'});
+  await assert.rejects(f.run('cook',{action:'ks-manual-sign',id:'ccp',version:1}),{status:409});
+  await assert.rejects(f.run('cook',{action:'ks-manual-sign',id:'team',version:1}),/not on your reading list/);
+  await f.run('cook',{action:'ks-manual-sign',id:'ccp',version:2});
+  assert.deepEqual((await f.run('cook',{action:'ks-manual-list'})).signed,{ccp:2});
+  const status = await f.run('gm',{action:'ks-manual-read-status',id:'ccp'});
+  assert.equal(status.people.find((p:any)=>p.name==='Test cook').signedVersion,2);
+  assert.equal(status.people.find((p:any)=>p.name==='Test manager').signedVersion,0);
+  await assert.rejects(f.run('cook',{action:'ks-manual-read-status',id:'ccp'}),{status:403});
+  // G. Reviews: who and what were found are needed to close; open actions need a closing note.
+  await assert.rejects(f.run('cook',{action:'ks-manual-reviews'}),{status:403});
+  const started = await f.run('owner',{action:'ks-manual-review-save',requestId:'r1',expectedVersion:0,review:{trigger:'NEW_SUPPLIER',title:'New fish supplier',pageIds:['sushi'],answers:{suppliers:'NO'},actions:[{id:'a1',text:'Get certificates',owner:'GM',due:'2026-12-20'}]}});
+  await assert.rejects(f.run('owner',{action:'ks-manual-review-save',requestId:'r2',expectedVersion:0,review:{trigger:'BAD',title:'x'}}),/Choose why/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-review-save',requestId:'r3',expectedVersion:0,review:{trigger:'OTHER',title:'x',answers:{methods:'MAYBE'}}}),/yes, no or not applicable/);
+  await assert.rejects(f.run('owner',{action:'ks-manual-review-close',id:started.review.id,expectedVersion:1}),/who took part/);
+  const filled = await f.run('owner',{action:'ks-manual-review-save',expectedVersion:1,review:{...started.review,people:'Owner, GM',findings:'Sushi page needs the supplier.'}});
+  await assert.rejects(f.run('owner',{action:'ks-manual-review-close',id:filled.review.id,expectedVersion:2}),/not done/);
+  const done = await f.run('gm',{action:'ks-manual-review-save',expectedVersion:2,review:{...filled.review,actions:[{...filled.review.actions[0],done:true,doneByName:'forged'}]}});
+  assert.equal(done.review.actions[0].doneByName,'Test GM');
+  const closed = await f.run('owner',{action:'ks-manual-review-close',id:done.review.id,expectedVersion:3});
+  assert.equal(closed.review.status,'CLOSED');
+  await assert.rejects(f.run('owner',{action:'ks-manual-review-save',expectedVersion:4,review:closed.review}),/closed/);
+  // J. Branch managers write their branch section; staff only see approved wording.
+  await assert.rejects(f.run('cook',{action:'ks-manual-branch-save',branchId:'b1',pageId:'team',expectedVersion:0,text:'x'}),{status:403});
+  await assert.rejects(f.run('manager',{action:'ks-manual-branch-save',branchId:'b2',pageId:'team',expectedVersion:0,text:'x'}),{status:403});
+  await f.run('manager',{action:'ks-manual-branch-save',branchId:'b1',pageId:'team',expectedVersion:0,text:'Branch head chef: Test chef'});
+  assert.deepEqual((await f.run('cook',{action:'ks-manual-branch-notes',branchId:'b1'})).notes,[]);
+  await assert.rejects(f.run('manager',{action:'ks-manual-branch-approve',branchId:'b1',pageId:'team',expectedVersion:1}),{status:403});
+  await f.run('gm',{action:'ks-manual-branch-approve',branchId:'b1',pageId:'team',expectedVersion:1});
+  await f.run('manager',{action:'ks-manual-branch-save',branchId:'b1',pageId:'team',expectedVersion:1,text:'Unapproved change'});
+  assert.deepEqual((await f.run('cook',{action:'ks-manual-branch-notes',branchId:'b1'})).notes.map((n:any)=>n.text),['Branch head chef: Test chef']);
+  // L. Comments: managers ask, the writer or the owner/GM resolves.
+  await assert.rejects(f.run('cook',{action:'ks-manual-comment',pageId:'team',requestId:'c1',text:'Hi'}),{status:403});
+  const c = await f.run('manager',{action:'ks-manual-comment',pageId:'team',requestId:'c1',text:'Is the team list current?'});
+  await assert.rejects(f.run('manager',{action:'ks-manual-comment',pageId:'team',requestId:'c1',text:'again'}));
+  await f.run('gm',{action:'ks-manual-comment-resolve',id:c.comment.id});
+  assert.deepEqual((await f.run('manager',{action:'ks-manual-comments',pageId:'team'})).comments.map((x:any)=>[x.resolved,x.resolvedByName]),[[true,'Test GM']]);
+});
+
 test('pH meter calibration: two buffers, draft tolerance only when set, held or removed meters flag', async () => {
   const f = fixture();
   const rec = (process:any, extra:any={}) => f.run('cook',{action:'ks-record',requestId:f.next(),record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process,...extra}});

@@ -100,6 +100,17 @@ async function seed(){
   await call({action:'ks-doc-upload',requestId:'doc2',title:'Pest control visit report',category:'Pest control',branchIds:['b1'],fileName:'pest-visit-nov.pdf',mime:'application/pdf',base64:btoa('%PDF-1.4\n% synthetic\n%%EOF')});
   await call({action:'ks-manual-start'});
   await call({action:'ks-manual-approve',id:'team',expectedVersion:1,reviewDue:'2027-12-01'});
+  // A page edited after approval, so the approve screen can show what changed (synthetic wording).
+  const team = (await call({action:'ks-manual-list'})).pages.find((p:any)=>p.id==='team');
+  await call({action:'ks-manual-save',expectedVersion:1,page:{...team,changeReason:'Team list updated and review dates added',readBy:'ALL',suggestions:team.suggestions.map((x:any,i:number)=>i===0?{...x,status:'DONE'}:x),
+    body:team.body.replace('Staff representatives (ideally one from','Staff representatives (one from')+'\nThe team last reviewed this plan on 1 December 2026. Next review: December 2027.'}});
+  const ccp = (await call({action:'ks-manual-list'})).pages.find((p:any)=>p.id==='ccp');
+  const {STARTER_CCPS} = await import('../shared/haccp-manual');
+  const limits = ['75°C core for 30 seconds (test value)','8°C within 90 minutes (test value)','63°C or above (test value)','5°C or below (test value)','','pH 4.3 or below (test value)'];
+  await call({action:'ks-manual-save',expectedVersion:1,page:{...ccp,changeReason:'CCP table added',ccps:STARTER_CCPS.map((r,i)=>({...r,id:`c${i}`,limit:limits[i]}))}});
+  await call({action:'ks-manual-branch-save',branchId:'b1',pageId:'team',expectedVersion:0,text:'# Test branch team\n- Branch manager: Test manager\n- Head chef: Test chef'});
+  await call({action:'ks-manual-review-save',requestId:'rv1',expectedVersion:0,review:{trigger:'NEW_SUPPLIER',title:'New fish supplier (test)',details:'Test fishmonger starts in January.',pageIds:['sushi','suppliers'],answers:{suppliers:'NO'},people:'Preview owner',findings:'',actions:[{id:'a1',text:'Get the supplier freezing evidence',owner:'GM',due:'2026-12-20'}]}});
+  await call({action:'ks-manual-comment',pageId:'team',requestId:'cm1',text:'Is the external expert still F. H. Hau Centre? (test)'});
   clock = NOW;
 }
 useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,displayName:'Preview owner'} as any,branches:[{id:'b1',name:'Test branch',active:true},{id:'b2',name:'Second test branch',active:true},{id:'b3',name:'New test branch',active:true}] as any,roles:[{id:'MANAGER',name:'Manager'},{id:'STAFF',name:'Staff'}] as any,
