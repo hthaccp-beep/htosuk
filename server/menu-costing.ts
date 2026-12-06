@@ -1,6 +1,6 @@
 import type {Firestore} from 'firebase-admin/firestore';
 import type {Recipe} from '../shared/menu-recipes.ts';
-import {COST_UNITS, costChanged, guessContents, ingredientKey, summariseDish, type CostUnit, type DishCost, type IngredientMatch, type MatchOption, type PricedProduct} from '../shared/menu-costing.ts';
+import {COST_UNITS, costChanged, guessContents, ingredientKey, priceImpact, summariseDish, type CostUnit, type DishCost, type IngredientMatch, type MatchOption, type PricedProduct} from '../shared/menu-costing.ts';
 import {hasSupplierScope} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {MenuError, menuId, textValue} from './menu-validation.ts';
@@ -98,6 +98,22 @@ export async function menuCostingAction(db: Firestore, uid: string, body: any) {
       snapshot = (await recalculate(db, user)).snapshot; refreshed = true;
     }
     return {snapshot, settings, refreshed};
+  }
+  if (action === 'menu-costing-impact') {
+    // Read-only preview for the price review dialog: which dishes a proposed price would move, and their GP.
+    await access(db, uid, false);
+    const productId = menuId(body.productId);
+    const price = (v: unknown, label: string) => v == null ? null : number(v, label, 0, 100000);
+    const proposed = {casePrice: price(body.newCasePrice, 'New case price'), packPrice: price(body.newPackPrice, 'New unit price')};
+    const snapshot = (await db.doc(SNAPSHOT).get()).data() as CostingSnapshot | undefined;
+    const settings = {...DEFAULTS, ...((await db.doc(SETTINGS).get()).data() || {})} as CostingSettings;
+    if (!snapshot) return {impact: {dishes: [], incomplete: 0, targetGp: settings.targetGp, calculatedAt: ''}};
+    const matches = (await db.collection(MATCHES).where('productId', '==', productId).limit(200).get()).docs.map(d => ({...d.data(), key: d.id}) as IngredientMatch);
+    const ids = [...new Set([productId, ...matches.flatMap(m => (m.alternatives || []).map(a => a.productId))])].slice(0, 100);
+    const products = new Map<string, PricedProduct>();
+    (await db.getAll(...ids.map(id => db.doc(`products/${id}`)))).forEach(s => { if (s.exists) { const p = s.data()!; products.set(s.id, {casePrice: p.casePrice, packPrice: p.packPrice, active: p.active, name: p.name}); } });
+    if (!products.has(productId)) throw new MenuError('This product is not in the catalogue.', 404);
+    return {impact: priceImpact(snapshot.dishes, matches, productId, products, proposed, settings.targetGp, snapshot.calculatedAt)};
   }
   if (action === 'menu-costing-settings') {
     await access(db, uid, true);

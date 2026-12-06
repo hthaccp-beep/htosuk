@@ -260,6 +260,12 @@ service cloud.firestore {
     match /menu_allergen_approvals/{record=**} { allow read, write: if false; }
     // Stock & Waste: server-only, written through /api/admin/workspace (includes counts, movements and waste subcollections).
     match /stock_branches/{record=**} { allow read, write: if false; }
+    // Square till link: tokens and settings only through owner-checked server actions.
+    match /integrations_private/{record=**} { allow read, write: if false; }
+    match /integrations/{record=**} { allow read, write: if false; }
+    // Weekly group report settings and send log: owner-checked server actions only.
+    match /group_report/{record=**} { allow read, write: if false; }
+    match /group_report_log/{record=**} { allow read, write: if false; }
 
     match /orders/{orderId} {
       // The server validates the seven-day window, quantities, prices and permissions.

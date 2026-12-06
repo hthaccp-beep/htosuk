@@ -148,3 +148,44 @@ export function costChanged(before: number | null, after: number | null) {
   const diff = Math.abs(after - before);
   return diff >= 0.10 || (before > 0 && diff / before >= 0.05);
 }
+
+/** What one supplier price change would do to the dishes that use the product (option I, owner 6 Dec 2026).
+ *  Uses the saved costing sheet: only the lines matched to this product are re-costed, before and after,
+ *  so the comparison is like for like even when the sheet is a little old. */
+export type DishImpact = {
+  code: string; name: string; kind: 'dish' | 'preparation';
+  before: number; after: number; ingredients: string[];
+  tablePrice: number | null; gpBefore: number | null; gpAfter: number | null; belowTarget: boolean;
+  cheaper: {ingredient: string; productName: string; supplierName: string; saving: number}[];
+};
+export type PriceImpact = {dishes: DishImpact[]; incomplete: number; targetGp: number; calculatedAt: string};
+export function priceImpact(dishes: DishCost[], matches: IngredientMatch[], productId: string, products: Map<string, PricedProduct>,
+  proposed: PricedProduct, targetGp: number, calculatedAt = ''): PriceImpact {
+  const byKey = new Map(matches.filter(m => m.productId === productId).map(m => [m.key, m]));
+  const after = new Map(products); after.set(productId, {...products.get(productId), ...(proposed.casePrice != null ? {casePrice: proposed.casePrice} : {}), ...(proposed.packPrice != null ? {packPrice: proposed.packPrice} : {})});
+  const result: DishImpact[] = [];
+  let incomplete = 0;
+  for (const d of dishes) {
+    let costBefore = d.cost, costAfter = d.cost, touched = false;
+    const ingredients: string[] = [], cheaper: DishImpact['cheaper'] = [];
+    for (const l of d.lines) {
+      const m = byKey.get(ingredientKey(l.name));
+      if (!m) continue;
+      const line = {name: l.name, quantity: l.quantity, unit: l.unitFromMatch ? '' : l.unit, referenceCost: l.sheetCost};
+      const was = costLine(line, m, products), now = costLine(line, m, after);
+      if (was.cost == null || now.cost == null || costBefore == null || costAfter == null) { costBefore = costAfter = null; touched = true; continue; }
+      touched = true; ingredients.push(l.name);
+      costBefore += was.cost - (l.cost || 0); costAfter += now.cost - (l.cost || 0);
+      if (now.cheaper && now.cheaper.cost < now.cost) cheaper.push({ingredient: l.name, productName: now.cheaper.productName, supplierName: now.cheaper.supplierName, saving: now.cost - now.cheaper.cost});
+    }
+    if (!touched) continue;
+    if (costBefore == null || costAfter == null) { incomplete++; continue; }
+    const tablePrice = d.tablePrices[0]?.price ?? null;
+    const gpBefore = tablePrice == null ? null : margins(costBefore, tablePrice)?.gpPercent ?? null;
+    const gpAfter = tablePrice == null ? null : margins(costAfter, tablePrice)?.gpPercent ?? null;
+    result.push({code: d.code, name: d.name, kind: d.kind, before: costBefore, after: costAfter, ingredients, tablePrice, gpBefore, gpAfter,
+      belowTarget: gpAfter != null && gpAfter < targetGp, cheaper});
+  }
+  result.sort((a, b) => (b.after - b.before) - (a.after - a.before) || a.code.localeCompare(b.code, 'en', {numeric: true}));
+  return {dishes: result, incomplete, targetGp, calculatedAt};
+}

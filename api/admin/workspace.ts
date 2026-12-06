@@ -14,6 +14,9 @@ import {menuAction} from '../../server/menu-service.ts';
 import {MenuError} from '../../server/menu-validation.ts';
 import {kitchenAction,KitchenError} from '../../server/kitchen-safety-service.ts';
 import {kitchenRemindersCron} from '../../server/kitchen-reminders-cron.ts';
+import {squareAction,squareCallback,SquareError} from '../../server/square-service.ts';
+import {groupReportAction,GroupReportError} from '../../server/group-report-service.ts';
+import {groupWeekEmailCron} from '../../server/group-report-cron.ts';
 import {stockAction,StockError} from '../../server/stock-service.ts';
 import {reserveEmailSend} from '../../server/email-rate-limit.ts';
 import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
@@ -39,6 +42,11 @@ import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
 export default async function handler(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
  if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
+ if(req.method==='GET'&&req.query?.job==='group-week-email')return groupWeekEmailCron(req,res);
+ if(req.method==='GET'&&req.query?.job==='square-callback'){
+  try{const {db}=getAdmin();const r=await squareCallback(db,req.query as Record<string,unknown>,process.env);res.statusCode=302;res.setHeader('Location',r.redirect);return res.end();}
+  catch{res.statusCode=302;res.setHeader('Location','/settings');return res.end();}
+ }
  if(req.method!=='POST')return res.status(405).json({error:'POST required.'});
  const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
  if(!token)return res.status(401).json({error:'Please sign in.'});
@@ -74,6 +82,14 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   if(typeof action==='string'&&action.startsWith('menu-')){
    try{return res.status(200).json(await menuAction(db,uid,req.body));}
    catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof MenuError?e.status:500).json({error:databaseErrorMessage(e,e instanceof MenuError?e.message:'Unable to complete this recipe action. Your edits are still available; please retry.')});}
+  }
+  if(typeof action==='string'&&action.startsWith('group-week')){
+   try{return res.status(200).json(await groupReportAction(db,uid,req.body));}
+   catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof GroupReportError?e.status:500).json({error:databaseErrorMessage(e,e instanceof GroupReportError?e.message:'The weekly report could not be loaded. Please retry.')});}
+  }
+  if(typeof action==='string'&&action.startsWith('square-')){
+   try{return res.status(200).json(await squareAction(db,uid,req.body,process.env));}
+   catch(e){return res.status(isDatabaseQuotaError(e)?503:e instanceof SquareError?e.status:500).json({error:databaseErrorMessage(e,e instanceof SquareError?e.message:'Square could not be reached. Nothing was changed; please retry.')});}
   }
   if(typeof action==='string'&&action.startsWith('ks-')){
    try{return res.status(200).json(await kitchenAction(db,uid,req.body));}
