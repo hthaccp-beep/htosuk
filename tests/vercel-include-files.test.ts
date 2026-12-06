@@ -39,6 +39,8 @@ test('every file an API function loads at runtime is shipped with it', () => {
     const rel = relative(root, entry);
     const fn = entries.find(([key]) => key === rel) || entries.find(([key]) => patterns(key)[0].test(rel));
     assert.ok(fn?.[1].includeFiles, `${rel} needs includeFiles in vercel.json`);
+    // Vercel rejects the whole deployment when includeFiles is over 256 characters.
+    assert.ok(fn[1].includeFiles.length <= 256, `includeFiles for ${fn[0]} is over Vercel's 256-character limit`);
     const allowed = patterns(fn[1].includeFiles);
     const seen = new Set<string>(), queue = [entry];
     while (queue.length) {
