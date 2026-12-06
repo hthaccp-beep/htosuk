@@ -1,11 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {FileText, Search, ArrowRight, Upload, Download} from 'lucide-react';
-import {useMenuSession,canMenu as can} from './session';
-import type {MenuProduct, ProductChoice, Specification} from '../../shared/menu-recipes';
-import {SPEC_EXTENSIONS, SPEC_MAX_BYTES} from '../../shared/menu-recipes';
-import {Button, Field, Modal, Empty, day, useAction} from '../../app/htos/ui';
-import {useMenuApi, fileBase64, downloadSpecification} from './menuApi';
-import {SpecAllergenReview} from './AllergenPanels';
+import {FileText, Search, ArrowRight} from 'lucide-react';
+import {useMenuSession} from './session';
+import type {MenuProduct, ProductChoice} from '../../shared/menu-recipes';
+import {Button, Field, Modal, Empty} from '../../app/htos/ui';
+import {useMenuApi} from './menuApi';
+import {SpecSidePanel} from './SpecSidePanel';
 
 export function MenuProductPicker({onChoose,onClose,excluded=[],initialSupplier='',ingredientName}: {
   onChoose:(choice:ProductChoice)=>void;onClose:()=>void;excluded?:string[];initialSupplier?:string;ingredientName?:string;
@@ -45,32 +44,7 @@ export function MenuProductPicker({onChoose,onClose,excluded=[],initialSupplier=
   </Modal>;
 }
 
+/** Spec sheets for one product. Menu and the Orders bulk editor share the same side panel. */
 export function ProductSpecifications({product,onClose,onChanged}: {product:ProductChoice;onClose:()=>void;onChanged?:()=>void}) {
-  const api = useMenuApi(), action = useAction();
-  const {account:user} = useMenuSession();
-  const [files,setFiles] = useState<Specification[]>([]),[cursor,setCursor] = useState<string|null>(null),[loading,setLoading] = useState(true),[loadError,setLoadError] = useState('');
-  const [selected,setSelected] = useState<File|null>(null),[date,setDate] = useState(''),[note,setNote] = useState('');
-  const request = useRef({id:crypto.randomUUID(),payload:''});
-  const input = useRef<HTMLInputElement>(null), generation = useRef(0);
-  const load = async(more=false) => {const current=++generation.current;setLoading(true);setLoadError('');try{const result=await api({action:'menu-spec-list',productId:product.productId,cursor:more?cursor:null});if(current!==generation.current)return;setFiles(f=>more?[...new Map([...f,...result.specifications].map((x:Specification)=>[x.id,x])).values()]:result.specifications);setCursor(result.cursor);}catch(e){if(current===generation.current)setLoadError((e as Error).message);}finally{if(current===generation.current)setLoading(false);}};
-  useEffect(()=>{void load();return()=>{generation.current++;};},[product.productId]);
-  const upload = () => action.run(async()=>{
-    if(!selected)throw new Error('Choose a specification file first.');
-    if(!SPEC_EXTENSIONS.includes(selected.name.split('.').pop()?.toLowerCase() as any)||selected.size>SPEC_MAX_BYTES||!selected.size)throw new Error('Choose PDF, Excel, Word, CSV, TXT, JPG or PNG, up to 2 MB.');
-    const body = {action:'menu-spec-upload',productId:product.productId,fileName:selected.name,base64:await fileBase64(selected),specificationDate:date,note};
-    const payload = JSON.stringify(body);
-    if(request.current.payload!==payload)request.current={id:crypto.randomUUID(),payload};
-    await api({...body,requestId:request.current.id});setSelected(null);setDate('');setNote('');if(input.current)input.current.value='';onChanged?.();await load();
-  },'Specification saved as an unreviewed source.');
-  return <Modal title="Product specifications" onClose={()=>{if(!action.busy)onClose();}} wide className="m-specs">
-    <p><strong>{product.productName}</strong><br/>{product.supplierName} · {product.itemCode||'No product code'}</p>
-    <p className="m-help">Files belong to this exact supplier product. Uploading a file does not approve its allergen information.</p>
-    {can(user,'manage_product_specs')&&<section className="m-upload"><h3>Add a specification</h3><Field label="File" hint="PDF, Excel, Word, CSV, TXT, JPG or PNG · maximum 2 MB"><input ref={input} type="file" accept={SPEC_EXTENSIONS.map(e=>'.'+e).join(',')} disabled={action.busy} onChange={e=>setSelected(e.target.files?.[0]||null)}/></Field><div className="m-two"><Field label="Specification date (if known)"><input type="date" value={date} disabled={action.busy} onChange={e=>setDate(e.target.value)}/></Field><Field label="Source or notes"><input value={note} maxLength={1000} disabled={action.busy} onChange={e=>setNote(e.target.value)} placeholder="For example, supplier specification revision"/></Field></div><Button busy={action.busy} disabled={!selected} onClick={upload}><Upload size={16}/>Upload specification</Button></section>}
-    {action.feedback}{loadError&&<div role="alert" className="h-notice error">{loadError}<Button variant="quiet" onClick={()=>void load()}>Retry</Button></div>}
-    <h3>Saved specifications</h3>{loading&&<p role="status">Loading specifications…</p>}
-    {files.map(f=><div className="m-spec-file" key={f.id}><FileText size={19}/><div><strong>{f.fileName}</strong><small>Specification: {day(f.specificationDate)} · {(f.bytes/1024).toFixed(0)} KB</small><small>Uploaded {day(f.uploadedAt)} by {f.uploadedByName}</small>{f.note&&<p>{f.note}</p>}</div><Button variant="secondary" busy={action.busy} aria-label={`Download ${f.fileName}`} onClick={()=>action.run(async()=>downloadSpecification(await api({action:'menu-spec-download',productId:product.productId,id:f.id})), '')}><Download size={16}/><span>Download</span></Button></div>)}
-    {!loading&&!files.length&&!loadError&&<Empty title="No specifications attached">Add the supplier’s original file when it is available.</Empty>}
-    {cursor&&<Button variant="secondary" busy={loading} onClick={()=>void load(true)}>Load older specifications</Button>}
-    {!loading&&<SpecAllergenReview product={product} files={files} onChanged={onChanged}/>}
-  </Modal>;
+  return <SpecSidePanel product={product} onClose={onClose} onChanged={onChanged}/>;
 }

@@ -139,3 +139,7 @@
 .h-editor-spreadsheet .h-editor-filters{margin-top:0}
 .h-editor-spreadsheet .h-column-options{position:fixed;top:80px;right:24px;max-height:calc(100dvh - 110px)}
 @media(max-width:620px){.h-editor-spreadsheet .h-column-options{right:12px;top:50px;max-height:calc(100dvh - 75px)}.h-editor-spreadsheet .h-editor-tools>.h-field{width:100%;max-width:none}}
+/* Spec column in the Orders bulk editor */
+.h-spec-cell{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;background:none;box-shadow:none;min-height:0;padding:4px 6px;border-radius:6px;font:inherit;font-size:12px;cursor:pointer;color:#213b35;white-space:nowrap}
+.h-spec-cell:hover,.h-spec-cell:focus-visible{border-color:#cfd8c8;background:#f4f7ef}
+.h-spec-cell.is-missing{color:#a07c3d}.h-spec-cell.is-ok svg{color:#517847}.h-spec-cell.is-review svg{color:#a07c3d}

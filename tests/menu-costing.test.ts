@@ -180,6 +180,9 @@ test('an AI spec draft is cleaned: unknown stays unknown and nothing unexpected 
   assert.deepEqual(draft.allergens.Fish, {contains: '', mayContain: ''});
   assert.equal(draft.vegan, 'no'); assert.equal(draft.vegetarian, '');
   assert.equal(draft.evidence, 'Allergens: MILK.');
+  assert.deepEqual(draft.facts, {productName: '', documentDate: '', shelfLife: '', storage: '', ingredients: ''});
+  const facts = parseSpecDraft(JSON.stringify({allergens: [], evidence: '', shelfLife: '12 months unopened', storage: 'Ambient, below 25°C\u0000', ingredients: 'Rice, water', productName: 42}), 'm').facts;
+  assert.deepEqual(facts, {productName: '', documentDate: '', shelfLife: '12 months unopened', storage: 'Ambient, below 25°C', ingredients: 'Rice, water'});
   assert.throws(() => parseSpecDraft('not json', 'm'), /could not be read/);
 });
 

@@ -217,3 +217,31 @@ test('R4 and Katsu Curry Sauce examples keep unknown details blank',()=>{
   assert.equal(dish.portionQuantity,null);assert.equal(dish.plating,'');assert.equal(dish.packing,'');assert.equal(sauce.kind,'preparation');
   assert.ok(recipeGaps(dish).length>5);
 });
+
+// ---- Spec sheets in the Orders bulk editor ----
+test('spec status summarises one supplier’s spec sheets without file contents',async()=>{
+  const f=fixture(),pdf=(t:string)=>Buffer.from('%PDF-1.4 '+t).toString('base64');
+  await menuAction(f.db,'editor',{action:'menu-spec-upload',requestId:'old',productId:'p1',fileName:'old.pdf',base64:pdf('old'),specificationDate:'2025-01-01'});
+  f.data.get('menu_product_specs/old').uploadedAt='2025-01-02T00:00:00.000Z';
+  await menuAction(f.db,'editor',{action:'menu-spec-upload',requestId:'new',productId:'p1',fileName:'new.pdf',base64:pdf('new'),specificationDate:'2026-05-01'});
+  await menuAction(f.db,'editor',{action:'menu-spec-upload',requestId:'other',productId:'p2',fileName:'other.pdf',base64:pdf('other')});
+  f.data.set('menu_spec_reviews/p1',{productId:'p1',supplierId:'s1',specificationId:'old',reviewedAt:'2025-02-01T00:00:00.000Z'});
+  const result:any=await menuAction(f.db,'viewer',{action:'menu-spec-status',supplierId:'s1'});
+  assert.deepEqual(Object.keys(result.products),['p1']);
+  assert.equal(result.products.p1.count,2);assert.equal(result.products.p1.latestId,'new');assert.equal(result.products.p1.latestDate,'2026-05-01');
+  assert.equal(result.products.p1.reviewedLatest,false,'a review of an older version does not count for the newest file');
+  assert.equal(JSON.stringify(result).includes('base64'),false);
+  f.data.get('users/editor').supplierIds=['s2'];
+  await assert.rejects(menuAction(f.db,'editor',{action:'menu-spec-status',supplierId:'s1'}));
+  await assert.rejects(menuAction(f.db,'operations',{action:'menu-spec-status',supplierId:'s1'}),/does not have access/);
+});
+test('deleting a product keeps its spec sheets as read-only archived records',async()=>{
+  const f=fixture(),base64=Buffer.from('%PDF-1.4 keep').toString('base64');
+  await menuAction(f.db,'editor',{action:'menu-spec-upload',requestId:'keep',productId:'p1',fileName:'keep.pdf',base64});
+  Object.assign(f.data.get('products/p1'),{active:false,removedAt:'2026-12-06T00:00:00.000Z'});
+  const list:any=await menuAction(f.db,'viewer',{action:'menu-spec-list',productId:'p1'});
+  assert.equal(list.archived,true);assert.equal(list.specifications.length,1);
+  assert.equal((await menuAction(f.db,'viewer',{action:'menu-spec-download',productId:'p1',id:'keep'}) as any).base64,base64);
+  await assert.rejects(menuAction(f.db,'editor',{action:'menu-spec-upload',requestId:'late',productId:'p1',fileName:'late.pdf',base64}),/archived records/);
+  assert.ok(f.data.get('menu_product_specs/keep/chunks/0'));
+});

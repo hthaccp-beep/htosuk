@@ -13,8 +13,10 @@ function Choice({value, onChange, label}: {value: SupplierStatement; onChange: (
   </select>;
 }
 
+/** An AI draft read elsewhere (the spec side panel) that the person chose to use for this review. */
+export type SpecDraftSeed = {specificationId: string; fileName: string; draft: any; key: number};
 /** A person's review of one supplier specification document for one exact product. */
-export function SpecAllergenReview({product, files, onChanged}: {product: ProductChoice; files: Specification[]; onChanged?: () => void}) {
+export function SpecAllergenReview({product, files, onChanged, seed, readOnly = false}: {product: ProductChoice; files: Specification[]; onChanged?: () => void; seed?: SpecDraftSeed | null; readOnly?: boolean}) {
   const api = useMenuApi(), action = useAction(), {account} = useMenuSession();
   const [review, setReview] = useState<ProductAllergenReview | null>(null), [loading, setLoading] = useState(true), [editing, setEditing] = useState(false);
   const [form, setForm] = useState(() => emptyForm()), request = useRef({id: crypto.randomUUID(), payload: ''});
@@ -41,8 +43,15 @@ export function SpecAllergenReview({product, files, onChanged}: {product: Produc
       notes: f.notes || `Drafted by AI from ${chosenFile!.fileName}; each answer checked against the document.`, confirmed: false}));
     setAiNote({evidence: draft.evidence, fileName: chosenFile!.fileName});
   }, 'AI draft filled in. Check every answer against the document before saving.');
+  useEffect(() => {
+    if (!seed || readOnly) return;
+    const {draft} = seed;
+    setForm({...emptyForm(review), specificationId: seed.specificationId, allergens: draft.allergens, cerealTypes: draft.cerealTypes, nutTypes: draft.nutTypes,
+      vegetarian: draft.vegetarian, vegan: draft.vegan, notes: `Drafted by AI from ${seed.fileName}; each answer checked against the document.`, confirmed: false});
+    setAiNote({evidence: draft.evidence, fileName: seed.fileName}); setEditing(true);
+  }, [seed?.key]);
   const set = (patch: Partial<ReturnType<typeof emptyForm>>) => setForm(f => ({...f, ...patch, confirmed: 'confirmed' in patch ? !!patch.confirmed : false}));
-  const allowed = can(account, 'approve_menu_allergens');
+  const allowed = can(account, 'approve_menu_allergens') && !readOnly;
   return <section className="m-allergen-review" aria-label="Allergen review">
     <div className="m-section-head"><h3><ClipboardCheck size={16}/> Allergen review</h3>
       {allowed && !editing && <Button variant="secondary" disabled={action.busy || !files.length} onClick={() => {setForm(emptyForm(review));setEditing(true);}}>{review ? 'Review again' : 'Review allergens'}</Button>}</div>
