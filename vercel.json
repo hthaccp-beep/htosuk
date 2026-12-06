@@ -12,6 +12,10 @@
       "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 60
     },
+    "api/admin/workspace.ts": {
+      "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
+      "maxDuration": 60
+    },
     "api/**/*.ts": {
       "includeFiles": "{server/**,shared/**,api/**,utils/**,app-version.json,constants.ts,types.ts}",
       "maxDuration": 30
