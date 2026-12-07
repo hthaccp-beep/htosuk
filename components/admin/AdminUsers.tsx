@@ -1,6 +1,6 @@
 import {useEditorClose} from '../useEditorClose';
 import React, { useState, useMemo } from 'react';
-import { useAppStore } from '../../store';
+import { can, useAppStore } from '../../store';
 import { User, RoleDefinition, Permission } from '../../types';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../constants';
 import Papa from 'papaparse';
@@ -12,6 +12,8 @@ import { ConfirmModal } from '../ConfirmModal';
 import { Modal } from '../Modal';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { signInWithEmailAndPassword } from 'firebase/auth';
+import { MODULE_IDS, MODULE_LABELS, currentTicks, moduleOpen, type ModuleId } from '../../shared/workspace-access';
+import { loginLabel, passwordProblem, pinAllowed, usernameProblem } from '../../shared/login-rules';
 import { auth } from '../../firebase-config';
 import { canReorderUser, planUserMove } from '../../shared/user-order';
 import { beginPendingWork } from '../../shared/pending-work';
@@ -82,6 +84,9 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  // Sign-in name as typed (email or username) and the workspace ticks the form opened with.
+  const [loginInput, setLoginInput] = useState('');
+  const [initialTicks, setInitialTicks] = useState<ModuleId[] | null>(null);
   const [isSavingUser, setIsSavingUser] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -133,6 +138,29 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   }, [currentUser, roles]);
 
   const isEditingSelf = Boolean(editingUser && editingUser.id && editingUser.id === currentUser?.id);
+  // PINs (owner, 7 Dec 2026): only for people who cannot approve, manage or open Settings once the form is saved.
+  const candidateUser = editingUser ? ({ ...editingUser, active: true, permissionMode: inheritRolePerms ? 'INHERITED' : 'CUSTOM', customPermissions: inheritRolePerms ? [] : (editingUser.customPermissions || []) } as User) : null;
+  const pinOk = !!candidateUser && pinAllowed(candidateUser.role, p => can(candidateUser, p as any));
+  const signInProblem = (): string | null => {
+    if (!editingUser) return null;
+    const typed = loginInput.trim().toLowerCase();
+    if (!typed) return editingUser.id ? null : 'Enter an email address or a username.';
+    if (typed.includes('@')) {
+      if (editingUser.id && typed !== loginLabel(editingUser).toLowerCase()) return 'Email addresses cannot be changed here. Type a username instead, or leave it as it is.';
+      return null;
+    }
+    if (editingUser.id && typed === loginLabel(editingUser).toLowerCase()) return null;
+    return usernameProblem(typed);
+  };
+  // Which ticks this person may change: the owner and GMs any; managers only what they can open, never Menu.
+  const tickLocked = (id: ModuleId) => !editingUser || editingUser.role === 'CREATOR' || (isEditingSelf && currentUser?.role !== 'CREATOR') ||
+    (!isCreatorOrGM && (id === 'menu' || !moduleOpen(currentUser, id)));
+  const toggleTick = (id: ModuleId, on: boolean) => {
+    if (!editingUser) return;
+    const now = new Set(editingUser.workspaces || []);
+    if (on) now.add(id); else now.delete(id);
+    setEditingUser({ ...editingUser, workspaces: MODULE_IDS.filter(m => now.has(m)) });
+  };
 
   const handleExportCSV = () => {
     const data = visibleUsers.map(u => ({
@@ -213,11 +241,13 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   };
 
   // Account changes go through the server so Auth and profile permissions stay aligned.
-  const createNewUserAccount = async (user: User, password: string): Promise<string> => {
+  const createNewUserAccount = async (user: User, password: string, signIn: string = user.username): Promise<string> => {
     const isEnterprise = user.role === 'CREATOR' || user.role === 'GM';
+    const typed = signIn.trim();
     const payload: Record<string, unknown> = {
-      email: user.username.trim(),
+      ...(typed.includes('@') ? { email: typed.toLowerCase() } : { loginName: typed.toLowerCase() }),
       password: password.trim(),
+      workspaces: user.workspaces || ['orders'],
       displayName: user.displayName.trim(),
       role: user.role,
       branchId: user.branchId || '',
@@ -237,7 +267,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   };
 
   // A failed account update must not fall back to a partial profile-only save.
-  const updateExistingUserAccount = async (user: User, newPassword?: string) => {
+  const updateExistingUserAccount = async (user: User, newPassword?: string, form?: {ticks: ModuleId[] | null; signIn: string}) => {
     const isEnterprise = user.role === 'CREATOR' || user.role === 'GM';
     const patchData: Record<string, unknown> = {
       id: user.id,
@@ -257,6 +287,14 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     };
     if (newPassword && newPassword.trim()) {
       patchData.password = newPassword.trim();
+    }
+    // Only send ticks and a new username when they changed, so a save never rewrites access by accident.
+    // Only the Staff settings form sends these (CSV imports leave them alone).
+    if (form) {
+      const ticks = user.workspaces || [];
+      if (!form.ticks || ticks.length !== form.ticks.length || ticks.some(t => !form.ticks!.includes(t))) patchData.workspaces = ticks;
+      const typed = form.signIn.trim().toLowerCase();
+      if (typed && !typed.includes('@') && typed !== loginLabel(user)) patchData.loginName = typed;
     }
     await callUserAdminApi('update', patchData);
   };
@@ -431,6 +469,11 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     if (e) e.preventDefault();
     if (!editingUser || isSavingUser) return;
     if (!isOnline) return alert("Cannot save changes while offline.");
+    const loginProblem = signInProblem();
+    if (loginProblem) return alert(loginProblem);
+    const secretProblem = passwordInput.trim() ? passwordProblem(passwordInput, pinOk) : null;
+    if (secretProblem) return alert(secretProblem);
+    if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') return alert('Tick at least one workspace: Orders, HACCP or Menu.');
 
     setIsSavingUser(true);
     try {
@@ -454,10 +497,10 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
       };
 
       if (isNew) {
-        await createNewUserAccount(userToSave, passwordInput);
+        await createNewUserAccount(userToSave, passwordInput, loginInput);
         showToast('success', `User ${editingUser.displayName} created successfully!`);
       } else {
-        await updateExistingUserAccount(userToSave, passwordInput || undefined);
+        await updateExistingUserAccount(userToSave, passwordInput || undefined, {ticks: initialTicks, signIn: loginInput});
         showToast('success', `User ${editingUser.displayName} updated successfully!`);
       }
 
@@ -555,6 +598,8 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     setActiveModalTab('details');
     setPasswordInput('');
     setReauthAttempts(0);
+    setLoginInput(loginLabel(user));
+    setInitialTicks(currentTicks(user));
     
     // Determine if user inherits from role or has custom overrides
     const rolePerms = rolePermissions[user.role] || DEFAULT_ROLE_PERMISSIONS[user.role] || [];
@@ -578,6 +623,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
       supplierIds: user.supplierIds || [],
       permissionMode: !isCustom ? 'INHERITED' : 'CUSTOM',
       customPermissions: !isCustom ? [] : (user.customPermissions || []),
+      workspaces: currentTicks(user),
     });
   };
 
@@ -585,6 +631,8 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     setActiveModalTab('details');
     setPasswordInput('');
     setReauthAttempts(0);
+    setLoginInput('');
+    setInitialTicks(null);
     setInheritRolePerms(true);
     // Creating a colleague must not preselect the owner's full-access role.
     const defaultRole = availableRoles.some(role => role.id === 'STAFF') ? 'STAFF' : availableRoles.find(role => !['CREATOR', 'GM'].includes(role.id))?.id || '';
@@ -610,6 +658,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
       supplierIds: [],
       permissionMode: 'INHERITED',
       customPermissions: [],
+      workspaces: ['orders'],
     });
   };
 
@@ -686,7 +735,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                               <GripVertical size={18} />
                             </div>
                             <div className="w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center text-gray-600 font-bold text-sm flex-shrink-0">
-                              {(u.username[0] || 'U').toUpperCase()}
+                              {(loginLabel(u)[0] || 'U').toUpperCase()}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -697,7 +746,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                                 {isSelf && <span className="text-[10px] font-bold uppercase bg-brand-50 text-brand-700 px-2 py-0.5 rounded-lg">You</span>}
                                 {u.active === false && <span className="text-[10px] font-bold uppercase bg-red-50 text-red-600 px-2 py-0.5 rounded-lg">Inactive</span>}
                               </div>
-                              <p className="text-xs text-gray-500 font-medium truncate mt-0.5">{u.username}</p>
+                              <p className="text-xs text-gray-500 font-medium truncate mt-0.5">{loginLabel(u)}{u.pinLogin ? ' · PIN' : ''}{u.role !== 'CREATOR' ? ' · ' + currentTicks(u).map(id => MODULE_LABELS[id]).join(', ') : ''}</p>
                             </div>
                           </div>
                           
@@ -784,15 +833,18 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
               {activeModalTab === 'details' && (
                 <div className="space-y-4">
                   <div>
-                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Email (Login Identity)</label>
-                    <input aria-label="Email (Login Identity)" 
-                      type="email" 
-                      required 
-                      disabled={!!editingUser.id} 
-                      value={editingUser.username} 
-                      onChange={e => setEditingUser({ ...editingUser, username: e.target.value })} 
-                      className="w-full border border-gray-300 rounded-xl p-2.5 text-sm disabled:bg-gray-100 outline-none focus:ring-2 focus:ring-brand-500 transition-all" 
+                    <label htmlFor="user-sign-in" className="text-xs font-bold text-gray-500 uppercase mb-1 block">Sign-in: email or username</label>
+                    <input id="user-sign-in" aria-label="Sign-in: email or username"
+                      type="text"
+                      required={!editingUser.id}
+                      autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                      disabled={!!editingUser.id && (isEditingSelf && currentUser?.role !== 'CREATOR')}
+                      value={loginInput}
+                      onChange={e => setLoginInput(e.target.value)}
+                      placeholder="sam.soho or name@company.com"
+                      className="w-full border border-gray-300 rounded-xl p-2.5 text-sm disabled:bg-gray-100 outline-none focus:ring-2 focus:ring-brand-500 transition-all"
                     />
+                    <p className="text-xs text-gray-500 mt-1">{signInProblem() || (loginInput.trim() && !loginInput.includes('@') ? 'Username: they sign in with this name. "Forgot password" cannot email them, so reset it here.' : 'Kitchen and ordering staff can have a short username such as sam.soho instead of an email.')}</p>
                   </div>
                   
                   <div>
@@ -808,7 +860,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   
                   <div>
                     <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">
-                      Password {editingUser.id ? '(Leave blank to keep current)' : '(Required)'}
+                      {pinOk ? 'Password or 6-digit PIN' : 'Password'} {editingUser.id ? '(Leave blank to keep current)' : '(Required)'}
                     </label>
                     <div className="relative">
                       <input aria-label="Password" 
@@ -816,15 +868,29 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                         value={passwordInput} 
                         onChange={e => setPasswordInput(e.target.value)} 
                         required={!editingUser.id}
-                        minLength={6}
+                        autoComplete="new-password"
                         className="w-full border border-gray-300 rounded-xl p-2.5 text-sm pr-10 outline-none focus:ring-2 focus:ring-brand-500 transition-all" 
-                        placeholder={editingUser.id ? "Leave blank to keep unchanged" : "Enter minimum 6 characters"}
+                        placeholder={editingUser.id ? "Leave blank to keep unchanged" : pinOk ? "6-digit PIN or 8+ characters" : "At least 8 characters"}
                       />
                       <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
                         <Eye size={18} />
                       </button>
                     </div>
+                    <p className="text-xs text-gray-500 mt-1">{passwordInput.trim() ? (passwordProblem(passwordInput, pinOk) || 'Looks good.') : pinOk ? 'This person can use a 6-digit PIN, because they cannot approve, manage or open Settings.' : 'This person needs a full password of at least 8 characters.'}</p>
                   </div>
+
+                  <fieldset className="border-0 p-0 m-0 min-w-0">
+                    <legend className="text-xs font-bold text-gray-500 uppercase mb-1 block">Workspaces they can open</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {MODULE_IDS.map(id => (
+                        <label key={id} className={`flex items-center gap-2 border rounded-xl px-3 py-2 text-sm ${(editingUser.workspaces || []).includes(id) || editingUser.role === 'CREATOR' ? 'border-brand-500 bg-brand-50/50 font-bold' : 'border-gray-300'} ${tickLocked(id) ? 'opacity-60' : 'cursor-pointer'}`}>
+                          <input type="checkbox" aria-label={`Can open ${MODULE_LABELS[id]}`} checked={editingUser.role === 'CREATOR' || (editingUser.workspaces || []).includes(id)} disabled={tickLocked(id)} onChange={e => toggleTick(id, e.target.checked)} />
+                          {MODULE_LABELS[id]}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">{editingUser.role === 'CREATOR' ? 'The workspace owner always opens everything.' : 'With one tick they go straight into that workspace. HACCP lets them record checks; Menu lets them read recipes. Reviews, setup and approvals still follow their role.'}</p>
+                  </fieldset>
 
                   <div>
                     <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Primary Role</label>

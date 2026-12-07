@@ -77,7 +77,7 @@ export function linkedSupplierIds(user: OrderScopeUser, suppliers: Array<{ id: s
 }
 
 export function orderScopeKey(user: OrderScopeUser | null, rolePermissions?: unknown) {
-  return user ? JSON.stringify([user.id, user.active, user.role, assignedBranches(user), assignedSuppliers(user),user.branchId,user.branchIds,user.permissionMode,user.customPermissions,rolePermissions]) : '';
+  return user ? JSON.stringify([user.id, user.active, user.role, assignedBranches(user), assignedSuppliers(user),user.branchId,user.branchIds,user.permissionMode,user.customPermissions,(user as any).workspaces??null,rolePermissions]) : '';
 }
 
 // Keep the same authorized result union, querying a covered partition only once.

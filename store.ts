@@ -1,5 +1,6 @@
 import { clearOrderPack } from './shared/order-pack';
 import {canApproveInvoiceCredits,canReviewInvoices} from './shared/invoice-case';
+import {moduleDecision} from './shared/workspace-access.ts';
 import {readProtectedRecords} from './utils/secureRead';
 import {supplierRemoval,categoryRemoval} from './shared/catalogue-removal.ts';
 import {savedListOrder,planListMove,nextListPosition,canArrangeSuppliers} from './shared/list-order.ts';
@@ -156,6 +157,9 @@ export const canApproveCredits=(user: User | null): boolean => !!user && canAppr
 // Check user permissions for a given operational or administrative action
 export const can = (user: User | null, action: Permission): boolean => {
   if (!user || user.active !== true) return false;
+  // Orders / HACCP / Menu ticks (owner, 7 Dec 2026): an unticked workspace switches its permissions off.
+  const ticks = moduleDecision(user, action);
+  if (ticks !== undefined) return ticks;
   if (action === 'review_invoices') return canReviewInvoices(user, useAppStore.getState().rolePermissions);
   // Creator and GM have full enterprise-wide system and operational access
   if (user.role === 'CREATOR' || user.role === 'GM') return true; 

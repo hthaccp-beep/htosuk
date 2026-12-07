@@ -4,6 +4,7 @@ import {invoiceUnitReviewProblems,type InvoiceExtraReview,type InvoiceUnitReview
 import type {LaterReceipt} from './later-delivery.ts';
 import type {OrderRecord} from '../types.ts';
 import {hasBranchScope,hasSupplierScope,type OrderScopeUser} from './order-scope.ts';
+import {moduleDecision} from './workspace-access.ts';
 
 export type ReceiptStatus='RECEIVED'|'MISSING'|'DAMAGED'|'INCORRECT'|'OTHER'|'OUT_OF_STOCK';
 export const invoiceUploadLabel='Upload invoice / delivery note';
@@ -24,7 +25,7 @@ export const receiptStatusLabels:Record<ReceiptStatus,string>={RECEIVED:'Receive
 export const returnLabels:Record<ReturnOutcome,string>={DRIVER:'Rejected — taken away by driver',COLLECTION:'Rejected — awaiting collection',KEPT:'Kept on site'};
 /** Managers or approvers named by the owner sign off supplier claims and credit notes. GM and owner always can. */
 export function canApproveInvoiceCredits(user:OrderScopeUser|null|undefined,roles?:Record<string,string[]>):boolean {
- if(!user?.active)return false;if(user.role==='CREATOR'||user.role==='GM')return true;
+ if(!user?.active)return false;if(moduleDecision(user as any,'approve_invoice_credits')===false)return false;if(user.role==='CREATOR'||user.role==='GM')return true;
  const custom=user.permissionMode==='CUSTOM'||(user.permissionMode!=='INHERITED'&&!!user.customPermissions?.length);
  return (custom?user.customPermissions:roles?.[user.role])?.includes('approve_invoice_credits')===true;
 }
@@ -39,7 +40,7 @@ export function pendingApprovals(record:InvoiceCase){
  return {claim,credits,any:!!claim||credits.length>0};
 }
 export function canReviewInvoices(user:OrderScopeUser|null|undefined,roles?:Record<string,string[]>):boolean {
- if(!user?.active)return false;if(user.role==='CREATOR')return true;
+ if(!user?.active)return false;if(moduleDecision(user as any,'review_invoices')===false)return false;if(user.role==='CREATOR')return true;
  const custom=user.permissionMode==='CUSTOM'||(user.permissionMode!=='INHERITED'&&!!user.customPermissions?.length);
  return (custom?user.customPermissions:roles?.[user.role])?.includes('review_invoices')===true;
 }

@@ -1,6 +1,7 @@
 import { applyCorsOrigin } from './cors-policy.ts';
 import {menuAccessChangeError} from './menu-access-guard.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
+import {LoginAccessError,checkPassword,checkTicksChange,usernameLogin} from './login-access-guard.ts';
 /**
  * Core User Administration Service & Authorization Engine
  *
@@ -28,6 +29,9 @@ export interface UserDoc {
   supplierIds?: string[];
   permissionMode?: 'INHERITED' | 'CUSTOM' | string;
   customPermissions?: string[];
+  loginName?: string;
+  workspaces?: string[];
+  pinLogin?: boolean;
   updatedAt?: string;
   updatedBy?: string;
   [key: string]: unknown;
@@ -510,13 +514,16 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         const createData = data as Record<string, unknown>;
         const allowedKeys = new Set([
           'email', 'password', 'displayName', 'role', 'branchId', 'active', 'displayOrder',
-          'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions'
+          'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions',
+          'loginName', 'workspaces'
         ]);
         for (const k of Object.keys(createData)) {
           if (!allowedKeys.has(k)) return fail(400, `Unexpected field in create request: ${k}`);
         }
 
-        const email = validateUserEmail(createData.email);
+        // Staff may sign in with a username instead of an email (owner, 7 Dec 2026).
+        const username = createData.loginName !== undefined && createData.loginName !== '' ? usernameLogin(createData.loginName) : null;
+        const email = username ? username.email : validateUserEmail(createData.email);
         const password = validateUserPassword(createData.password, true)!;
         const displayName = validateDisplayName(createData.displayName);
         const role = validateRole(createData.role);
@@ -556,6 +563,12 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
 
         const menuAccessError = menuAccessChangeError(requester, null, createData);
         if (menuAccessError) return fail(403, menuAccessError);
+        const workspaces = checkTicksChange(requester, null, createData.workspaces);
+        const pinLogin = checkPassword({
+          role, displayName, workspaces,
+          permissionMode: permissionMode ?? (customPermissions && customPermissions.length > 0 ? 'CUSTOM' : 'INHERITED'),
+          customPermissions: customPermissions ?? [],
+        }, password, rolePermissionsMap);
 
         // Multi-Step Execution with Compensation
         let createdAuthUid: string | null = null;
@@ -586,6 +599,9 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             supplierIds: supplierIds ?? [],
             permissionMode: permissionMode ?? (customPermissions && customPermissions.length > 0 ? 'CUSTOM' : 'INHERITED'),
             customPermissions: customPermissions ?? [],
+            loginName: username?.loginName,
+            workspaces,
+            pinLogin,
             updatedAt: timestamp,
             updatedBy: requesterUid,
           };
@@ -622,7 +638,8 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         const updateData = data as Record<string, unknown>;
         const allowedKeys = new Set([
           'id', 'email', 'password', 'displayName', 'role', 'branchId', 'active', 'displayOrder',
-          'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions'
+          'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions',
+          'loginName', 'workspaces'
         ]);
         for (const k of Object.keys(updateData)) {
           if (!allowedKeys.has(k)) return fail(400, `Unexpected field in update request: ${k}`);
@@ -690,9 +707,30 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         const menuAccessError = menuAccessChangeError(requester, existingTarget, updateData);
         if (menuAccessError) return fail(403, menuAccessError);
 
-        // Step 1: Update Auth credentials (if password or displayName provided)
-        const authUpdates: { password?: string; displayName?: string } = {};
+        // Usernames, Orders / HACCP / Menu ticks and PINs (owner, 7 Dec 2026).
+        const newWorkspaces = checkTicksChange(requester, existingTarget, updateData.workspaces);
+        let newLogin: {loginName: string; email: string} | null = null;
+        if (updateData.loginName !== undefined && updateData.loginName !== '' && updateData.loginName !== existingTarget.loginName) {
+          if (requester.id === targetId && requester.role !== 'CREATOR') return fail(403, 'Ask your manager to change your username.');
+          newLogin = usernameLogin(updateData.loginName);
+        }
+        const newPinLogin = checkPassword({
+          ...existingTarget,
+          ...(newRole !== undefined ? {role: newRole} : {}),
+          ...(newPermissionMode !== undefined ? {permissionMode: newPermissionMode} : {}),
+          ...(newCustomPermissions !== undefined ? {customPermissions: newCustomPermissions} : {}),
+          ...(newWorkspaces !== undefined ? {workspaces: newWorkspaces} : {}),
+          ...(newDisplayName !== undefined ? {displayName: newDisplayName} : {}),
+        }, newPassword, rolePermissionsMap);
+        const loginPatch: Partial<UserDoc> = {};
+        if (newWorkspaces !== undefined) loginPatch.workspaces = newWorkspaces;
+        if (newPinLogin !== undefined) loginPatch.pinLogin = newPinLogin;
+        if (newLogin) { loginPatch.loginName = newLogin.loginName; loginPatch.username = newLogin.email; }
+
+        // Step 1: Update Auth credentials (if password, sign-in name or displayName provided)
+        const authUpdates: { password?: string; displayName?: string; email?: string } = {};
         if (newPassword) authUpdates.password = newPassword;
+        if (newLogin && newLogin.email !== existingTarget.username) authUpdates.email = newLogin.email;
         if (newDisplayName && newDisplayName !== existingTarget.displayName) authUpdates.displayName = newDisplayName;
 
         if (Object.keys(authUpdates).length > 0) {
@@ -707,6 +745,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             // DEACTIVATION LIFECYCLE:
             // 1. Mark profile inactive in Firestore first (blocks database & API access immediately).
             const deactivePatch: Partial<UserDoc> = {
+              ...loginPatch,
               active: false,
               updatedAt: timestamp,
               updatedBy: requesterUid,
@@ -751,6 +790,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
 
             // 3. Mark profile active in Firestore.
             const reactivePatch: Partial<UserDoc> = {
+              ...loginPatch,
               active: true,
               updatedAt: timestamp,
               updatedBy: requesterUid,
@@ -784,6 +824,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
 
         // Step 3: Standard Profile Patch (active status unchanged)
         const profilePatch: Partial<UserDoc> = {
+          ...loginPatch,
           updatedAt: timestamp,
           updatedBy: requesterUid,
         };
@@ -928,8 +969,11 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
       if (err instanceof UserAdminError) {
         return res.status(err.status).json({ error: err.message, code: err.code });
       }
+      if (err instanceof LoginAccessError) {
+        return res.status(err.status).json({ error: err.message });
+      }
       if (err?.code === 'auth/email-already-exists') {
-        return res.status(400).json({ error: 'This email address is already registered.' });
+        return res.status(400).json({ error: 'This email address or username is already in use.' });
       }
       if (err?.code === 'auth/invalid-email') {
         return res.status(400).json({ error: 'Invalid email address.' });

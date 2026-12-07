@@ -53,6 +53,11 @@ service cloud.firestore {
       let custom=user != null && (user.get('permissionMode','') == 'CUSTOM' || (user.get('permissionMode','') != 'INHERITED' && user.get('customPermissions',[]).size() > 0));
       return user != null && (isAdmin() || (custom ? action in user.get('customPermissions',[]) : action in roleMap.get(user.role,user.role in ['MANAGER','STAFF'] ? defaults : [])));
     }
+    // Orders / HACCP / Menu ticks (owner, 7 Dec 2026). People never given ticks keep Orders.
+    function ordersOpen() {
+      let user=getActiveUserData();
+      return user != null && (user.role == 'CREATOR' || !('workspaces' in user) || !(user.workspaces is list) || 'orders' in user.workspaces);
+    }
     function supplierAuthorized(supplierId) {
       let user=getActiveUserData();
       return user != null && (isAdmin() || user.get('allSuppliers',false) == true || (('supplierIds' in user) ? supplierId in user.supplierIds : user.get('allSuppliers',true) != false));
@@ -272,12 +277,12 @@ service cloud.firestore {
       allow create: if false;
 
       // Authors lose access when their assignment is revoked, just like other branch users.
-      allow read: if canAction('view_prices') && (isAdmin() ||
+      allow read: if ordersOpen() && canAction('view_prices') && (isAdmin() ||
                      isOutgoingOrderAuthorized(resource.data) ||
                      (resource.data.status != 'DRAFT' && canAction('view_received_orders') && isLinkedSupplier(resource.data.supplierId)));
 
       // Update: Immutable identity protected, workflow states enforced, supplier restricted
-      allow update: if isActiveUser() &&
+      allow update: if isActiveUser() && ordersOpen() &&
                        orderIdentityUnchanged() &&
                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['invoiceVerification','creditNoteClaim']) &&
                        isValidOrderStatusTransition() &&
@@ -291,7 +296,7 @@ service cloud.firestore {
                        );
 
       // Delete: Strictly restricted to DRAFT orders. Placed orders cannot be deleted by clients.
-      allow delete: if canAction('delete_drafts') &&
+      allow delete: if ordersOpen() && canAction('delete_drafts') &&
                        resource.data.status == 'DRAFT' &&
                        isOutgoingOrderAuthorized(resource.data) &&
                        (

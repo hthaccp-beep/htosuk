@@ -11,6 +11,7 @@
 
 import type { OrderRecord, OrderItem, ManualOrderItem, InvoiceVerification, CreditNoteClaim } from '../types.ts';
 import { hasBranchScope, hasSupplierScope } from '../shared/order-scope.ts';
+import { moduleDecision } from '../shared/workspace-access.ts';
 
 export type UserRole = 'CREATOR' | 'GM' | 'MANAGER' | 'STAFF';
 
@@ -28,6 +29,7 @@ export interface AuthenticatedUser {
   supplierIds?: string[];
   permissionMode?: 'INHERITED' | 'CUSTOM' | string;
   customPermissions?: string[];
+  workspaces?: string[];
 }
 
 export interface SupplierRecord {
@@ -83,6 +85,9 @@ export function checkUserActionPermission(
   rolePermissionsMap?: Record<string, string[]>
 ): boolean {
   if (!user || user.active !== true) return false;
+  // Orders / HACCP / Menu ticks (owner, 7 Dec 2026): an unticked workspace switches its permissions off.
+  const ticks = moduleDecision(user, action);
+  if (ticks !== undefined) return ticks;
   if (action === 'review_invoices') {
     if (user.role === 'CREATOR') return true;
     const custom = user.permissionMode === 'CUSTOM' || (user.permissionMode !== 'INHERITED' && !!user.customPermissions?.length);

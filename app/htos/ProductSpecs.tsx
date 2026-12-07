@@ -2,7 +2,7 @@ import React,{lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {FileCheck2,FileWarning,FilePlus2} from 'lucide-react';
 import type {Product} from '../../types';
 import {can,useAppStore} from '../../store';
-import {hasEarlyAccess} from './workspaces';
+import {moduleOpen} from './workspaces';
 import {day,Modal} from './ui';
 import {useMenuApi} from '../../apps/standard-menu/menuApi';
 
@@ -13,7 +13,7 @@ const OrdersSpecPanel=lazy(()=>import('./ProductSpecPanel'));
 
 export function useSpecAccess(){
  const user=useAppStore(s=>s.currentUser);
- return !!user&&hasEarlyAccess(user.role)&&can(user,'view_menu_recipes');
+ return !!user&&moduleOpen(user,'menu')&&can(user,'view_menu_recipes');
 }
 
 /** Spec status for one supplier: one query per supplier, refreshed after an upload. */
