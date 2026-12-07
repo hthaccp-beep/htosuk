@@ -14,6 +14,7 @@ import {api} from '../../app/htos/ui';
 import {orderedProductGroups} from '../../app/htos/orderingHelpers';
 import {productSequence,productFingerprint} from '../../shared/product-workbench';
 import {useSupplierProducts} from '../../hooks/useSupplierProducts';
+import {catalogueListPrice} from '../../shared/product-price-display';
 
 
 export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}> = ({onBulk,onReadSupplier}) => {
@@ -390,7 +391,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                                                       </div>
                                                    </div>
                                                    <div className="text-right text-xs font-mono text-gray-700">
-                                                      {p.casePrice ? <div>£{p.casePrice.toFixed(2)}</div> : <div className="text-gray-300">-</div>}
+                                                      {(()=>{const price=catalogueListPrice(p);return price ? <div>£{price.amount.toFixed(2)}{price.perUnit&&<span className="text-[10px] text-gray-400"> per {price.perUnit}</span>}</div> : <div className="text-gray-300">-</div>;})()}
                                                    </div>
                                                    <div className="text-center">
                                                       {p.active ? (
