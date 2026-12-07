@@ -38,6 +38,7 @@ import {saveProductWorkbench,removeSelectedProducts} from '../../server/product-
 import {saveInvoiceReview} from '../../server/invoice-workflow-service.ts';
 import {supplierCatalogImport} from '../../server/supplier-catalog-service.ts';
 import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
+import {databaseUsageAction,DatabaseUsageError} from '../../server/database-usage-service.ts';
 
 export default async function handler(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
@@ -54,6 +55,12 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   const {auth,db}=getAdmin();let uid:string;
   try{uid=(await auth.verifyIdToken(token,true)).uid;}catch{return res.status(401).json({error:'Please sign in again.'});}
   const action=req.body?.action;
+  if(action==='database-usage'){
+   try{
+    const {app}=getAdmin();const credential=(app.options as any).credential;
+    return res.status(200).json(await databaseUsageAction(db,uid,{projectId:String(app.options.projectId||''),fetch:globalThis.fetch,token:async()=>{if(!credential)throw new DatabaseUsageError('unavailable',503);return (await credential.getAccessToken()).access_token;}}));
+   }catch(e){return res.status(e instanceof DatabaseUsageError?e.status:isDatabaseQuotaError(e)?503:500).json({error:e instanceof DatabaseUsageError?e.message:databaseErrorMessage(e,'Database use could not be checked.')});}
+  }
   if(typeof action==='string'&&action.startsWith('invoice-case-')){
    try{
     if(action.startsWith('invoice-case-email-'))return res.status(200).json(await invoiceEmailAction({db,account:getBranchEmailAccount,env:process.env,reserveSend:uid=>reserveEmailSend(db,uid),deliver:async(mail,config)=>{const transport=nodemailer.createTransport(config);try{const result=await transport.sendMail(mail);return {accepted:(result.accepted||[]).map(String),rejected:(result.rejected||[]).map(String)};}finally{transport.close();}}},uid,req.body));

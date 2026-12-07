@@ -171,3 +171,5 @@ body {color:var(--ht-ink);background:var(--bg)}
   .h-login .h-login-mobile .h-brand-dot {color:#9d634c}
 }
 @media(prefers-reduced-motion:reduce){.h-app *,.h-dialog *,.h-login *{scroll-behavior:auto;transition:none!important}}
+.h-notice.warning {background:#fff8e1;color:#6b4e00;border-color:#ecd99a}
+.h-usage-hours {margin-top:8px;border-collapse:collapse;font-size:14px}.h-usage-hours th,.h-usage-hours td{padding:2px 12px 2px 0;text-align:left}
