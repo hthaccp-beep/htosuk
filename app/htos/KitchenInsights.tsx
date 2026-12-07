@@ -5,6 +5,7 @@ import {recordTitle} from './KitchenForms';
 import {ALLERGENS,actionStage,actionStages,AWAITING_HACCP,documentCategories,CERTIFICATE_CATEGORY,EXPIRY_WARNING_DAYS,expiryState,recordTypes,scorePercent,storageLabels,
   type AllergenValue,type CorrectiveAction,type DayScore,type KitchenDocument,type KitchenRecord,type Review} from '../../shared/kitchen-safety';
 import type {Branch} from '../../types';
+import {useAllBranchAccess} from './KitchenBranches';
 
 const SCORE_NOTE = 'This measures record keeping (checks saved on time). It is not a food safety rating, a pass or proof of compliance.';
 const pct = (n:number|null) => n==null?'No checks due':`${n}%`;
@@ -119,6 +120,8 @@ const kb=(n:number)=>n<1024*1024?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/10
 function toBlob(base64:string,mime:string){const bin=atob(base64),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new Blob([bytes],{type:mime});}
 async function cachedBlob(id:string){try{const c=await caches.open(OFFLINE_CACHE);const r=await c.match(`/kitchen-documents/${id}`);return r?await r.blob():null;}catch{return null;}}
 export function Documents({branchId,branches,canManage}:{branchId:string;branches:Branch[];canManage:boolean}){
+ // HACCP documents are the same for every location (owner, 7 Dec 2026): the owner or an all-branches manager can share them group-wide.
+ const allAccess=useAllBranchAccess(),canShare=canManage&&allAccess,share=useAction();
  const [docs,setDocs]=useState<KitchenDocument[]|null>(null),[saved,setSaved]=useState<string[]>([]),[upload,setUpload]=useState<KitchenDocument|'new'|null>(null),[version,setVersion]=useState(0),load=useAction(),open=useAction();
  useEffect(()=>{setDocs(null);void load.run(async()=>setDocs((await ks({action:'ks-doc-list',branchId})).documents),'');},[branchId,version]);
  useEffect(()=>{void (async()=>{try{const c=await caches.open(OFFLINE_CACHE);setSaved((await c.keys()).map(k=>k.url.split('/').pop()||''));}catch{/* no cache storage */}})();},[version]);
@@ -134,8 +137,13 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
  const [folder,setFolder]=useState('');
  const folders=[...documentCategories,...[...new Set(latest.map(d=>d.category))].filter(c=>!documentCategories.includes(c)).sort()];
  const forget=async(id:string)=>{try{const c=await caches.open(OFFLINE_CACHE);await c.delete(`/kitchen-documents/${id}`);}finally{setVersion(v=>v+1);}};
- return <Panel title="Documents" subtitle="HACCP plan, policies, risk assessments and certificates for this branch. Uploading a document does not approve it." action={canManage&&<Button onClick={()=>setUpload('new')}>Upload</Button>}>
-  <div className="ks-pad">{load.feedback}{open.feedback}
+ const branchOnly=latest.filter(d=>d.branchIds.length>0);
+ const makeShared=(d?:KitchenDocument)=>share.run(async()=>{
+  await ks({action:'ks-doc-share',...(d?{id:d.id}:{all:true})});setVersion(v=>v+1);
+ },d?`“${d.title}” is now shared with every branch.`:'Every document is now shared with every branch.');
+ return <Panel title="Documents" subtitle="HACCP plan, policies, risk assessments and certificates, shared across the group. Uploading a document does not approve it." action={canManage&&<Button onClick={()=>setUpload('new')}>Upload</Button>}>
+  <div className="ks-pad">{load.feedback}{open.feedback}{share.feedback}
+   {canShare&&docs&&branchOnly.length>0&&<div className="ks-share-banner"><p><strong>{branchOnly.length} document{branchOnly.length===1?' is':'s are'} for {branchOnly.length===1?'one branch':'some branches'} only.</strong> HACCP documents are the same at every location. Share {branchOnly.length===1?'it':'them'} so every branch sees the same file.</p><Button busy={share.busy} onClick={()=>void makeShared()}>Share all with every branch</Button></div>}
    {(expired.length>0||due.length>0)&&<div className={`ks-cert-alert ${expired.length?'is-red':'is-amber'}`} role="alert">
     <strong>{[expired.length&&`${expired.length} certificate${expired.length>1?'s have':' has'} expired`,due.length&&`${due.length} certificate${due.length>1?'s expire':' expires'} within ${EXPIRY_WARNING_DAYS} days`].filter(Boolean).join(' and ')}</strong>
     <ul>{[...expired,...due].map(({d,state})=><li key={d.id}>{d.supplierName?`${d.supplierName}: `:''}{d.title} · {state==='EXPIRED'?'expired':'expires'} {ukDate(d.expiresOn!)}</li>)}</ul>
@@ -153,7 +161,8 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
       {expiryTag(d)}{saved.includes(d.id)&&<Tag tone="green">On this device</Tag>}</div>
      <div className="h-actions"><Button variant="secondary" onClick={()=>void view(d)}>Open</Button>
       {saved.includes(d.id)?<Button variant="quiet" onClick={()=>void forget(d.id)}>Remove from device</Button>:<Button variant="quiet" onClick={()=>void view(d,true)}>Keep on this device</Button>}
-      {canManage&&<Button variant="quiet" onClick={()=>setUpload(d)}>New version</Button>}</div>
+      {canManage&&<Button variant="quiet" onClick={()=>setUpload(d)}>New version</Button>}
+      {canShare&&d.branchIds.length>0&&<Button variant="quiet" disabled={share.busy} onClick={()=>void makeShared(d)}>Share with every branch</Button>}</div>
     </li>)}</ul>}</div>}
     </>}
    {older.length>0&&<details className="ks-rules ks-subsection"><summary>Earlier versions ({older.length})</summary><ul className="ks-list">{older.map(d=><li key={d.id}><div><strong>{d.title} · version {d.version}</strong><small>{d.fileName} · uploaded {ukDateTime(d.uploadedAt)} by {d.uploadedByName} · replaced</small></div><Button variant="quiet" onClick={()=>void view(d)}>Open</Button></li>)}</ul></details>}
@@ -164,7 +173,9 @@ export function Documents({branchId,branches,canManage}:{branchId:string;branche
 const SIDEWAYS_URL='https://sideways.training/';
 
 function UploadDocument({branchId,branches,folders=documentCategories,folder='',replaces,onClose,onSaved}:{branchId:string;branches:Branch[];folders?:string[];folder?:string;replaces?:KitchenDocument;onClose:()=>void;onSaved:()=>void}){
- const action=useAction(),[requestId]=useState(newRequestId);
+ const action=useAction(),[requestId]=useState(newRequestId),global=useAllBranchAccess();
+ // New documents go to every branch by default (owner, 7 Dec 2026); "This branch only" is for local papers such as a pest control visit report.
+ const [everyBranch,setEveryBranch]=useState(global);
  const [title,setTitle]=useState(replaces?.title||''),[category,setCategory]=useState(replaces?.category||folder||documentCategories[0]),[newFolder,setNewFolder]=useState(''),[scope,setScope]=useState<string[]>(replaces?.branchIds||[branchId]),[file,setFile]=useState<File|null>(null);
  const [supplierName,setSupplier]=useState(replaces?.supplierName||''),[expiresOn,setExpires]=useState(''),cert=category===CERTIFICATE_CATEGORY;
  const save=(e:React.FormEvent)=>{e.preventDefault();void action.run(async()=>{
@@ -174,7 +185,7 @@ function UploadDocument({branchId,branches,folders=documentCategories,folder='',
   if(file.size>700*1024)throw new Error('Files must be 700 KB or smaller. Save a smaller PDF or photo and try again.');
   const base64=await new Promise<string>((ok,fail)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>fail(new Error('Could not read the file.'));r.readAsDataURL(file);});
   if(category==='__new'&&!newFolder.trim())throw new Error('Type a name for the new folder.');
-  await ks({action:'ks-doc-upload',requestId,title,category:category==='__new'?newFolder.trim():category,branchIds:replaces?replaces.branchIds:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id,supplierName,expiresOn});
+  await ks({action:'ks-doc-upload',requestId,title,category:category==='__new'?newFolder.trim():category,branchIds:replaces?replaces.branchIds:everyBranch?[]:scope,fileName:file.name,mime:file.type,base64,replacesId:replaces?.id,supplierName,expiresOn});
   onSaved();
  },'Uploaded.');};
  return <Modal title={replaces?`New version of ${replaces.title}`:'Upload a document'} onClose={onClose}><form onSubmit={save}>
@@ -185,8 +196,11 @@ function UploadDocument({branchId,branches,folders=documentCategories,folder='',
    <Field label={cert?'Expiry date':'Expiry date (optional)'}><input type="date" required={cert} value={expiresOn} onChange={e=>setExpires(e.target.value)}/></Field></div>
   {cert&&<p className="h-muted">We warn you {EXPIRY_WARNING_DAYS} days before it expires, and again once it has expired.{replaces?.expiresOn?` The current certificate runs to ${ukDate(replaces.expiresOn)}.`:''}</p>}
   <Field label="File (PDF, JPG or PNG, up to 700 KB)"><input type="file" required accept="application/pdf,image/jpeg,image/png" onChange={e=>setFile(e.target.files?.[0]||null)}/></Field>
-  {!replaces&&<fieldset className="ks-section"><legend>Branches</legend><p className="h-muted">Leave all unticked to share with every branch (owner and all-branch managers only).</p>
-   {branches.map(b=><label key={b.id} className="h-check"><input type="checkbox" checked={scope.includes(b.id)} onChange={e=>setScope(s=>e.target.checked?[...s,b.id]:s.filter(x=>x!==b.id))}/> {b.name}</label>)}</fieldset>}
+  {!replaces&&<fieldset className="ks-section"><legend>Who sees it</legend>
+   {global&&<><label className="h-check"><input type="radio" name="doc-scope" checked={everyBranch} onChange={()=>setEveryBranch(true)}/> Every branch (recommended: HACCP documents are the same at every location)</label>
+    <label className="h-check"><input type="radio" name="doc-scope" checked={!everyBranch} onChange={()=>setEveryBranch(false)}/> Only some branches, for local papers such as a pest control visit report</label></>}
+   {(!global||!everyBranch)&&branches.map(b=><label key={b.id} className="h-check"><input type="checkbox" checked={scope.includes(b.id)} onChange={e=>setScope(s=>e.target.checked?[...s,b.id]:s.filter(x=>x!==b.id))}/> {b.name}</label>)}
+   {!global&&<p className="h-muted">Only the owner or an all-branches manager can share a document with every branch.</p>}</fieldset>}
   {replaces&&<p className="h-muted">Version {replaces.version} stays in the history. The new file becomes version {replaces.version+1}.</p>}
   {action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Upload</Button></div>

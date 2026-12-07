@@ -1,6 +1,6 @@
 import {useSearchParams} from 'react-router-dom';
 import {useAppStore} from '../../store';
-import {hasBranchScope} from '../../shared/order-scope';
+import {useKitchenBranches,lastBranch} from './KitchenBranches';
 import {Button,Empty,Field,Heading,Modal,Panel,Tag,today,useAction} from './ui';
 import React,{useCallback,useEffect,useState,useSyncExternalStore} from 'react';
 import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,useRoleName,type KitchenSetupData} from './kitchenApi';
@@ -24,9 +24,11 @@ const tone:Record<TaskStatus,string> = {DONE:'green',DONE_LATE:'amber',UPCOMING:
 
 export default function KitchenSafety(){
  const store=useAppStore(),user=store.currentUser!;
- const branches=store.branches.filter(b=>b.active&&hasBranchScope(user as any,b.id)).sort((a,b)=>a.name.localeCompare(b.name));
+ const branches=useKitchenBranches();
  const [params,setParams]=useSearchParams();
- const branchId=params.get('branch')||(branches.length===1?branches[0].id:'');
+ // Same as Orders: branches in the Settings > Branches order, and the last branch picked on this device opens first.
+ const branchId=params.get('branch')||(branches.length===1?branches[0].id:lastBranch.get(branches));
+ useEffect(()=>{if(branchId)lastBranch.set(branchId);},[branchId]);
  const asked=params.get('tab')||KITCHEN_HOME_TAB,tab=asked==='all'?'overview':asked;
  const [done,setDone]=useState<{id:string;title:string}|null>(null),[setup,setSetup]=useState<KitchenSetupData|null>(null),[recording,setRecording]=useState<Recording|null>(null),[detail,setDetail]=useState(''),[version,setVersion]=useState(0);
  const load=useAction();

@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {useAppStore} from '../../store';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,newItemId,numberOrNull,ukDateTime} from './kitchenApi';
+import {CopyChecklist} from './KitchenBranches';
 import {useRoleName,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,answerTypes,checklistKinds,emptySchedule,equipmentKinds,frequencies,limitLabel,weekdayNames,
   type AnswerType,type Checklist,type ChecklistItem,type ChecklistKind,type DueWindow,type Equipment,type EquipmentKind,type Frequency,type Schedule} from '../../shared/kitchen-safety';
@@ -19,7 +20,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
  /** From the setup guide: 'fridge' opens a new fridge, 'checklist' the H&T workbook picker, 'new-checklist' a blank checklist. */
  startWith?:string;onStarted?:()=>void}){
  const [picking,setPicking]=useState(startWith==='checklist');
- const [equipment,setEquipment]=useState<Equipment|null>(()=>startWith==='fridge'?blankEquipment(branchId):null),[checklist,setChecklist]=useState<Checklist|null>(()=>startWith==='new-checklist'?blankChecklist(branchId):null),[history,setHistory]=useState<Checklist|null>(null);
+ const [equipment,setEquipment]=useState<Equipment|null>(()=>startWith==='fridge'?blankEquipment(branchId):null),[checklist,setChecklist]=useState<Checklist|null>(()=>startWith==='new-checklist'?blankChecklist(branchId):null),[history,setHistory]=useState<Checklist|null>(null),[copying,setCopying]=useState<Checklist|null>(null);
  const user=useAppStore(s=>s.currentUser),roleName=useRoleName();
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
  useEffect(()=>{if(startWith)onStarted?.();},[]);// eslint-disable-line react-hooks/exhaustive-deps
@@ -39,7 +40,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
     <td>{scheduleText(c.schedule)}{c.schedule.frequency!=='NONE'&&<small>{roleName(c.schedule.responsibleRole)}</small>}</td>
     <td>{c.branchIds.length?c.branchIds.map(id=>branches.find(b=>b.id===id)?.name||id).join(', '):'All branches'}</td>
     <td>v{c.version}<small>{ukDateTime(c.updatedAt)} · {c.updatedByName}</small></td>
-    <td className="number"><Button variant="quiet" onClick={()=>setHistory(c)}>History</Button><Button variant="quiet" onClick={()=>setChecklist(c)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No checklists yet. Add opening and closing checks to start.</p>}
+    <td className="number"><Button variant="quiet" onClick={()=>setHistory(c)}>History</Button>{c.active&&c.branchIds.length>0&&<Button variant="quiet" onClick={()=>setCopying(c)}>Copy</Button>}<Button variant="quiet" onClick={()=>setChecklist(c)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No checklists yet. Add opening and closing checks to start.</p>}
   </Panel>
   <DeliveryLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <ProcessLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
@@ -48,6 +49,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}
   {picking&&<TemplatePicker existing={setup.checklists.flatMap(c=>[c.name,c.templateKey||''])} onClose={()=>setPicking(false)} onPick={t=>{setPicking(false);setChecklist(checklistFromTemplate(t,branchId));}}/>}
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
+  {copying&&<CopyChecklist checklist={copying} onClose={()=>setCopying(null)} onCopied={onChanged}/>}
  </div>;
 }
 export const blankEquipment=(branchId:string):Equipment=>({id:newItemId(),branchId,name:'',kind:'FRIDGE',location:'',active:true,draftMin:null,draftMax:null,checks:[],responsibleRole:'',version:0,updatedAt:'',updatedBy:'',updatedByName:''});
@@ -103,6 +105,7 @@ export function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:C
   <fieldset className="ks-section"><legend>Branches</legend>
    {global&&<label className="h-check"><input type="checkbox" checked={!c.branchIds.length} onChange={e=>set({branchIds:e.target.checked?[]:[branches[0]?.id].filter(Boolean)})}/>All branches</label>}
    {(!global||c.branchIds.length>0)&&<div className="h-checkbox-options">{branches.map(b=><label key={b.id}><input type="checkbox" checked={c.branchIds.includes(b.id)} onChange={e=>toggleBranch(b.id,e.target.checked)}/>{b.name}</label>)}</div>}
+   {c.branchIds.length!==1&&<p className="h-muted">One shared list: a change you save here applies at {c.branchIds.length?`all ${c.branchIds.length} branches`:'every branch'}. To give a branch its own list it can change, save it for one branch and use Copy.</p>}
   </fieldset>
   <fieldset className="ks-section"><legend>Checks</legend>
    {c.items.map((item,index)=><div key={item.id} className="ks-item-editor">

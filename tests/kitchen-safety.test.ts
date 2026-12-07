@@ -749,3 +749,69 @@ test('supplier certificates: expiry date required, warned 30 days ahead, kept pe
   const plan = await f.run('manager',{action:'ks-doc-upload',requestId:f.next(),title:'Plan',category:'HACCP plan',fileName:'p.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
   assert.equal(plan.document.expiresOn,undefined,'other documents do not need an expiry');
 });
+
+test('checklist copy: each branch gets its own list, a second copy updates it, scope and duplicates are checked', async () => {
+  const f = fixture();
+  await f.checklist();
+  // A branch manager cannot copy to a branch outside their access.
+  await assert.rejects(f.run('manager',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:['b2'],requestId:'c1'}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:['b2'],requestId:'c1'}),{status:403});
+  await assert.rejects(f.run('owner',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:[],requestId:'c1'}),/at least one branch/);
+  await assert.rejects(f.run('owner',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:['b1'],requestId:'c1'}),/already uses/);
+  const first = await f.run('owner',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:['b2'],requestId:'c1'});
+  assert.equal(first.copies.length,1);
+  assert.equal(first.copies[0].updated,false);
+  const copy = f.data.get(`ks_checklists/${first.copies[0].checklistId}`);
+  assert.deepEqual(copy.branchIds,['b2']);
+  assert.equal(copy.items.length,2);
+  assert.equal(copy.version,1);
+  assert.equal(copy.procedureStatus,'AWAITING_HACCP_APPROVAL');
+  assert.ok(f.data.has(`ks_checklist_versions/${copy.id}_v1`));
+  // The original is unchanged and still only at b1.
+  assert.deepEqual(f.data.get('ks_checklists/cl1').branchIds,['b1']);
+  // Copying again after the original changed updates b2's own list as a new version, not a second "Opening checks".
+  await f.checklist({changeNote:'Added a task',items:[{id:'i1',section:'Kitchen',label:'Hand wash basin stocked',answer:'YES_NO'},{id:'i3',section:'Kitchen',label:'Probe wipes stocked',answer:'YES_NO'},{id:'i4',section:'Bar',label:'Ice machine clean',answer:'YES_NO'}]},1);
+  const second = await f.run('owner',{action:'ks-checklist-copy',checklistId:'cl1',branchIds:['b2'],requestId:'c2'});
+  assert.equal(second.copies[0].updated,true);
+  assert.equal(second.copies[0].checklistId,copy.id);
+  const updated = f.data.get(`ks_checklists/${copy.id}`);
+  assert.equal(updated.version,2);
+  assert.equal(updated.items.length,3);
+  const b2 = await f.run('owner',{action:'ks-setup',branchId:'b2'});
+  assert.equal(b2.checklists.filter((c:any)=>c.name==='Opening checks').length,1);
+  // A reused request id never overwrites another copy.
+  await f.run('owner',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'other',name:'Bar close',kind:'CLOSING',branchIds:['b1'],items:[{id:'x',label:'Test',answer:'TEXT'}],schedule:emptySchedule()}});
+  await assert.rejects(f.run('owner',{action:'ks-checklist-copy',checklistId:'other',branchIds:['b2'],requestId:'c1'}),/already saved/);
+});
+
+test('branches: group view follows the Settings > Branches order, not A to Z', async () => {
+  const f = fixture();
+  f.data.set('branches/b1',{name:'A first by name',active:true,displayOrder:2000});
+  f.data.set('branches/b2',{name:'Z last by name',active:true,displayOrder:1000});
+  const all = await f.run('owner',{action:'ks-dashboard',date:'2026-12-02'});
+  assert.deepEqual(all.branches.map((b:any)=>b.branchId),['b2','b1']);
+});
+
+test('documents: owner shares branch documents with every branch, all versions together', async () => {
+  const f = fixture();
+  const pdf = btoa('%PDF-1.4 synthetic test document');
+  const v1 = await f.run('manager',{action:'ks-doc-upload',requestId:'s1',title:'HACCP plan',category:'HACCP plan',fileName:'p.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  const v2 = await f.run('manager',{action:'ks-doc-upload',requestId:'s2',title:'HACCP plan',category:'HACCP plan',fileName:'p2.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1'],replacesId:v1.document.id});
+  await f.run('manager',{action:'ks-doc-upload',requestId:'s3',title:'Pest visit',category:'Pest control',fileName:'x.pdf',mime:'application/pdf',base64:pdf,branchIds:['b1']});
+  assert.equal((await f.run('owner',{action:'ks-doc-list',branchId:'b2'})).documents.length,0);
+  // Only the owner or an all-branches manager can share group-wide.
+  await assert.rejects(f.run('manager',{action:'ks-doc-share',id:v2.document.id}),{status:403});
+  await assert.rejects(f.run('cook',{action:'ks-doc-share',all:true}),{status:403});
+  await assert.rejects(f.run('owner',{action:'ks-doc-share',id:'missing'}),{status:404});
+  const one = await f.run('owner',{action:'ks-doc-share',id:v2.document.id});
+  assert.equal(one.shared,1);
+  const b2 = (await f.run('owner',{action:'ks-doc-list',branchId:'b2'})).documents;
+  assert.deepEqual(b2.map((d:any)=>d.version).sort(),[1,2]);
+  assert.ok(b2.every((d:any)=>d.branchIds.length===0));
+  const all = await f.run('owner',{action:'ks-doc-share',all:true});
+  assert.equal(all.shared,1);
+  assert.equal((await f.run('cook',{action:'ks-doc-list',branchId:'b1'})).documents.length,3);
+  // The owner can upload straight to every branch.
+  const group = await f.run('owner',{action:'ks-doc-upload',requestId:'s4',title:'Cleaning policy',category:'Food safety policy',fileName:'c.pdf',mime:'application/pdf',base64:pdf,branchIds:[]});
+  assert.deepEqual(group.document.branchIds,[]);
+});
