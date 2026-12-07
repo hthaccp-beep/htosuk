@@ -41,7 +41,7 @@ const qtyLabel = (p:Product|undefined, q:{cases?:number|null;packs?:number|null}
 
 export default function StockWaste(){
  const store=useAppStore(),user=store.currentUser!;
- const branches=store.branches.filter(b=>b.active&&hasBranchScope(user as any,b.id)).sort((a,b)=>a.name.localeCompare(b.name));
+ const branches=store.branches.filter(b=>b.active&&hasBranchScope(user as any,b.id));// Settings > Branches order, same as Orders
  const [params,setParams]=useSearchParams();
  const branchId=params.get('branch')||(branches.length===1?branches[0].id:'');
  const tab=params.get('tab')||'overview';

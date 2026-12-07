@@ -5,6 +5,7 @@ import {SUGGESTION_LIMITS,pageSuggestions,splitSuggestions,suggestionStatuses,su
 import type {Firestore, Transaction} from 'firebase-admin/firestore';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
+import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
@@ -441,10 +442,12 @@ async function saveProcessLimits(ctx:Ctx, body:any) {
 // ---------- group dashboard, scores and inspection pack ----------
 async function branchesInScope(ctx:Ctx) {
   const mine = assignedBranches(ctx.user);
-  if (mine===null) return (await ctx.tx.get(ctx.db.collection('branches').limit(60))).docs.filter(d=>d.data().active!==false).map(d=>({branchId:d.id,branchName:String(d.data().name||d.id)}));
-  const out:{branchId:string;branchName:string}[] = [];
-  for (const id of mine.slice(0,60)) { const b = (await ctx.tx.get(ctx.db.doc(`branches/${id}`))).data(); if (b && b.active!==false) out.push({branchId:id,branchName:String(b.name||id)}); }
-  return out;
+  // Same order as Settings > Branches and the Orders workspace (owner, 7 Dec 2026), not A to Z.
+  const ordered = (rows:{branchId:string;branchName:string;displayOrder?:number}[]) => savedListOrder(rows.map(r=>({...r,id:r.branchId}))).map(({branchId,branchName})=>({branchId,branchName}));
+  if (mine===null) return ordered((await ctx.tx.get(ctx.db.collection('branches').limit(60))).docs.filter(d=>d.data().active!==false).map(d=>({branchId:d.id,branchName:String(d.data().name||d.id),displayOrder:d.data().displayOrder})));
+  const out:{branchId:string;branchName:string;displayOrder?:number}[] = [];
+  for (const id of mine.slice(0,60)) { const b = (await ctx.tx.get(ctx.db.doc(`branches/${id}`))).data(); if (b && b.active!==false) out.push({branchId:id,branchName:String(b.name||id),displayOrder:b.displayOrder}); }
+  return ordered(out);
 }
 async function dashboard(ctx:Ctx, body:any) {
   const day = date(body.date);
@@ -456,7 +459,7 @@ async function dashboard(ctx:Ctx, body:any) {
     const cooling = await ctx.tx.get(ctx.db.collection(C.cooling).where('branchId','==',branchId).where('status','==','ACTIVE').limit(50));
     rows.push({branchId,branchName,score:dayScore(day,tasks),overdue:tasks.filter(t=>t.status==='OVERDUE').map(t=>t.title),openActions:open.size,activeCooling:cooling.size});
   }
-  return {date:day,branches:rows.sort((a,b)=>a.branchName.localeCompare(b.branchName))};
+  return {date:day,branches:rows};
 }
 async function scores(ctx:Ctx, body:any) {
   const {branchId} = await branchFor(ctx,body.branchId);
@@ -612,6 +615,31 @@ async function documentUpload(ctx:Ctx, body:any) {
   ctx.tx.create(ctx.db.doc(`${C.documents}/${id}`),clean({...doc,uploadedBy:ctx.uid}));
   ctx.tx.create(ctx.db.doc(`${C.files}/${id}`),{base64:body.base64});
   return {document:doc};
+}
+/**
+ * HACCP documents are the same for every location (owner, 7 Dec 2026): the owner or an all-branches manager
+ * can make one document, or every document, group-wide. All versions of a document move together.
+ */
+async function documentShare(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  if (assignedBranches(ctx.user)!==null) throw new KitchenError('Only the owner or an all-branches manager can share documents with every branch.',403);
+  const all = (await ctx.tx.get(ctx.db.collection(C.documents).limit(500))).docs.map(d=>({...d.data(),id:d.id}) as KitchenDocument);
+  let keys:Set<string>;
+  if (body.all===true) keys = new Set(all.filter(d=>d.branchIds.length>0).map(d=>d.docKey));
+  else {
+    const id = ksId(body.id,'Document');
+    const doc = all.find(d=>d.id===id);
+    if (!doc) throw new KitchenError('Document not found.',404);
+    keys = new Set([doc.docKey]);
+  }
+  const changed = all.filter(d=>keys.has(d.docKey)&&d.branchIds.length>0);
+  for (const d of changed) {
+    const {id,...rest} = d;
+    ctx.tx.set(ctx.db.doc(`${C.documents}/${id}`),clean({...rest,branchIds:[],sharedAt:ctx.now,sharedBy:ctx.uid}));
+  }
+  const latest = changed.filter(d=>!d.supersededBy);
+  if (latest.length) audit(ctx,'KS_DOCUMENT_SHARED',body.all===true?'all':latest[0].id,'',{documents:latest.length,titles:latest.slice(0,20).map(d=>d.title)});
+  return {shared:latest.length};
 }
 async function documentDownload(ctx:Ctx, body:any) {
   const id = ksId(body.id,'Document');
@@ -770,6 +798,41 @@ async function saveChecklist(ctx:Ctx, body:any) {
   ctx.tx.set(ref,clean(next));
   ctx.tx.create(ctx.db.doc(`${C.versions}/${id}_v${next.version}`),clean({...next,checklistId:id}));
   return {checklist:next};
+}
+/**
+ * Copy a checklist to other branches (owner, 7 Dec 2026). Each branch gets its own list it can change later.
+ * A branch that already has its own list with the same name and type gets the copied tasks as a new version,
+ * so copying twice never leaves two "Opening checklist"s at one branch. Records keep the version they were made with.
+ */
+async function copyChecklist(ctx:Ctx, body:any) {
+  needs(ctx,'manage_kitchen_safety');
+  const sourceId = ksId(body.checklistId,'Checklist');
+  const requestId = ksId(body.requestId,'Copy');
+  if (requestId.length>60) throw new KitchenError('Copy reference is invalid.');
+  const source = (await ctx.tx.get(ctx.db.doc(`${C.checklists}/${sourceId}`))).data() as Checklist|undefined;
+  if (!source || !source.active) throw new KitchenError('This checklist is no longer in use.',404);
+  if (source.branchIds.length && !source.branchIds.some(b=>hasBranchScope(ctx.user,b))) throw new KitchenError('This checklist is outside your account’s access.',403);
+  const targets = [...new Set((Array.isArray(body.branchIds)?body.branchIds:[]).map((b:unknown)=>ksId(b,'Branch')))] as string[];
+  if (!targets.length) throw new KitchenError('Choose at least one branch to copy to.');
+  if (targets.length>60) throw new KitchenError('Choose fewer branches.');
+  const all = await listChecklists(ctx);
+  const same = (c:Checklist, b:string) => c.active && c.id!==source.id && c.branchIds.length===1 && c.branchIds[0]===b && c.kind===source.kind && c.name.trim().toLowerCase()===source.name.trim().toLowerCase();
+  const out:{branchId:string;branchName:string;checklistId:string;updated:boolean}[] = [];
+  for (const [n,target] of targets.entries()) {
+    const {branchId,branchName} = await branchFor(ctx,target);
+    if (appliesTo(source,branchId)) throw new KitchenError(`${branchName} already uses this checklist.`,409);
+    const current = all.find(c=>same(c,branchId));
+    const id = current?.id || `${requestId}_${n}`;
+    if (!current && (await ctx.tx.get(ctx.db.doc(`${C.checklists}/${id}`))).exists) throw new KitchenError('This copy was already saved.',409);
+    const next:Checklist = {id,name:source.name,kind:source.kind,branchIds:[branchId],items:clean(source.items),schedule:clean(source.schedule),active:true,
+      version:(current?.version||0)+1,...(source.templateKey?{templateKey:source.templateKey}:{}),procedureStatus:PROCEDURE_STATUS,
+      changeNote:`Copied from “${source.name}” version ${source.version}`,updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
+    audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchId,{name:next.name,version:next.version,changeNote:next.changeNote,copiedFrom:source.id});
+    ctx.tx.set(ctx.db.doc(`${C.checklists}/${id}`),clean(next));
+    ctx.tx.create(ctx.db.doc(`${C.versions}/${id}_v${next.version}`),clean({...next,checklistId:id}));
+    out.push({branchId,branchName,checklistId:id,updated:!!current});
+  }
+  return {copies:out};
 }
 async function saveLimits(ctx:Ctx, body:any) {
   needs(ctx,'manage_kitchen_safety');
@@ -1159,8 +1222,8 @@ async function setupProgress(ctx:Ctx, branchId:string) {
 
 export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
   const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
-    'ks-equipment-save','ks-checklist-save','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
-    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
+    'ks-equipment-save','ks-checklist-save','ks-checklist-copy','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
+    'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-doc-share','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
     'ks-manual-approve-many','ks-manual-settings-save','ks-manual-sign','ks-manual-read-status','ks-manual-reviews','ks-manual-review-save','ks-manual-review-close',
     'ks-manual-branch-notes','ks-manual-branch-save','ks-manual-branch-approve','ks-manual-comments','ks-manual-comment','ks-manual-comment-resolve'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
@@ -1239,6 +1302,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-action-close') result = await actionUpdate(ctx,body,true);
     else if (action==='ks-equipment-save') result = await saveEquipment(ctx,body);
     else if (action==='ks-checklist-save') result = await saveChecklist(ctx,body);
+    else if (action==='ks-checklist-copy') result = await copyChecklist(ctx,body);
     else if (action==='ks-limits-save') result = await saveLimits(ctx,body);
     else if (action==='ks-process-limits-save') result = await saveProcessLimits(ctx,body);
     else if (action==='ks-cooling-stop') result = await coolingStop(ctx,body);
@@ -1254,6 +1318,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-doc-list') result = await documentList(ctx,body);
     else if (action==='ks-doc-upload') result = await documentUpload(ctx,body);
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
+    else if (action==='ks-doc-share') result = await documentShare(ctx,body);
     else if (action==='ks-allergens') result = await allergenMatrix(ctx);
     else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
     else if (action==='ks-manual-list') {
