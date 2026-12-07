@@ -60,6 +60,14 @@ export const useAutoLogout = () => {
 
   const performLogout = useCallback(() => {
     if (!currentUser || loggingOutRef.current) return;
+    // Offline: signing back in needs the internet, so the idle sign-out waits until the connection returns.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsWarning(false);
+      clearTimers();
+      writeLastActive(Date.now());
+      inactivityTimerRef.current = setTimeout(() => performLogoutRef.current(), INACTIVITY_LIMIT);
+      return;
+    }
     loggingOutRef.current = true;
     addLog('info', '💤 System: Auto-logout triggered due to inactivity');
     clearTimers();
@@ -67,6 +75,8 @@ export const useAutoLogout = () => {
     setIsWarning(false);
     void logout();
   }, [clearTimers, currentUser, logout]);
+  const performLogoutRef = useRef(performLogout);
+  performLogoutRef.current = performLogout;
 
   const scheduleInactivityTimer = useCallback((delayMs: number) => {
     clearTimers();

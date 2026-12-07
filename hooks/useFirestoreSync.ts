@@ -24,9 +24,11 @@ const handleError=(context:string)=>(error:any)=>{
 };
 const rows=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id}));
 const orders=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id,_hasPendingWrites:d.metadata.hasPendingWrites})) as OrderRecord[];
+// Offline with nothing cached: keep the lists already on screen (or from the order pack) instead of emptying them.
+const offlineEmpty=(snap:any)=>snap?.metadata?.fromCache===true&&snap.empty===true&&typeof navigator!=='undefined'&&navigator.onLine===false;
 function listen(scope:string,key:string,ref:any,select:(snap:any)=>any,apply:(value:any)=>void,request?:Record<string,unknown>){
  if(request&&!can(useAppStore.getState().currentUser,'view_prices'))return shareFirestore(scope,key,(next,error)=>subscribeProtectedRecords(request,next,error),apply,handleError(key));
- return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,countedSnapshot(key.split(':')[0].replace('/','-'),(snap:any)=>next(select(snap))),error),apply,handleError(key));
+ return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,countedSnapshot(key.split(':')[0].replace('/','-'),(snap:any)=>{if(offlineEmpty(snap))return;next(select(snap));}),error),apply,handleError(key));
 }
 function useCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,name,collection(db,name),rows,apply);},[scope,name,needed,apply]);

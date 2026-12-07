@@ -41,6 +41,9 @@ import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
 import {databaseUsageAction,DatabaseUsageError} from '../../server/database-usage-service.ts';
 import {metered,currentReads} from '../../server/read-meter.ts';
 import {addReadCounts,validCounts,ReadLogError,readTodayLog} from '../../server/read-log-service.ts';
+import {backupAction,backupErrorStatus,driveBackupCron,googleBackupStatus} from '../../server/backup-service.ts';
+import {driveClient} from '../../server/google-drive.ts';
+import {parseServiceAccount,readServerConfig} from '../../server/htos-runtime.ts';
 
 // Every request is metered: the response carries X-HTOS-Reads (documents this request read), which the
 // device adds to HTOS's own read log. Cron jobs log their reads directly.
@@ -55,6 +58,7 @@ async function handle(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
  if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
  if(req.method==='GET'&&req.query?.job==='group-week-email')return groupWeekEmailCron(req,res);
+ if(req.method==='GET'&&req.query?.job==='drive-backup')return driveBackupCron(req,res,{db:()=>getAdmin().db,drive:robotDrive});
  if(req.method==='GET'&&req.query?.job==='square-callback'){
   try{const {db}=getAdmin();const r=await squareCallback(db,req.query as Record<string,unknown>,process.env);res.statusCode=302;res.setHeader('Location',r.redirect);return res.end();}
   catch{res.statusCode=302;res.setHeader('Location','/settings');return res.end();}
@@ -69,6 +73,12 @@ async function handle(req:VercelRequest,res:VercelResponse){
   if(action==='read-log'){
    try{return res.status(200).json(await addReadCounts(db,validCounts(req.body?.counts)));}
    catch(e){return res.status(e instanceof ReadLogError?400:503).json({error:e instanceof ReadLogError?e.message:'The read log could not be saved.'});}
+  }
+  if(typeof action==='string'&&action.startsWith('backup-')){
+   try{
+    const {app}=getAdmin();const credential=(app.options as any).credential;
+    return res.status(200).json(await backupAction({db,uid,drive:robotDrive,robot:()=>robotAccount().client_email,google:()=>googleBackupStatus(String(app.options.projectId||''),async()=>{if(!credential)throw new Error('unavailable');return (await credential.getAccessToken()).access_token;})},req.body));
+   }catch(e){return res.status(isDatabaseQuotaError(e)?503:backupErrorStatus(e)).json({error:databaseErrorMessage(e,backupErrorStatus(e)!==500?(e as Error).message:'The backup could not be completed. Please try again.')});}
   }
   if(action==='database-usage'){
    try{
@@ -206,3 +216,6 @@ async function handle(req:VercelRequest,res:VercelResponse){
 }
 
 
+
+function robotAccount(){return parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_KEY,readServerConfig(process.env).projectId);}
+function robotDrive(){return driveClient(robotAccount());}

@@ -84,3 +84,25 @@ export const WORKBOOK_TEMPLATES:WorkbookTemplate[] = [
   {key:'clean-bar-monthly',name:'Monthly cleaning: bar',kind:'CLEANING',source:'A344:AL362',frequency:'Monthly',note:CLEANING_NOTE,
     items:[...['Floor edges and corners behind counter refrigeration','Ice machine'].map(l=>clean('Items cleaned',l)),...cleaningDetails]},
 ];
+
+/**
+ * One list of forms (owner, 7 Dec 2026, option A): the checklist that stands in for an H&T form at a branch.
+ * A checklist linked to the form (templateKey) wins; then one with exactly the same name; then, for opening and
+ * closing only, the branch's single own checklist of that kind. Undefined means the form is not added yet.
+ */
+export function checklistForTemplate<C extends {active:boolean;templateKey?:string;name:string;kind:ChecklistKind}>(t:WorkbookTemplate, checklists:C[]):C|undefined {
+  const active = checklists.filter(c=>c.active);
+  const linked = active.find(c=>c.templateKey===t.key) || active.find(c=>!c.templateKey&&c.name.trim().toLowerCase()===t.name.toLowerCase());
+  if (linked) return linked;
+  const sameKind = (t.kind==='OPENING'||t.kind==='CLOSING') ? active.filter(c=>c.kind===t.kind&&!c.templateKey) : [];
+  return sameKind.length===1 ? sameKind[0] : undefined;
+}
+
+/** H&T forms that nothing at this branch stands in for yet: the ones a manager's own checklist can be linked to. */
+export function templatesNotAdded<C extends {active:boolean;templateKey?:string;name:string;kind:ChecklistKind}>(checklists:C[]):WorkbookTemplate[] {
+  return WORKBOOK_TEMPLATES.filter(t=>!checklistForTemplate(t,checklists));
+}
+
+/** Opening and closing forms link only to an opening or closing checklist of the same kind (they drive the routines); the rest link freely. */
+export const templateFitsChecklist = (t:{kind:ChecklistKind}, c:{kind:ChecklistKind}) =>
+  (t.kind==='OPENING'||t.kind==='CLOSING'||c.kind==='OPENING'||c.kind==='CLOSING') ? t.kind===c.kind : true;

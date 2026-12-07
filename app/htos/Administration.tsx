@@ -12,6 +12,7 @@ import './admin.css';
 import './settings-polish.css';
 import {useDatabaseStatus} from '../../hooks/databaseStatus';
 import {SquareSettings} from './SquareSettings';
+import {GoogleBackupPanel,CompleteBackupPanel,DriveBackupPanel} from './BackupPanels';
 
 const Users=lazy(()=>import('../../components/admin/AdminUsers').then(m=>({default:m.AdminUsers})));
 const Roles=lazy(()=>import('../../components/admin/AdminRoles').then(m=>({default:m.AdminRoles})));
@@ -92,6 +93,8 @@ function BackupSettings(){
   </Panel>
   <ConfigurationRestore/>
  </div>
+ {user?.role==='CREATOR'&&<div className="h-backup-layout"><GoogleBackupPanel/><DriveBackupPanel/></div>}
+ {user?.role==='CREATOR'&&<CompleteBackupPanel/>}
  <Panel title="CSV import & export" subtitle="Transfer individual lists separately from a business backup"><div className="h-transfer-list">{([
   ['Users','manage_users',<Users transferOnly/>,'Account passwords are excluded from exports. New accounts need a password column.'],
   ['Branches','manage_branches',<Branches transferOnly/>,'Branch details and ordering locations.'],
