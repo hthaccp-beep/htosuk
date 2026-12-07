@@ -71,3 +71,37 @@ test('Overview counts pending price notices without reading every notice',async(
  assert.equal(syncDemand('/catalogue-prices').priceNoticesPendingOnly,false);
  assert.equal(syncDemand('/settings?tab=approvals').priceNoticesPendingOnly,false);
 });
+test('read log: device tally counts listener deliveries by screen and data',async()=>{
+ const t=await import('../shared/read-tally.ts');t.takeCounts();
+ const handler=t.countedSnapshot('products',()=>{});
+ handler({metadata:{fromCache:true},docChanges:()=>[1,2]} as any);
+ handler({metadata:{fromCache:false},docChanges:()=>[1,2,3]} as any);
+ handler({metadata:{fromCache:false},docChanges:()=>[]} as any);
+ t.tally('ks-today',40,'kitchen');t.tally('ks-today',2,'kitchen');t.tally('x',0,'kitchen');
+ const counts=t.takeCounts();
+ assert.equal(counts['server.products'],3);assert.equal(counts['kitchen.ks-today'],42);assert.equal(Object.keys(counts).length,2);
+ assert.equal(t.snapshotReads({metadata:{fromCache:false},docChanges:()=>[]},true),1,'an empty first answer still costs one read');
+ t.putBack({'a.b':2});assert.deepEqual(t.takeCounts(),{'a.b':2});
+});
+test('read log: server validates counts and saves one increment write',async()=>{
+ const {validCounts,addReadCounts,readTodayLog,quotaDayId}=await import('../server/read-log-service.ts');
+ assert.throws(()=>validCounts({'bad key':1}));assert.throws(()=>validCounts({'a.b':-1}));assert.throws(()=>validCounts([]));
+ assert.deepEqual(validCounts({'orders.products':5,'a.b':0}),{'orders.products':5});
+ assert.equal(quotaDayId(new Date('2026-12-07T07:59:00Z')),'2026-12-06');assert.equal(quotaDayId(new Date('2026-12-07T08:00:00Z')),'2026-12-07');
+ const writes:any[]=[];const stored:any={areas:{'orders__products':900,'kitchen__ks-today':100}};
+ const db:any={collection:(c:string)=>({doc:(id:string)=>({set:async(v:any,o:any)=>writes.push({c,id,v,o}),get:async()=>({data:()=>stored})})})};
+ await addReadCounts(db,{'orders.products':5},new Date('2026-12-07T12:00:00Z'));
+ assert.equal(writes.length,1);assert.equal(writes[0].c,'_read_log');assert.equal(writes[0].id,'2026-12-07');assert.ok('orders__products' in writes[0].v.areas);
+ const log=await readTodayLog(db);assert.equal(log.total,1000);assert.deepEqual(log.rows[0],{screen:'orders',data:'products',reads:900});
+});
+test('read meter counts documents per request, one for an empty query, and nothing outside a request',async()=>{
+ const {chargeFor,metered,currentReads,wrap,installReadMeter}=await import('../server/read-meter.ts');
+ assert.equal(chargeFor({docs:[1,2,3]}),3);assert.equal(chargeFor({docs:[]}),1);assert.equal(chargeFor({exists:false}),1);assert.equal(chargeFor([1,2]),2);
+ installReadMeter();const {Query,Transaction,Firestore}=await import('firebase-admin/firestore');
+ for(const [proto,name] of [[Query.prototype,'get'],[Transaction.prototype,'get'],[Transaction.prototype,'getAll'],[Firestore.prototype,'getAll']] as const)assert.ok((proto as any)[name].__htosMetered,name);
+ const stub:any={get:async(n:number)=>({docs:Array.from({length:n})}),all:async()=>[1,2]};wrap(stub,'get');wrap(stub,'all');wrap(stub,'get');
+ await stub.get(5);assert.equal(currentReads(),0,'outside a request nothing is counted');
+ const {reads}=await metered(async()=>{await stub.get(3);await stub.get(0);await stub.all();await Promise.all([stub.get(2),stub.get(2)]);});
+ assert.equal(reads,3+1+2+4);
+ const [a,b]=await Promise.all([metered(()=>stub.get(7)),metered(()=>stub.get(1))]);assert.deepEqual([a.reads,b.reads],[7,1],'parallel requests are kept apart');
+});

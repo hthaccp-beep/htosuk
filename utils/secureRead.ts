@@ -1,3 +1,4 @@
+import {tally} from '../shared/read-tally';
 import {auth} from '../firebase-config';
 import {coalescePending} from '../shared/pending-request';
 import {readApiResponse} from '../shared/api-response';
@@ -10,6 +11,7 @@ export async function readProtectedRecords(request:Record<string,unknown>):Promi
     const token=await account.getIdToken(),records:any[]=[];let cursor:string|undefined;
     do {
       const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({action:'data-read',...request,cursor})});
+      tally('data-read-'+String(request.resource||''),Number(response.headers?.get?.('X-HTOS-Reads')||0));
       const page=await readApiResponse(response,'data-read');
       records.push(...page.records);cursor=page.cursor||undefined;
     }while(cursor);

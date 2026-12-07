@@ -15,7 +15,7 @@ function harness(){
  const react={createContext:(value:any)=>value,useContext:(value:any)=>value,
   useState:(initial:any)=>{const i=index++;if(!slots[i])slots[i]={value:initial};return [slots[i].value,(value:any)=>{slots[i].value=value;updated=true;}];},
   useEffect:(fn:any,deps:any[])=>{const i=index++,old=slots[i];if(!old||deps.some((d,j)=>d!==old.deps[j]))pending.push(()=>{old?.stop?.();slots[i]={deps,stop:fn()};});}};
- const modules:any={'../utils/secureRead':{subscribeProtectedRecords:(request:any,next:any,error:any)=>{const record={request,next,error,stopped:false};records.push(record);return()=>record.stopped=true;}},react,'../firebase-config':{db:{}},'../store':{useAppStore,can:(user:any,permission:string)=>checkUserActionPermission(user,permission,{})},
+ const modules:any={'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../utils/secureRead':{subscribeProtectedRecords:(request:any,next:any,error:any)=>{const record={request,next,error,stopped:false};records.push(record);return()=>record.stopped=true;}},react,'../firebase-config':{db:{}},'../store':{useAppStore,can:(user:any,permission:string)=>checkUserActionPermission(user,permission,{})},
   './sharedFirestore':{shareFirestore:(scope:any,key:any,start:any,next:any,error:any)=>start(next,error)},
   './databaseStatus':{useDatabaseStatus:(fn:any)=>fn(quota),reportDatabaseError:(e:any)=>{if(e.code==='resource-exhausted')quota.quotaMessage='Quota reached';}},
   '../shared/order-scope':{orderScopeKey},'../shared/product-snapshot':{mergeProductSnapshot},'../shared/database-errors':{databaseErrorMessage:(_:any,fallback:string)=>fallback},

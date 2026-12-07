@@ -1,3 +1,4 @@
+import {countedSnapshot} from '../shared/read-tally';
 import {assignedSuppliers} from '../shared/order-scope.ts';
 import {subscribeProtectedRecords} from '../utils/secureRead';
 import {useEffect,useMemo} from 'react';
@@ -24,7 +25,7 @@ const rows=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id}));
 const orders=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id,_hasPendingWrites:d.metadata.hasPendingWrites})) as OrderRecord[];
 function listen(scope:string,key:string,ref:any,select:(snap:any)=>any,apply:(value:any)=>void,request?:Record<string,unknown>){
  if(request&&!can(useAppStore.getState().currentUser,'view_prices'))return shareFirestore(scope,key,(next,error)=>subscribeProtectedRecords(request,next,error),apply,handleError(key));
- return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,snap=>next(select(snap)),error),apply,handleError(key));
+ return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,countedSnapshot(key.split(':')[0].replace('/','-'),(snap:any)=>next(select(snap))),error),apply,handleError(key));
 }
 function useCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,name,collection(db,name),rows,apply);},[scope,name,needed,apply]);

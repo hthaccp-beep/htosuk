@@ -14,7 +14,7 @@ function fixture() {
  const auth:{currentUser:typeof account|null}={currentUser:account};
  const document={visibilityState:'visible'};
  const window={addEventListener:(name:string,fn:()=>void)=>{if(!handlers.has(name))handlers.set(name,new Set());handlers.get(name)!.add(fn);},removeEventListener:(name:string,fn:()=>void)=>handlers.get(name)?.delete(fn)};
- const modules:any={'../firebase-config':{auth},'../shared/pending-request':{coalescePending},'../shared/api-response':{readApiResponse},'../shared/database-errors':{isDatabaseQuotaError}};
+ const modules:any={'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../firebase-config':{auth},'../shared/pending-request':{coalescePending},'../shared/api-response':{readApiResponse},'../shared/database-errors':{isDatabaseQuotaError}};
  const exports:any={};
  const source=readFileSync(new URL('../utils/secureRead.ts',import.meta.url),'utf8');
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(key:string)=>{if(!(key in modules))throw Error('Unexpected module: '+key);return modules[key];},window,document,fetch:(url:string,options:any)=>new Promise((resolve,reject)=>calls.push({url,body:JSON.parse(options.body),resolve,reject}))});

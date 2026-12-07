@@ -1,3 +1,4 @@
+import {countedSnapshot} from '../shared/read-tally';
 import {subscribeProtectedRecords} from '../utils/secureRead';
 import {createContext,useContext,useEffect,useState} from 'react';
 import {collection,onSnapshot,query,where} from 'firebase/firestore';
@@ -13,7 +14,7 @@ import type {Product} from '../types';
 type Snapshot={products:Product[];fromCache:boolean};
 type Source=(scope:string,supplierId:string,next:(value:Snapshot)=>void,error:(error:any)=>void,fullIntegrity:boolean)=>()=>void;
 const liveSource:Source=(scope,supplierId,next,error,fullIntegrity)=>shareFirestore(scope,fullIntegrity?'catalogue:integrity':'catalogue:supplier:'+supplierId,
- (publish,fail)=>!can(useAppStore.getState().currentUser,'view_prices')?subscribeProtectedRecords({resource:'products',...(fullIntegrity?{}:{supplierId})},products=>publish({products,fromCache:false}),fail):onSnapshot(fullIntegrity?collection(db,'products'):query(collection(db,'products'),where('supplierId','==',supplierId)),{includeMetadataChanges:true},snapshot=>publish({products:snapshot.docs.map(d=>({...d.data(),id:d.id}) as Product),fromCache:snapshot.metadata.fromCache}),fail),next,error);
+ (publish,fail)=>!can(useAppStore.getState().currentUser,'view_prices')?subscribeProtectedRecords({resource:'products',...(fullIntegrity?{}:{supplierId})},products=>publish({products,fromCache:false}),fail):onSnapshot(fullIntegrity?collection(db,'products'):query(collection(db,'products'),where('supplierId','==',supplierId)),{includeMetadataChanges:true},countedSnapshot('products',(snapshot:any)=>publish({products:snapshot.docs.map((d:any)=>({...d.data(),id:d.id}) as Product),fromCache:snapshot.metadata.fromCache})),fail),next,error);
 // The offline preview injects synthetic records; production always uses the scoped listener.
 export const SupplierProductsSource=createContext<Source>(liveSource);
 

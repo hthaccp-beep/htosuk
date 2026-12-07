@@ -6,7 +6,7 @@ import ts from 'typescript';
 
 test('after quota detection, catalogue actions stop locally without token or API requests',async()=>{
  let tokens=0,requests=0;const state={quotaMessage:'Database quota reached'};
- const modules:any={
+ const modules:any={'../../shared/read-tally':{tally:()=>{}},
   '../../shared/order-reference.ts':{},'../../shared/database-errors':{},'../../shared/api-response':{readApiResponse:async()=>({ok:true})},
   '../../hooks/databaseStatus':{useDatabaseStatus:{getState:()=>state},reportDatabaseError:()=>{}},
   '../../shared/pending-work':{beginPendingWork:()=>()=>{}},

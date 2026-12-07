@@ -1,3 +1,4 @@
+import {tally} from '../../shared/read-tally';
 import {orderReference} from '../../shared/order-reference.ts';
 import {databaseErrorMessage} from '../../shared/database-errors';
 import {readApiResponse} from '../../shared/api-response';
@@ -37,6 +38,7 @@ export async function api(path: string, body: unknown, options:{notifyChange?:bo
   const token = await auth.currentUser.getIdToken();
   options.signal?.throwIfAborted();
   const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${token}`}, body:JSON.stringify(body),signal:options.signal});
+  tally(action||'request',Number(response.headers?.get?.('X-HTOS-Reads')||0));
   try{const result=await readApiResponse(response,(body as {action?:string}|null)?.action);if(options.notifyChange!==false&&!isReadOnlyAction(action)&&typeof window!=='undefined')window.dispatchEvent(new Event('htos-data-changed'));return result;}catch(error){reportDatabaseError(error);throw error;}
 }
 export function csv(name: string, rows: unknown[][]) {

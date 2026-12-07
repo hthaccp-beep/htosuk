@@ -1,3 +1,4 @@
+import {countedSnapshot} from '../../shared/read-tally';
 import {usePhoneLayout} from './usePhoneLayout';
 import {HtosRouter} from './HtosRouter';
 import {AppRecovery} from '../../components/AppRecovery';
@@ -16,7 +17,7 @@ import { useAppStore, can, canApproveCredits } from '../../store';
 import { useAutoLogout } from '../../hooks/useAutoLogout';
 import { useFirestoreSync } from '../../hooks/useFirestoreSync';
 import {shareFirestore,releaseIdleListeners} from '../../hooks/sharedFirestore';
-import {useDatabaseUsage,DatabaseUsageBadge} from './DatabaseUsage';
+import {useDatabaseUsage,DatabaseUsageBadge,useReadLogFlush} from './DatabaseUsage';
 import {incomingSupplierBranches} from '../../shared/order-scope';
 import type { User, Permission } from '../../types';
 import { Button, Field, Heading, Panel, Empty, Tag, money, day, total, shortId, useAction, Modal } from './ui';
@@ -62,10 +63,11 @@ function Session() {
   useFirestoreSync(user,location.pathname+location.search);
   // Signed out or switched account: drop kept page data at once (it is kept up to 10 minutes otherwise).
   useEffect(()=>{if(!user)releaseIdleListeners();},[user?.id]);
+  useReadLogFlush(!!user);
   useEffect(()=>{let stopProfile:(()=>void)|undefined;let generation=0; const stopAuth=onAuthStateChanged(auth,account=>{
     const current=++generation;stopProfile?.();setUser(null);useDatabaseStatus.getState().reset();
     if(!account){setReady(true);return;}
-    stopProfile=shareFirestore('profile:'+account.uid,'profile',(next,error)=>onSnapshot(doc(db,'users',account.uid),snapshot=>next(snapshot.data()||null),error),(profile:any)=>{
+    stopProfile=shareFirestore('profile:'+account.uid,'profile',(next,error)=>onSnapshot(doc(db,'users',account.uid),countedSnapshot('profile',(snapshot:any)=>next(snapshot.data()||null)),error),(profile:any)=>{
       if(current!==generation)return;
       if(!profile || profile.active!==true){setNotice('Your account is not active. Please contact your administrator.');setReady(true);void signOut(auth);return;}
       setUser({...profile,id:account.uid} as User);setNotice('');setReady(true);

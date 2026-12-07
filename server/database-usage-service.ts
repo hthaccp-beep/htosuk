@@ -15,7 +15,9 @@ export type DatabaseUsage = {
   /** Each entry is the clock hour starting at `hour`; the last one may still be in progress. */
   hourlyReads: {hour: string; reads: number}[];
   warning: '' | 'near' | 'over';
-} | {available: false; reason: 'permission' | 'unavailable'; checkedAt: string};
+  /** HTOS's own read log for the same day: reads by screen and data, largest first. */
+  areas?: {rows: {screen: string; data: string; reads: number}[]; total: number};
+} | {available: false; reason: 'permission' | 'unavailable'; checkedAt: string; areas?: {rows: {screen: string; data: string; reads: number}[]; total: number}};
 
 /** Midnight in Los Angeles that started the current quota day, as a UTC instant. */
 export function quotaDayStart(now: Date): Date {
@@ -34,7 +36,7 @@ export function usageWarning(totals: Record<Kind, number>): '' | 'near' | 'over'
 }
 
 type Fetch = typeof globalThis.fetch;
-type Deps = {projectId: string; token: () => Promise<string>; fetch: Fetch; now?: Date};
+type Deps = {projectId: string; token: () => Promise<string>; fetch: Fetch; now?: Date; log?: () => Promise<{rows: {screen: string; data: string; reads: number}[]; total: number}>};
 
 async function series(deps: Deps, kind: Kind, start: Date, end: Date, periodSeconds: number) {
   const q = new URLSearchParams({
@@ -86,8 +88,9 @@ export async function databaseUsageAction(db: Firestore, uid: string, deps: Deps
   const profile = (await db.doc(`users/${uid}`).get()).data();
   if (profile?.active !== true || profile.role !== 'CREATOR') throw new DatabaseUsageError('Only the workspace owner can see database use.', 403);
   const now = deps.now || new Date();
-  if (kept && now.getTime() - kept.at < REUSE_MS) return kept.value;
-  const value = await readDatabaseUsage(deps);
-  kept = {at: now.getTime(), value};
-  return value;
+  let value = kept && now.getTime() - kept.at < REUSE_MS ? kept.value : null;
+  if (!value) {value = await readDatabaseUsage(deps); kept = {at: now.getTime(), value};}
+  // The read log is HTOS's own record, so it is shown even when Monitoring is not set up.
+  const areas = deps.log ? await deps.log().catch(() => undefined) : undefined;
+  return value.available && areas ? {...value, areas} : value.available ? value : {...value, ...(areas ? {areas} : {})} as DatabaseUsage;
 }
