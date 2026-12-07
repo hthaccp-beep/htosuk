@@ -14,7 +14,7 @@ export function getAdmin() {
       : { projectId: config.projectId, credential: cert(parseServiceAccount(process.env.FIREBASE_SERVICE_ACCOUNT_KEY, config.projectId)) };
     app = initializeApp(options, name);
   }
-  return { db: getFirestore(app), auth: getAuth(app), hasAdminCredentials: true };
+  return { app, db: getFirestore(app), auth: getAuth(app), hasAdminCredentials: true };
 }
 
 function lazyService<T extends object>(key: 'db' | 'auth'): T {
