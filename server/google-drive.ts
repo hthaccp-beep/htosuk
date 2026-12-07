@@ -11,7 +11,7 @@ export interface DriveClient{
  trash(id:string):Promise<void>;
  check(folderId:string):Promise<{name:string}>;
 }
-export class DriveError extends Error{constructor(message:string,public status=400){super(message);}}
+export class DriveError extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
 
 const API='https://www.googleapis.com/drive/v3';
 const FOLDER='application/vnd.google-apps.folder';

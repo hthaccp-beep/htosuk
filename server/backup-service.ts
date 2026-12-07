@@ -7,7 +7,7 @@ import {listBackupAreas,readBackupPage,validArea} from './complete-backup.ts';
 import {driveStatus,saveDriveFolder,driveBackupStep,weeklyCopyDue,DRIVE_STATE_DOC,type DriveRunState} from './drive-backup.ts';
 import {DriveError,type DriveClient,type ServiceAccount} from './google-drive.ts';
 
-export class BackupError extends Error{constructor(message:string,public status=400){super(message);}}
+export class BackupError extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
 export const BACKUP_ACTIONS=new Set(['backup-areas','backup-page','backup-google-status','backup-drive-status','backup-drive-folder','backup-drive-run']);
 const PAGE_BYTES=3_000_000; // well under Vercel's 4.5 MB response limit
 const STEP_MS=40_000;
