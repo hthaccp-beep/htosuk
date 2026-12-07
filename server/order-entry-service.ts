@@ -29,6 +29,8 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
   if (!Array.isArray(input.items)||input.items.length>500||!Array.isArray(input.manualItems)||input.manualItems.length>5) throw new Error('Invalid order items.');
   if (typeof input.comments!=='string'||input.comments.length>3000) throw new Error('Order notes must be at most 3,000 characters.');
   validateOrderLines(input.items,input.manualItems);
+  const offline=readOfflineDetails(body.offline,now);
+  if(offline&&body.mode!=='create') throw new Error('Offline orders can only be recorded as new orders.');
   const fingerprint=digest(input);
   return db.runTransaction(async(tx:any)=>{
     const ref=db.collection('orders').doc(input.id);
@@ -44,7 +46,8 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     authorizeOrderEntry(user,input,existing,permissions.data()?.map);
     if(existing&&(existing._entryRevision||0)!==(body.expectedRevision||0)) throw new Error('This draft changed. Reopen it before saving.');
     if(branch?.active!==true || supplier.active!==true || !isSupplierAvailableAtBranch(supplier as any,input.branchId)) throw new Error('The branch or supplier is no longer available.');
-    const delivery=validateDeliveryDate(input.deliveryDate,supplier as any,input.branchId,now);
+    // An offline order is checked against the time it was confirmed on the phone, not the time it reached HTOS.
+    const delivery=validateDeliveryDate(input.deliveryDate,supplier as any,input.branchId,offline?new Date(offline.queuedAt):now);
     if(!delivery.valid) throw new Error(delivery.error);
     const ids=input.items.map((i:any)=>i.productId);
     if(ids.some((v:any)=>!id(v)) || new Set(ids).size!==ids.length || new Set(input.manualItems.map((m:any)=>m.id)).size!==input.manualItems.length) throw new Error('Invalid or duplicate order items.');
@@ -55,7 +58,7 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
       if((line.caseQty&&!isCaseQtyAllowed(product))||(line.packQty&&!isPackQtyAllowed(product))) throw new Error('An item quantity uses an unavailable unit.');
       const previous=existing?.items?.find((i:any)=>i.productId===line.productId);
       const source=previous || {productNameSnapshot:product.name,chineseNameSnapshot:product.chineseName,itemCodeSnapshot:product.itemCode,casePriceSnapshot:product.casePrice,packPriceSnapshot:product.packPrice,caseUnitSnapshot:getCaseUnitLabel(product),packUnitSnapshot:getPackUnitLabel(product),vatRate:product.vatRate||0};
-      if(!previous&&checkUserActionPermission(user,'view_prices',permissions.data()?.map)&&['casePriceSnapshot','packPriceSnapshot','vatRate'].some(k=>(line[k]||0)!==(source[k]||0))) throw new Error('Catalogue prices changed. Reopen the order and review it again.');
+      if(!previous&&!offline&&checkUserActionPermission(user,'view_prices',permissions.data()?.map)&&['casePriceSnapshot','packPriceSnapshot','vatRate'].some(k=>(line[k]||0)!==(source[k]||0))) throw new Error('Catalogue prices changed. Reopen the order and review it again.');
       return {productId:line.productId,productNameSnapshot:source.productNameSnapshot,chineseNameSnapshot:source.chineseNameSnapshot,itemCodeSnapshot:source.itemCodeSnapshot,casePriceSnapshot:source.casePriceSnapshot,packPriceSnapshot:source.packPriceSnapshot,caseUnitSnapshot:source.caseUnitSnapshot,packUnitSnapshot:source.packUnitSnapshot,vatRate:source.vatRate||0,caseQty:line.caseQty,packQty:line.packQty};
     });
     const manualItems=input.manualItems.map((m:any)=>{
@@ -64,7 +67,24 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     });
     const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
     order.minimumOrderCheck=orderMinimum(supplier,input.branchId,items,manualItems);
+    if(offline){order.createdAt=offline.queuedAt;order.offlineDispatch=offline;}
     tx.set(ref,order);
     return {success:true,order:visible(order)};
   });
+}
+
+const DISPATCH=['SMS','PHONE','PRINT','WHATSAPP','EMAIL_APP'];
+/** Details of an order confirmed with no internet: when, and how it was sent if it was sent another way. */
+export function readOfflineDetails(value:any,now:Date){
+  if(value==null) return null;
+  const queued=Date.parse(value.queuedAt);
+  if(typeof value.queuedAt!=='string'||!Number.isFinite(queued)||queued>now.getTime()+5*60_000) throw new Error('Invalid offline order time.');
+  if(now.getTime()-queued>72*3600_000) throw new Error('This offline order is more than 3 days old. Check with the supplier and place a new order if needed.');
+  const out:any={queuedAt:new Date(queued).toISOString()};
+  if(value.method!==undefined){
+    const at=Date.parse(value.at);
+    if(!DISPATCH.includes(value.method)||!Number.isFinite(at)||typeof value.byName!=='string'||!value.byName.trim()||value.byName.length>120) throw new Error('Invalid offline sending details.');
+    Object.assign(out,{method:value.method,at:new Date(at).toISOString(),byName:value.byName.trim()});
+  }
+  return out;
 }

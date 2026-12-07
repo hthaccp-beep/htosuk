@@ -1,3 +1,4 @@
+import { clearOrderPack } from './shared/order-pack';
 import {canApproveInvoiceCredits,canReviewInvoices} from './shared/invoice-case';
 import {readProtectedRecords} from './utils/secureRead';
 import {supplierRemoval,categoryRemoval} from './shared/catalogue-removal.ts';
@@ -87,7 +88,7 @@ export interface AppState {
   clearCart: () => void;
   
   // Firebase Write Actions
-  addOrder: (order: OrderRecord) => Promise<void>;
+  addOrder: (order: OrderRecord, offline?: {queuedAt:string;method?:string;at?:string;byName?:string}) => Promise<void>;
   updateOrder: (orderId: string, updates: Partial<OrderRecord>) => Promise<void>;
   deleteOrder: (orderId: string) => Promise<void>;
   markOrderAsProcessed: (orderId: string, updates?: Partial<OrderRecord>) => Promise<void>; 
@@ -287,6 +288,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     try {
       localStorage.removeItem('htos_last_active');
       localStorage.removeItem('htos-cart-storage');
+      clearOrderPack(localStorage); // the offline order pack never outlives a sign-out
       // Broadcast session termination to other open tabs on this browser
       localStorage.setItem('htos_session_event', JSON.stringify({ type: 'logout', timestamp: Date.now() }));
     } catch (_) {}
@@ -470,10 +472,10 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
 
   // --- Firebase Actions ---
   
-  addOrder: async (order) => {
+  addOrder: async (order, offline) => {
     const token=await auth?.currentUser?.getIdToken();
     if(!token)throw new Error('Please sign in again.');
-    const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'create',order})});
+    const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'create',order,...(offline?{offline}:{})})});
     const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Order could not be saved.');
     set(state=>{
       const _liveOrders=[result.order,...state._liveOrders.filter(o=>o.id!==order.id)];
