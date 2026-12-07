@@ -45,13 +45,13 @@ test('catalogue editing, integrity checks, approvals and people retain their req
  assert.equal(syncDemand('/settings?tab=categories').products,true);
  assert.equal(syncDemand('/settings?tab=approvals').priceHistory,true);assert.equal(syncDemand('/settings?tab=email').priceHistory,false);
  const people=syncDemand('/settings?tab=users');assert.ok(people.users&&people.roles&&people.departments);assert.equal(people.products,false);
- for(const route of ['/orders','/checks','/deliveries']){const d=syncDemand(route);assert.ok(d.orders&&d.products);assert.equal(d.users,false);}
+ for(const route of ['/orders','/checks','/deliveries']){const d=syncDemand(route);assert.ok(d.orders);assert.equal(d.products,false,'order pages load products per opened order');assert.equal(d.users,false);}
 });
 test('repeat/draft watches its exact source without loading every order',()=>{
  const h=syncHarness();h.requests.requests={composer:{supplierId:'s',sourceOrderId:'draft-1'}};h.render(user,'/new-order');assert.ok(h.active().some(r=>r.ref==='orders/draft-1'));assert.equal(h.active().some(r=>r.ref==='partition'),false);h.stop();
 });
 test('incoming assignments reconnect only their queries, not common data',()=>{
- const h=syncHarness();h.state.branches=[{id:'b',active:true,actsAsSupplier:true}];h.render(user,'/deliveries');const first=h.records.filter(r=>r.ref==='products');h.state.suppliers=[{id:'s',linkedBranchId:'b'}];h.render(user,'/deliveries');assert.equal(h.records.filter(r=>r.ref==='products').length,1);assert.equal(first[0].stopped,false);assert.ok(h.active().some(r=>r.partition?.supplierId==='s'));assert.ok(h.active().filter(r=>r.ref==='partition').every(r=>!r.partition.branchId));h.stop();
+ const h=syncHarness();h.state.branches=[{id:'b',active:true,actsAsSupplier:true}];h.render(user,'/deliveries');const first=h.records.filter(r=>r.ref==='products');h.state.suppliers=[{id:'s',linkedBranchId:'b'}];h.render(user,'/deliveries');assert.equal(h.records.filter(r=>r.ref==='products').length,0,'incoming list reads no products until an order is opened');assert.equal(first.length,0);assert.ok(h.active().some(r=>r.partition?.supplierId==='s'));assert.ok(h.active().filter(r=>r.ref==='partition').every(r=>!r.partition.branchId));h.stop();
 });
 
 test('unassigned users and denied roles load no incoming orders or catalogue via a direct link',()=>{

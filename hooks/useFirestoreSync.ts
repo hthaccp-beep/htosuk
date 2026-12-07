@@ -29,15 +29,17 @@ function listen(scope:string,key:string,ref:any,select:(snap:any)=>any,apply:(va
 function useCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,name,collection(db,name),rows,apply);},[scope,name,needed,apply]);
 }
-function usePriceCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void){
+// pendingOnly: the Overview only counts pending notices, so it must not read every notice ever made.
+function usePriceCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void,pendingOnly=false){
  useEffect(()=>{
   const user=useAppStore.getState().currentUser;
   if(!scope||!needed||!user||!can(user,'view_prices')){apply([]);return;}
-  const ids=assignedSuppliers(user);if(ids===null)return listen(scope,name,collection(db,name),rows,apply);
+  const base=pendingOnly?query(collection(db,name),where('status','==','PENDING')):collection(db,name),suffix=pendingOnly?':pending':'';
+  const ids=assignedSuppliers(user);if(ids===null)return listen(scope,name+suffix,base,rows,apply);
   const buckets=new Map<string,any[]>();apply([]);
-  const stops=ids.map(id=>listen(scope,name+':'+id,query(collection(db,name),where('supplierId','==',id)),rows,value=>{buckets.set(id,value);apply([...buckets.values()].flat());}));
+  const stops=ids.map(id=>listen(scope,name+suffix+':'+id,query(base as any,where('supplierId','==',id)),rows,value=>{buckets.set(id,value);apply([...buckets.values()].flat());}));
   return()=>stops.forEach(stop=>stop());
- },[scope,name,needed,apply]);
+ },[scope,name,needed,apply,pendingOnly]);
 }
 function useSetting(scope:string,name:string,needed:boolean,apply:(value:any)=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,'settings/'+name,doc(db,'settings',name),snap=>snap.exists()?snap.data():null,value=>{if(value)apply(value);});},[scope,name,needed,apply]);
@@ -63,7 +65,7 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
  useCollection(baseScope,'categories',demand.categories,actions.setCategories);
  usePriceCollection(scope,'price_history',demand.priceHistory,actions.setPriceHistory);
  usePriceCollection(scope,'new_item_notices',demand.newItems,actions.setNewItemNotices);
- usePriceCollection(scope,'price_change_notices',demand.priceNotices,actions.setPriceChangeNotices);
+ usePriceCollection(scope,'price_change_notices',demand.priceNotices,actions.setPriceChangeNotices,demand.priceNoticesPendingOnly);
  useSetting(baseScope,'email_config',demand.email,applyEmail);
  useSetting(baseScope,'price_monitoring',demand.priceSettings,actions.setPriceMonitoringSettings);
 

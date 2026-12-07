@@ -25,6 +25,9 @@ export const ukDateKey = (value?: string) => {
 export const total = (order: OrderRecord) => calculateOrderTotals(order.items, order.manualItems || []).grandTotal;
 export const shortId = orderReference;
 export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+// Loading something changes nothing, so it must not make other screens re-read their lists.
+const READ_ONLY_ACTION=/^(status|preview|audit|backup|data-read|database-usage|order-email-preview|case-preview|restore-preview|catalog-preview)$|-(get|list|status|preview|summaries|versions|reviews|comments|notes|options|approvals|bootstrap|products|dashboard|today|impact|read-status)$/;
+export const isReadOnlyAction=(action?:string)=>!!action&&READ_ONLY_ACTION.test(action);
 export async function api(path: string, body: unknown, options:{notifyChange?:boolean;signal?:AbortSignal}={}) {
   const action=(body as {action?:string}|null)?.action;
   const quota=useDatabaseStatus.getState().quotaMessage;
@@ -34,7 +37,7 @@ export async function api(path: string, body: unknown, options:{notifyChange?:bo
   const token = await auth.currentUser.getIdToken();
   options.signal?.throwIfAborted();
   const response = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${token}`}, body:JSON.stringify(body),signal:options.signal});
-  try{const result=await readApiResponse(response,(body as {action?:string}|null)?.action);if(options.notifyChange!==false&&typeof window!=='undefined')window.dispatchEvent(new Event('htos-data-changed'));return result;}catch(error){reportDatabaseError(error);throw error;}
+  try{const result=await readApiResponse(response,(body as {action?:string}|null)?.action);if(options.notifyChange!==false&&!isReadOnlyAction(action)&&typeof window!=='undefined')window.dispatchEvent(new Event('htos-data-changed'));return result;}catch(error){reportDatabaseError(error);throw error;}
 }
 export function csv(name: string, rows: unknown[][]) {
   const text = rows.map(row => row.map(value => {

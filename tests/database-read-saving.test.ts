@@ -39,11 +39,12 @@ const monitoring=(status=200)=>{const calls:string[]=[];return {calls,fetch:(asy
  const hourly=url.includes('alignmentPeriod=3600s');
  return Response.json({timeSeries:[{points:hourly?[{interval:{endTime:'2026-12-07T10:00:00Z'},value:{int64Value:'3000'}},{interval:{endTime:'2026-12-07T09:00:00Z'},value:{int64Value:'1000'}}]:[{interval:{endTime:'x'},value:{int64Value:url.includes('read_count')?'42000':'200'}}]}]});}) as any};};
 test('usage totals come from Cloud Monitoring with hourly reads in order',async()=>{
- const m=monitoring();const u=await readDatabaseUsage({projectId:'p',token:async()=>'t',fetch:m.fetch,now:new Date('2026-12-07T16:00:00Z')});
+ const m=monitoring();const u=await readDatabaseUsage({projectId:'p',token:async()=>'t',fetch:m.fetch,now:new Date('2026-12-07T16:20:00Z')});
  assert.ok(u.available);if(!u.available)return;
  assert.deepEqual(u.totals,{reads:42000,writes:200,deletes:200});assert.equal(u.warning,'near');assert.deepEqual(u.free,FREE_DAILY);
- assert.deepEqual(u.hourlyReads.map(h=>h.reads),[1000,3000]);assert.equal(u.resetsAt,'2026-12-08T08:00:00.000Z');
+ assert.deepEqual(u.hourlyReads.map(h=>[h.hour.slice(11,16),h.reads]),[['08:00',1000],['09:00',3000],['16:00',38000]]);assert.equal(u.resetsAt,'2026-12-08T08:00:00.000Z');
  assert.ok(m.calls.every(c=>c.includes('interval.startTime=2026-12-07T08%3A00%3A00.000Z')));
+ assert.ok(m.calls.some(c=>c.includes('alignmentPeriod=3600s')&&c.includes('interval.endTime=2026-12-07T16%3A00%3A00.000Z')));
 });
 test('missing Monitoring permission is reported, not thrown',async()=>{
  const u=await readDatabaseUsage({projectId:'p',token:async()=>'t',fetch:monitoring(403).fetch});
@@ -58,4 +59,15 @@ test('only an active owner can see database use, and answers are reused for 5 mi
  assert.equal(m.calls.length,0);
  await databaseUsageAction(db({active:true,role:'CREATOR'}),'u',deps);await databaseUsageAction(db({active:true,role:'CREATOR'}),'u',deps);
  assert.equal(m.calls.length,4);
+});
+test('loading data does not make other screens re-read; saving still does',async()=>{
+ const {isReadOnlyAction}=await import('../app/htos/ui.tsx');
+ for(const a of ['menu-list','menu-products','menu-spec-status','menu-costing-get','invoice-case-list','invoice-case-get','help-list','order-email-preview','status','ks-today'])assert.equal(isReadOnlyAction(a),true,a);
+ for(const a of ['menu-save','product-bulk','order-save','catalog-commit','ks-record','invoice-review','help-submit'])assert.equal(isReadOnlyAction(a),false,a);
+});
+test('Overview counts pending price notices without reading every notice',async()=>{
+ const {syncDemand}=await import('../shared/sync-demand.ts');
+ assert.equal(syncDemand('/').priceNoticesPendingOnly,true);
+ assert.equal(syncDemand('/catalogue-prices').priceNoticesPendingOnly,false);
+ assert.equal(syncDemand('/settings?tab=approvals').priceNoticesPendingOnly,false);
 });

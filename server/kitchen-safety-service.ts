@@ -124,6 +124,16 @@ async function listChecklists(ctx:Ctx):Promise<Checklist[]> {
   const page = await ctx.tx.get(ctx.db.collection(C.checklists).orderBy('__name__').limit(200));
   return page.docs.map(d=>({...d.data(),id:d.id}) as Checklist);
 }
+// One branch's checklists only: those shared with every branch (branchIds []) plus those naming it.
+// Reading every branch's checklists on each HACCP screen grew with every branch copy (9.51).
+async function checklistsFor(ctx:Ctx, branchId:string):Promise<Checklist[]> {
+  const [all, mine] = await Promise.all([
+    ctx.tx.get(ctx.db.collection(C.checklists).where('branchIds','==',[]).limit(200)),
+    ctx.tx.get(ctx.db.collection(C.checklists).where('branchIds','array-contains',branchId).limit(200))]);
+  const seen = new Map<string,Checklist>();
+  for (const d of [...all.docs, ...mine.docs]) seen.set(d.id,{...d.data(),id:d.id} as Checklist);
+  return [...seen.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(c=>appliesTo(c,branchId));
+}
 async function listEquipment(ctx:Ctx, branchId:string):Promise<Equipment[]> {
   const page = await ctx.tx.get(ctx.db.collection(C.equipment).where('branchId','==',branchId).limit(200));
   return page.docs.map(d=>({...d.data(),id:d.id}) as Equipment).sort((a,b)=>a.name.localeCompare(b.name));
@@ -465,7 +475,7 @@ async function scores(ctx:Ctx, body:any) {
   const {branchId} = await branchFor(ctx,body.branchId);
   const today = londonDate(ctx.now);
   const days = Math.min(31,Math.max(1,Number(body.days)||7));
-  const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+  const checklists = await checklistsFor(ctx,branchId);
   const equipment = await listEquipment(ctx,branchId);
   const result:DayScore[] = [];
   const people = new Map<string,{name:string;records:number;onTime:number;exceptionsRaised:number}>();
@@ -535,7 +545,7 @@ async function ehoReport(ctx:Ctx, body:any) {
   const pct = (ok:number,total:number) => total?Math.round(ok/total*100):null;
   const rows = EHO_ROWS.map(row=>{const list=current.filter(row.match);const flagged=list.filter(r=>r.exception).length;return {key:row.key,label:row.label,records:list.length,flagged,withinLimits:pct(list.length-flagged,list.length),last:list.reduce((m,r)=>r.observedAt>m?r.observedAt:m,'')};});
   // Scheduled checks done, using the checklists and equipment set up now.
-  const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+  const checklists = await checklistsFor(ctx,branchId);
   const equipment = await listEquipment(ctx,branchId);
   const byDay = new Map<string,KitchenRecord[]>(); for (const r of records) byDay.set(r.date,[...(byDay.get(r.date)||[]),r]);
   let scheduled = 0, done = 0; const missedByDay:Record<string,number> = {};
@@ -1237,7 +1247,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     let result:any;
     if (action==='ks-setup') {
       const {branchId} = await branchFor(ctx,body.branchId);
-      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      const checklists = await checklistsFor(ctx,branchId);
       result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
         // For the setup guide ("take your first record"): one document read, never the whole history.
         ...await setupProgress(ctx,branchId),
@@ -1246,7 +1256,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-today') {
       const {branchId} = await branchFor(ctx,body.branchId);
       const day = date(body.date);
-      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      const checklists = await checklistsFor(ctx,branchId);
       const equipment = await listEquipment(ctx,branchId);
       const records = await recordsFor(ctx,branchId,day);
       const open = await ctx.tx.get(db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
@@ -1256,7 +1266,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
       // "Missed records" (Leafe-style): each of the last 7 days with the scheduled checks that were never recorded.
       // Uses today's checklists and equipment, so a check added this week also shows on earlier days.
       const {branchId} = await branchFor(ctx,body.branchId);
-      const checklists = (await listChecklists(ctx)).filter(c=>appliesTo(c,branchId));
+      const checklists = await checklistsFor(ctx,branchId);
       const equipment = await listEquipment(ctx,branchId);
       const end = londonDate(ctx.now);
       const days = [];

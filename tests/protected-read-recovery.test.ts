@@ -62,5 +62,6 @@ test('focus bursts and hidden reconnects do not add reads; signed-out retry cann
  const f=fixture(),stop=f.start();await flush();for(let i=0;i<30;i++)f.emit('focus');assert.equal(f.calls.length,1);
  f.reply(0,[]);await flush();assert.equal(f.calls.length,1);
  f.document.visibilityState='hidden';f.emit('online');f.emit('focus');await flush();assert.equal(f.calls.length,1);
- f.document.visibilityState='visible';f.auth.currentUser=null;f.emit('focus');await flush();assert.equal(f.calls.length,1);assert.match(f.errors.at(-1).message,/sign in again/);stop();
+ f.document.visibilityState='visible';f.emit('focus');await flush();assert.equal(f.calls.length,1,'focus within 5 minutes of a load reuses it');
+ f.auth.currentUser=null;f.emit('online');await flush();assert.equal(f.calls.length,1);assert.match(f.errors.at(-1).message,/sign in again/);stop();
 });

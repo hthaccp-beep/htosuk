@@ -1,3 +1,4 @@
+import {useOrderDataRequest} from '../../hooks/syncRequests';
 import {documentUnit,scannedLine,hasDocumentPrices} from '../../shared/document-scan';
 import {deliveryIssues} from '../../shared/delivery-check';
 import {documentReviewLines,deliveryReviewLines,type CheckDocumentKind,type DocumentReviewLine} from '../../shared/document-review';
@@ -14,6 +15,8 @@ import {invoiceFlags} from '../../shared/invoice-flags';
 import {damagePhoto} from './invoiceEvidence';
 
 export function InvoiceReview({order,onClose,kind='INVOICE',onKindChange,footer}:{order:OrderRecord;onClose:()=>void;kind?:CheckDocumentKind;onKindChange?:(kind:CheckDocumentKind)=>void;footer?:React.ReactNode}){
+ // Products for this order's supplier only, loaded while it is open (pages no longer load every product).
+ useOrderDataRequest(order.supplierId);
  const initialDelivery=kind==='DELIVERY',receipt=order.deliveryCheck;
  const [dirty,setDirty]=useState(false),[partial,setPartial]=useState(receipt?.partial||false);
  const store=useAppStore(),action=useAction(),request=useCheckWorkflow(),existing=order.invoiceVerification,locked=!!order.supplierCase||order.creditNoteClaim?.emailStatus==='SENT';

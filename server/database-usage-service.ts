@@ -12,6 +12,7 @@ export class DatabaseUsageError extends Error {status: number; constructor(messa
 export type DatabaseUsage = {
   available: true; since: string; resetsAt: string; checkedAt: string;
   totals: Record<Kind, number>; free: typeof FREE_DAILY;
+  /** Each entry is the clock hour starting at `hour`; the last one may still be in progress. */
   hourlyReads: {hour: string; reads: number}[];
   warning: '' | 'near' | 'over';
 } | {available: false; reason: 'permission' | 'unavailable'; checkedAt: string};
@@ -54,16 +55,20 @@ async function series(deps: Deps, kind: Kind, start: Date, end: Date, periodSeco
 export async function readDatabaseUsage(deps: Deps): Promise<DatabaseUsage> {
   const now = deps.now || new Date(), checkedAt = now.toISOString();
   const start = quotaDayStart(now), resetsAt = new Date(start.getTime() + 24 * 3600 * 1000);
+  const fullHoursEnd = new Date(Math.floor(now.getTime() / 3600000) * 3600000);
   const whole = Math.max(60, Math.ceil((now.getTime() - start.getTime()) / 60000) * 60);
   try {
     const [reads, writes, deletes, hourly] = await Promise.all([
       series(deps, 'reads', start, now, whole), series(deps, 'writes', start, now, whole), series(deps, 'deletes', start, now, whole),
-      series(deps, 'reads', start, now, 3600),
+      // Hourly buckets end on whole hours so each bar is one clock hour; the hour in progress is the remainder.
+      fullHoursEnd > start ? series(deps, 'reads', start, fullHoursEnd, 3600) : Promise.resolve([]),
     ]);
     const sum = (points: {value: number}[]) => points.reduce((n, p) => n + p.value, 0);
     const totals = {reads: sum(reads), writes: sum(writes), deletes: sum(deletes)};
     const hourlyReads = hourly.filter((p: {end: string}) => p.end).sort((a: {end: string}, b: {end: string}) => a.end.localeCompare(b.end))
-      .map((p: {end: string; value: number}) => ({hour: p.end, reads: p.value}));
+      .map((p: {end: string; value: number}) => ({hour: new Date(new Date(p.end).getTime() - 3600000).toISOString(), reads: p.value}));
+    const inProgress = totals.reads - hourlyReads.reduce((n: number, h: {reads: number}) => n + h.reads, 0);
+    if (now > fullHoursEnd) hourlyReads.push({hour: fullHoursEnd.toISOString(), reads: Math.max(0, inProgress)});
     return {available: true, since: start.toISOString(), resetsAt: resetsAt.toISOString(), checkedAt, totals, free: FREE_DAILY, hourlyReads, warning: usageWarning(totals)};
   } catch (e) {
     if (e instanceof DatabaseUsageError) return {available: false, reason: e.status === 403 ? 'permission' : 'unavailable', checkedAt};
