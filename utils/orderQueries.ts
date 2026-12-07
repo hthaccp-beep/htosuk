@@ -1,3 +1,4 @@
+import {countedSnapshot} from '../shared/read-tally';
 import {subscribeProtectedRecords} from './secureRead';
 import {isDatabaseQuotaError} from '../shared/database-errors.ts';
 import { collection, query, where, onSnapshot, type Firestore, type QueryConstraint } from 'firebase/firestore';
@@ -23,7 +24,7 @@ export function subscribeOrderPartitions(db: Firestore, partitions: OrderPartiti
   };
   onOrders([]);
   const unsubscribers = partitions.map((partition, index) => shareFirestore<OrderRecord[]>(scope,'orders:partition:'+JSON.stringify([partition.branchId||'',partition.supplierId||'']),
-   (next,error)=>redacted?subscribeProtectedRecords({resource:'orders',...partition},next,error):onSnapshot(scopedOrderQuery(db, partition),snap=>next(snap.docs.map(d=>({...d.data(),id:d.id,_hasPendingWrites:d.metadata.hasPendingWrites} as OrderRecord))),error), value => {
+   (next,error)=>redacted?subscribeProtectedRecords({resource:'orders',...partition},next,error):onSnapshot(scopedOrderQuery(db, partition),countedSnapshot('orders',(snap:any)=>next(snap.docs.map((d:any)=>({...d.data(),id:d.id,_hasPendingWrites:d.metadata.hasPendingWrites} as OrderRecord)))),error), value => {
     if (disposed) return;
     buckets.set(index, value);
     publish();

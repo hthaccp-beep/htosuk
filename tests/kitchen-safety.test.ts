@@ -23,10 +23,10 @@ function fixture() {
   }));
   const snapshot = (path:string) => ({id:path.split('/').at(-1),exists:data.has(path),data:()=>structuredClone(data.get(path))});
   class Query {
-    filters:Array<[string,unknown]>=[];count=1000;
+    filters:Array<[string,unknown,string]>=[];count=1000;
     constructor(public path:string){}
     copy(){return Object.assign(new Query(this.path),this);}
-    where(key:string,_op:string,value:unknown){const q=this.copy();q.filters=[...this.filters,[key,value]];return q;}
+    where(key:string,op:string,value:unknown){const q=this.copy();q.filters=[...this.filters,[key,value,op]];return q;}
     orderBy(){return this.copy();}
     limit(count:number){const q=this.copy();q.count=count;return q;}
   }
@@ -35,7 +35,7 @@ function fixture() {
     const result = await fn({get:async(ref:any)=>{
       assert.equal(writes.length,0,'Transactions must finish all reads before writes.');
       if (!(ref instanceof Query)) return snapshot(ref.path);
-      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v])=>data.get(p)[k]===v)).sort().slice(0,ref.count);
+      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
       return {docs:paths.map(snapshot),size:paths.length};
     },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
     for (const w of writes) if (w.create && data.has(w.path)) throw new Error('Duplicate document');

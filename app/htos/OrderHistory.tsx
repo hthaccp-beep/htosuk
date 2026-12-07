@@ -5,6 +5,7 @@ import {MinimumFollowUp} from './OrderMinimum';
 import {Link,useSearchParams} from 'react-router-dom';
 import {Eye,Printer,FileSpreadsheet,Trash2,Truck,Copy,Download,XCircle,Archive,RotateCcw,Calendar,CheckCircle} from 'lucide-react';
 import {can,useAppStore} from '../../store';
+import {useOrderDataRequest} from '../../hooks/syncRequests';
 import type {OrderRecord} from '../../types';
 import {getCaseUnitLabel,getPackUnitLabel} from '../../types';
 import {canUserProcessFulfillment} from '../../utils/fulfillmentEngine';
@@ -120,6 +121,8 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
 }
 export function FulfillmentSummary({order}:{order:OrderRecord}){return <div className="h-fulfillment-summary"><span>Fulfillment: <Tag tone={order.fulfillmentStatus==='FULFILLED'?'green':'amber'}>{order.fulfillmentStatus==='FULFILLED'?'Fulfilled':order.fulfillmentStatus==='PARTIAL'?'Partial / shortages':order.fulfillmentStatus==='UNFULFILLED'?'Unfulfilled':'Processed'}</Tag></span><span>Delivery note: <Tag tone={order.deliveryEmailStatus==='SENT'?'green':order.deliveryEmailStatus==='FAILED'?'red':''}>{order.deliveryEmailStatus==='SENT'?'Sent':order.deliveryEmailStatus==='FAILED'?'Failed':order.deliveryEmailStatus==='PENDING'?'Pending':'Not sent'}</Tag></span></div>;}
 function OrderDetails({order,onClose}:{order:OrderRecord;onClose:()=>void}){
+  // Products for this order's supplier only, loaded while it is open (pages no longer load every product).
+  useOrderDataRequest(order.supplierId);
   const store=useAppStore(),user=store.currentUser!,action=useAction(),[document,setDocument]=useState<'ORDER'|'DELIVERY'|'CHECKLIST'|null>(null),[invoice,setInvoice]=useState(false),[process,setProcess]=useState(false),[refund,setRefund]=useState(false);
   const branch=store.branches.find(b=>b.id===order.branchId),supplier=store.suppliers.find(s=>s.id===order.supplierId);
   const canEditDraft=order.status==='DRAFT'&&can(user,'edit_drafts')&&canEditOutgoing(user,order)&&(['CREATOR','GM','MANAGER'].includes(user.role)||order.orderedByUserId===user.id);
@@ -133,6 +136,7 @@ function CompactOrderLines({order}:{order:OrderRecord}) {
 
 function DeliveryEmail({order}:{order:OrderRecord}){
   const store=useAppStore(),action=useAction(),[open,setOpen]=useState(false),branch=store.branches.find(b=>b.id===order.branchId),supplier=store.suppliers.find(s=>s.id===order.supplierId);
+  useOrderDataRequest(open?order.supplierId:'');
   const close=()=>{if(!action.busy){action.setError('');setOpen(false);}};
   if(!branch||order.deliveryEmailStatus==='SENT'||!can(store.currentUser,'view_received_orders')||!canUserProcessFulfillment(store.currentUser,order,store.suppliers,store.branches).allowed)return null;
   return <><Button variant="quiet" onClick={()=>{action.setError('');setOpen(true);}}>Send delivery note</Button>{open&&<Modal title="Send delivery note" onClose={close}><p>To: {branch.contactEmail||branch.email||'No email configured'}</p><p className="h-muted">The delivery note includes quantities dispatched and any shortages. Check the branch inbox before sending again after a previous attempt.</p>{action.feedback}<div className="h-dialog-foot"><Button variant="secondary" disabled={action.busy} onClick={close}>Cancel</Button><Button busy={action.busy} onClick={()=>action.run(async()=>{const result=await dispatchDeliveryNoteNotification({order,branch,supplier,products:store.products,recipientEmail:branch.contactEmail||branch.email||'',sendEmailFn:sendEmail});await store.updateOrder(order.id,{deliveryEmailStatus:result.status,deliveryEmailError:result.error||'',...(result.sentAt?{deliveryEmailSentAt:result.sentAt}:{}),deliveryEmailRetryCount:(order.deliveryEmailRetryCount||0)+1});if(!result.success)throw new Error(result.error);setOpen(false);},'Delivery note accepted by mail server.')}>Confirm & send</Button></div></Modal>}</>;
