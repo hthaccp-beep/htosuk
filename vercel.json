@@ -39,7 +39,7 @@
       "destination": "/index.html"
     }
   ],
-  "crons": [{"path": "/api/admin/workspace?job=kitchen-reminders", "schedule": "0 19 * * *"}, {"path": "/api/admin/workspace?job=group-week-email", "schedule": "0 7 * * 1"}],
+  "crons": [{"path": "/api/admin/workspace?job=kitchen-reminders", "schedule": "0 19 * * *"}, {"path": "/api/admin/workspace?job=group-week-email", "schedule": "0 7 * * 1"}, {"path": "/api/admin/workspace?job=drive-backup", "schedule": "30 1 * * *"}],
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
