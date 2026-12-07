@@ -74,6 +74,8 @@ export interface Checklist {
   id:string;name:string;kind:ChecklistKind;branchIds:string[];items:ChecklistItem[];schedule:Schedule;active:boolean;
   /** The H&T workbook form this checklist was started from, so the HACCP forms library can find it. */
   templateKey?:string;
+  /** The uploaded original form (a HACCP document) this checklist was read from, if any. */
+  sourceDocId?:string;
   version:number;procedureStatus:typeof PROCEDURE_STATUS;changeNote:string;updatedAt:string;updatedBy:string;updatedByName:string;
 }
 export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean}

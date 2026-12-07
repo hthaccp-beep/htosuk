@@ -2,10 +2,10 @@
 import React,{useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {ArrowRight,Search} from 'lucide-react';
 import {useAppStore} from '../../store';
-import {Button,Empty,Modal,Panel,Tag,today,useAction} from './ui';
+import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
 import {kitchenQueue,ks,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,scorePercent,type Checklist,type DayScore,type Equipment,type KitchenRecord} from '../../shared/kitchen-safety';
-import {WORKBOOK_TEMPLATES,type WorkbookTemplate} from '../../shared/kitchen-templates';
+import {WORKBOOK_TEMPLATES,checklistForTemplate,templateFitsChecklist,templatesNotAdded,type WorkbookTemplate} from '../../shared/kitchen-templates';
 import {DeliveryTemperatureForm,DeliveryTemperatures} from './DeliveryTemperatures';
 import {ChecklistEditor,checklistFromTemplate} from './KitchenSetup';
 import type {ProcessMode} from './KitchenForms';
@@ -77,9 +77,9 @@ type Freq='Daily'|'Weekly'|'Monthly'|'Other';
 const FREQ_TABS:('All'|Freq)[]=['All','Daily','Weekly','Monthly','Other'];
 const freqOfChecklist=(c:Checklist):Freq=>c.schedule.frequency==='DAILY'?'Daily':c.schedule.frequency==='WEEKLY'?'Weekly':c.schedule.frequency==='MONTHLY'?'Monthly':c.kind==='OPENING'||c.kind==='CLOSING'?'Daily':'Other';
 const freqOfTemplate=(t:WorkbookTemplate):Freq=>/daily|every (opening|closing)/i.test(t.frequency)?'Daily':/weekly/i.test(t.frequency)?'Weekly':/monthly/i.test(t.frequency)?'Monthly':'Other';
-type LibraryRow = {key:string;title:string;detail:string;group:string;count:number;freq:Freq;open?:()=>void;action?:string;disabled?:boolean;status?:React.ReactNode};
+type LibraryRow = {key:string;title:string;detail:string;group:string;count:number;freq:Freq;open?:()=>void;action?:string;disabled?:boolean;status?:React.ReactNode;notAdded?:boolean};
 export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onRecord:(r:Recording)=>void;go:Go;onChanged:()=>void}){
- const [records,setRecords]=useState<KitchenRecord[]|null>(null),[find,setFind]=useState(''),[freq,setFreq]=useState<'All'|Freq>('All'),[editing,setEditing]=useState<Checklist|null>(null),[pickHot,setPickHot]=useState(false),load=useAction();
+ const [records,setRecords]=useState<KitchenRecord[]|null>(null),[find,setFind]=useState(''),[freq,setFreq]=useState<'All'|Freq>('All'),[editing,setEditing]=useState<Checklist|null>(null),[pickHot,setPickHot]=useState(false),[linking,setLinking]=useState<{template?:WorkbookTemplate;checklist?:Checklist}|null>(null),load=useAction();
  const user=useAppStore(s=>s.currentUser);
  useEffect(()=>{if(setup.offline){setRecords([]);return;}void load.run(async()=>setRecords((await ks({action:'ks-records',branchId,date:today()})).records),'');},[branchId,setup.offline]);
  const canRecord=setup.permissions.includes('record_kitchen_checks'),canManage=setup.permissions.includes('manage_kitchen_safety');
@@ -87,20 +87,17 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
  const recs=records||[];
  const countProcess=(...kinds:string[])=>recs.filter(r=>r.type==='PROCESS'&&kinds.includes(r.process?.kind||'')).length;
  const fridges=setup.equipment.filter(e=>e.active&&e.kind!=='PROBE'),probes=setup.equipment.filter(e=>e.active&&e.kind==='PROBE');
- const checklistFor=(t:WorkbookTemplate)=>{
-  const active=setup.checklists.filter(c=>c.active);
-  const byKey=active.find(c=>c.templateKey===t.key)||active.find(c=>!c.templateKey&&c.name.trim().toLowerCase()===t.name.toLowerCase());
-  if(byKey)return byKey;
-  // A branch's own opening or closing checklist stands in for the workbook one when it is the only one of its kind.
-  const sameKind=(t.kind==='OPENING'||t.kind==='CLOSING')?active.filter(c=>c.kind===t.kind&&!c.templateKey):[];
-  return sameKind.length===1?sameKind[0]:undefined;
- };
+ const checklistFor=(t:WorkbookTemplate)=>checklistForTemplate(t,setup.checklists);
+ const notAdded=templatesNotAdded(setup.checklists);
+ // The branch's own checklists that do not stand in for an H&T form: each can be linked to one, so it shows once.
+ const ownUnlinked=setup.checklists.filter(c=>c.active&&!WORKBOOK_TEMPLATES.some(t=>checklistForTemplate(t,setup.checklists)?.id===c.id));
+ const canLink=canManage&&!setup.offline;
  const workbookRow=(t:WorkbookTemplate,group:string):LibraryRow=>{
   const c=checklistFor(t);
-  if(c)return {key:t.key,freq:freqOfChecklist(c),title:c.name,detail:`${t.frequency} · ${c.items.length} check${c.items.length===1?'':'s'} · workbook ${t.source}`,group,count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord};
+  if(c)return {key:t.key,freq:freqOfChecklist(c),title:t.name,detail:`${c.name.trim().toLowerCase()===t.name.toLowerCase()?'':`Your checklist: ${c.name} · `}${t.frequency} · ${c.items.length} check${c.items.length===1?'':'s'} · workbook ${t.source}`,group,count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord};
   return {key:t.key,freq:freqOfTemplate(t),title:t.name,detail:`${t.frequency} · workbook ${t.source}`,group,count:0,
-   status:<Tag tone="amber">Not added for this branch</Tag>,
-   ...(canManage&&!setup.offline?{open:()=>setEditing(checklistFromTemplate(t,branchId)),action:'Check and add'}:{})};
+   notAdded:true,status:<Tag tone="amber">Not added for this branch</Tag>,
+   ...(canLink?{open:()=>ownUnlinked.some(c=>templateFitsChecklist(t,c))?setLinking({template:t}):setEditing(checklistFromTemplate(t,branchId)),action:'Add'}:{})};
  };
  const tpl=(key:string)=>WORKBOOK_TEMPLATES.find(t=>t.key===key)!;
  const rows:LibraryRow[]=[
@@ -114,7 +111,8 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
   {key:'parasite',freq:'Daily',title:'Raw fish parasite freezing',detail:'Each batch of fish served raw · frozen here, or supplier evidence',group:'Production and rice',count:countProcess('PARASITE_FREEZE'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PARASITE_FREEZE'}}),disabled:!canRecord},
   {key:'cooling',freq:'Daily',title:'Food cooling record',detail:'Each cooling batch · start, readings and final temperature',group:'Production and rice',count:countProcess('COOLING'),open:()=>go({tab:'cooling'}),action:'Open live cooling',disabled:setup.offline},
   ...WORKBOOK_TEMPLATES.filter(t=>t.kind==='CLEANING').map(t=>workbookRow(t,'Cleaning schedules')),
-  ...setup.checklists.filter(c=>c.active&&!WORKBOOK_TEMPLATES.some(t=>checklistFor(t)?.id===c.id)).map(c=>({key:c.id,freq:freqOfChecklist(c),title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · added by your managers`,group:'Your other checklists',count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord})),
+  ...ownUnlinked.map(c=>({key:c.id,freq:freqOfChecklist(c),title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · added by your managers`,group:'Your other checklists',count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord,
+   status:canLink&&notAdded.some(t=>templateFitsChecklist(t,c))?<button type="button" className="ks-link-btn" onClick={()=>setLinking({checklist:c})}>Replaces an H&amp;T form?</button>:undefined})),
  ];
  const q=find.trim().toLowerCase();
  const shown=rows.filter(r=>(freq==='All'||r.freq===freq)&&(!q||(r.title+' '+r.detail+' '+r.group).toLowerCase().includes(q)));
@@ -125,16 +123,49 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
    {!records&&!setup.offline&&<div className="ks-pad">{load.feedback}</div>}
    {!shown.length?<p className="ks-pad h-muted">{q?`No form matches “${find}”.`:`No ${freq.toLowerCase()} forms.`}</p>:groups.map(g=><RowGroup key={g} title={g}>{shown.filter(r=>r.group===g).map(r=>
     <FormRow key={r.key} title={r.title} detail={r.detail} action={r.action} onOpen={r.open} disabled={r.disabled}
-     status={<>{r.status}{records&&!r.status&&<span className="ks-count">{r.count} today</span>}</>}/>)}</RowGroup>)}
+     status={<>{r.status}{records&&!r.notAdded&&<span className="ks-count">{r.count} today</span>}</>}/>)}</RowGroup>)}
    {!canManage&&<p className="ks-pad h-muted">A form marked “Not added for this branch” needs a manager to check its wording and add it.</p>}
+   {canManage&&<p className="ks-pad h-muted">If one of your own checklists does the job of an H&amp;T form, link them so the form shows once, under its H&amp;T name, with your tasks.</p>}
   </Panel>
   {pickHot&&<Modal title="Hot food temperature" onClose={()=>setPickHot(false)}>
    <p className="h-muted">Which check are you recording?</p>
    <ul className="ks-rows">{([['COOKING','Cooking','Core temperature at the end of cooking'],['REHEATING','Reheating','Core temperature after reheating'],['HOT_HOLDING','Hot holding','Food kept hot for service'],['COLD_HOLDING','Cold holding','Food kept cold for service'],['SPOT_CHECK','Spot check','Any food, any time']] as const).map(([kind,name,hint])=>
     <FormRow key={kind} title={name} detail={hint} action="Record" onOpen={()=>{setPickHot(false);onRecord({kind:'PROCESS',mode:{kind}});}}/>)}</ul>
   </Modal>}
+  {linking&&<LinkToForm template={linking.template} checklist={linking.checklist} own={ownUnlinked} forms={notAdded}
+   onStartFresh={t=>{setLinking(null);setEditing(checklistFromTemplate(t,branchId));}} onClose={()=>setLinking(null)} onSaved={()=>{setLinking(null);onChanged();}}/>}
   {editing&&<ChecklistEditor value={editing} branches={branches} global={global} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);onChanged();}}/>}
  </div>;
+}
+
+/**
+ * Link one of the branch's own checklists to the H&T form it replaces (owner, 7 Dec 2026, option A).
+ * Opened from an H&T form that is not added (pick which own checklist), or from an own checklist (pick which form).
+ * Saving is a normal checklist save: a new version with a change note, tasks and branches unchanged.
+ */
+function LinkToForm({template,checklist,own,forms,onStartFresh,onClose,onSaved}:{template?:WorkbookTemplate;checklist?:Checklist;own:Checklist[];forms:WorkbookTemplate[];onStartFresh:(t:WorkbookTemplate)=>void;onClose:()=>void;onSaved:()=>void}){
+ const action=useAction();
+ const choices=template?own.filter(x=>templateFitsChecklist(template,x)):own;
+ const formChoices=checklist?forms.filter(x=>templateFitsChecklist(x,checklist)):forms;
+ const [formKey,setFormKey]=useState(template?.key||''),[checklistId,setChecklistId]=useState(checklist?.id||'');
+ const t=WORKBOOK_TEMPLATES.find(x=>x.key===formKey),c=choices.find(x=>x.id===checklistId);
+ const link=()=>void action.run(async()=>{
+  if(!t||!c)throw new Error(template?'Choose which of your checklists replaces this form.':'Choose the H&T form this checklist replaces.');
+  await ks({action:'ks-checklist-save',expectedVersion:c.version,checklist:{...c,templateKey:t.key,changeNote:`Linked to H&T form: ${t.name}`}});
+  onSaved();
+ },'Linked. The form now shows once.');
+ return <Modal title={template?`Add “${template.name}”`:`Link “${checklist?.name}” to an H&T form`} onClose={onClose}>
+  {template?<>
+   <p className="h-muted">Start from the H&amp;T wording, or use a checklist this branch already has. Linking keeps your tasks and history and shows it under this H&amp;T form, so it is not listed twice.</p>
+   <div className="h-actions" style={{marginBottom:12}}><Button variant="secondary" onClick={()=>onStartFresh(template)}>Start from the H&amp;T form</Button></div>
+   {choices.length>0&&<Field label="Or use one of your checklists"><select value={checklistId} onChange={e=>setChecklistId(e.target.value)}><option value="">Choose a checklist</option>{choices.map(x=><option key={x.id} value={x.id}>{x.name} ({x.items.length} checks)</option>)}</select></Field>}
+  </>:<>
+   <p className="h-muted">Pick the H&amp;T form this checklist does the job of. It will show under that form in HACCP forms, with your tasks. You can unlink it later from the checklist's settings.</p>
+   <Field label="H&amp;T form"><select value={formKey} onChange={e=>setFormKey(e.target.value)}><option value="">Choose a form</option>{formChoices.map(x=><option key={x.key} value={x.key}>{x.name} ({x.frequency})</option>)}</select></Field>
+  </>}
+  {action.feedback}
+  <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={link} busy={action.busy} disabled={!t||!c}>Link</Button></div>
+ </Modal>;
 }
 
 // ---------- Deliveries ----------

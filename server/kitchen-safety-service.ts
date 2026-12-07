@@ -1,3 +1,4 @@
+import {defaultFormReader,draftChecklistFromForm,FormReadError,type FormReader} from './kitchen-form-ai.ts';
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
 import {BRANCH_NOTE_LIMIT,CCP_FIELDS,CCP_LIMITS,COMMENT_LIMIT,MANUAL_EDITOR_ROLES,MANUAL_LIMITS,REVIEW_LIMITS,REVIEW_QUESTIONS,REVIEW_TRIGGERS,manualFormLinks,mustRead,type CcpRow,type ManualBranchNote,type ManualComment,type ManualFormLink,type ManualPage,type ManualReadBy,type ManualReview,type ManualSettings,type ReviewTrigger} from '../shared/haccp-manual.ts';
 import {STARTER_MANUAL} from '../shared/haccp-manual-starter.ts';
@@ -801,7 +802,10 @@ async function saveChecklist(ctx:Ctx, body:any) {
   for (const b of branchIds) await branchFor(ctx,b);
   const next:Checklist = {id,name:text(input.name,'Checklist name',80,true),kind:oneOf(input.kind,checklistKinds,'checklist type'),branchIds,
     items:validItems(input.items),schedule:validSchedule(input.schedule),active:input.active!==false,version:(current?.version||0)+1,
-    templateKey:typeof input.templateKey==='string'&&WORKBOOK_TEMPLATES.some(t=>t.key===input.templateKey)?input.templateKey:current?.templateKey,
+    // '' unlinks the H&T form; an unknown key keeps what was there.
+    templateKey:input.templateKey===''?undefined:typeof input.templateKey==='string'&&WORKBOOK_TEMPLATES.some(t=>t.key===input.templateKey)?input.templateKey:current?.templateKey,
+    // The uploaded original form this checklist was made from (a document in Documents), kept once set.
+    sourceDocId:typeof input.sourceDocId==='string'&&input.sourceDocId?ksId(input.sourceDocId,'Original form'):current?.sourceDocId,
     procedureStatus:PROCEDURE_STATUS,changeNote:text(input.changeNote,'What changed',300,!!current),updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
   if (!checklistInScope(ctx.user,next)) throw new KitchenError('Choose the branches this checklist is for. Only the owner can create checklists for every branch.',403);
   audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchIds[0]||'',{name:next.name,version:next.version,changeNote:next.changeNote});
@@ -1230,7 +1234,12 @@ async function setupProgress(ctx:Ctx, branchId:string) {
   return {hasRecords:page.size>0};
 }
 
-export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString()) {
+export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString(), formReader:FormReader=defaultFormReader) {
+  // "Upload a form" (U2): the AI read runs outside the HACCP transaction and saves nothing but the day's read count.
+  if (body?.action==='ks-form-read') {
+    try { return {draft:await draftChecklistFromForm(db,uid,body,formReader,now)}; }
+    catch (e) { if (e instanceof FormReadError) throw new KitchenError(e.message,e.status); throw e; }
+  }
   const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
     'ks-equipment-save','ks-checklist-save','ks-checklist-copy','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
     'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-doc-share','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
