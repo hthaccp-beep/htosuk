@@ -10,7 +10,7 @@ export type FormFile = {mime:string;base64:string;fileName:string};
 export type FormReader = (file:FormFile) => Promise<{text:string;model:string}>;
 export type FormDraftItem = {section:string;label:string;answer:AnswerType;expected:'YES'|'NO'};
 export type FormDraft = {name:string;kind:ChecklistKind;frequency:'DAILY'|'WEEKLY'|'MONTHLY'|'NONE';items:FormDraftItem[];notes:string;model:string};
-export class FormReadError extends Error { constructor(message:string, public status=400) { super(message); } }
+export class FormReadError extends Error { status:number; constructor(message:string, status=400) { super(message); this.status=status; } }
 
 const READABLE = ['application/pdf','image/jpeg','image/png'];
 const MAX_BASE64 = Math.ceil(700*1024/3)*4+4;
