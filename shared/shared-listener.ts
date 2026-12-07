@@ -5,12 +5,15 @@ export interface ListenerEnvironment {
 }
 type Sink<T>={next:(value:T)=>void;error:(error:any)=>void};
 type Start<T>=(next:Sink<T>['next'],error:Sink<T>['error'])=>()=>void;
-export function createSharedListeners(environment?:ListenerEnvironment){
+// lingerMs keeps an unused source open for a while, so moving between pages and back
+// reuses the data already in memory instead of reading the whole collection again.
+export type Unsubscribe=(options?:{immediate?:boolean})=>void;
+export function createSharedListeners(environment?:ListenerEnvironment,lingerMs=0){
  const clientId=crypto.randomUUID();
- const entries=new Map<string,{sinks:Set<Sink<any>>;last?:any;hasValue:boolean;failure?:any;stop:()=>void}>();
- return function subscribe<T>(key:string,start:Start<T>,next:Sink<T>['next'],error:Sink<T>['error']){
+ const entries=new Map<string,{sinks:Set<Sink<any>>;last?:any;hasValue:boolean;failure?:any;stop:()=>void;idle?:ReturnType<typeof setTimeout>}>();
+ const subscribe=function subscribe<T>(key:string,start:Start<T>,next:Sink<T>['next'],error:Sink<T>['error']):Unsubscribe{
   const sink={next,error};let entry=entries.get(key);
-  if(entry){entry.sinks.add(sink);if(entry.failure)error(entry.failure);else if(entry.hasValue)next(entry.last);}
+  if(entry){if(entry.idle){clearTimeout(entry.idle);entry.idle=undefined;}entry.sinks.add(sink);if(entry.failure)error(entry.failure);else if(entry.hasValue)next(entry.last);}
   else {
    entry={sinks:new Set([sink]),hasValue:false,stop:()=>{}};entries.set(key,entry);
    const current=entry;let disposed=false,leader=false,stopSource=()=>{},release=()=>{};
@@ -46,6 +49,15 @@ export function createSharedListeners(environment?:ListenerEnvironment){
    }else startSource();
   }
   const current=entry;let stopped=false;
-  return ()=>{if(stopped)return;stopped=true;current.sinks.delete(sink);if(!current.sinks.size){current.stop();entries.delete(key);}};
+  const close=()=>{if(current.idle)clearTimeout(current.idle);current.idle=undefined;current.stop();if(entries.get(key)===current)entries.delete(key);};
+  return (options)=>{
+   if(stopped)return;stopped=true;current.sinks.delete(sink);if(current.sinks.size)return;
+   // Failed sources and frozen pages close at once; a failed source must not be replayed later.
+   if(options?.immediate||current.failure||lingerMs<=0)close();
+   else if(!current.idle)current.idle=setTimeout(close,lingerMs);
+  };
  };
+ // Close every source nobody is using (sign-out, account change).
+ const releaseIdle=()=>{for(const [key,entry] of [...entries]){if(!entry.sinks.size){if(entry.idle)clearTimeout(entry.idle);entry.stop();entries.delete(key);}}};
+ return Object.assign(subscribe,{releaseIdle});
 }

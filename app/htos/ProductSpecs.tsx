@@ -17,17 +17,25 @@ export function useSpecAccess(){
 }
 
 /** Spec status for one supplier: one query per supplier, refreshed after an upload. */
+// Each status check reads every spec sheet record for the supplier, so picking the same
+// supplier again within 10 minutes reuses the last answer. Uploads and reviews call reload().
+export const SPEC_STATUS_REUSE_MS=10*60*1000;
+const specStatusMemory=new Map<string,{at:number;products:Record<string,SpecStatus>}>();
+export function forgetSpecStatus(){specStatusMemory.clear();}
 export function useSpecStatus(supplierId:string,enabled:boolean){
  const [status,setStatus]=useState<Record<string,SpecStatus>>({}),[error,setError]=useState(''),[ready,setReady]=useState(false);
  const generation=useRef(0),menuApi=useMenuApi();
- const reload=useCallback(async()=>{
+ const load=useCallback(async(fresh:boolean)=>{
   const current=++generation.current;
   if(!enabled||!supplierId){setStatus({});setReady(false);setError('');return;}
   setError('');
-  try{const result=await menuApi({action:'menu-spec-status',supplierId});if(current===generation.current){setStatus(result.products||{});setReady(true);}}
+  const kept=specStatusMemory.get(supplierId);
+  if(!fresh&&kept&&Date.now()-kept.at<SPEC_STATUS_REUSE_MS){setStatus(kept.products);setReady(true);return;}
+  try{const result=await menuApi({action:'menu-spec-status',supplierId});const products=result.products||{};specStatusMemory.set(supplierId,{at:Date.now(),products});if(current===generation.current){setStatus(products);setReady(true);}}
   catch(e){if(current===generation.current){setError((e as Error).message||'Spec sheets could not be loaded.');setReady(false);}}
  },[supplierId,enabled,menuApi]);
- useEffect(()=>{setStatus({});setReady(false);void reload();return()=>{generation.current++;};},[reload]);
+ const reload=useCallback(()=>load(true),[load]);
+ useEffect(()=>{setStatus({});setReady(false);void load(false);return()=>{generation.current++;};},[load]);
  return {status,error,ready,reload};
 }
 
