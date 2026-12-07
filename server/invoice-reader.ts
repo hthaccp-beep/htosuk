@@ -2,7 +2,8 @@ import type {ExtractedInvoice} from '../shared/invoice-extraction.ts';
 import {invoiceReadingSchema,parseEvidenceReading,type ReadingEvidence} from './invoice-reading-evidence.ts';
 import {createHash,randomUUID} from 'node:crypto';
 
-export const invoiceReaderModel='gpt-5.4-mini-2026-03-17';
+import {invoiceReaderModel} from './ai-models.ts';
+export {invoiceReaderModel};
 export const invoiceReaderDeadlineMs=90000;
 export interface InvoiceReaderUsage {inputTokens:number;outputTokens:number;estimatedUsd:number}
 /** Safe operational metadata only: no key, document content or provider error body. */

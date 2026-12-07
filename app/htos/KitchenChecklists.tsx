@@ -1,8 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
-import {ks,type KitchenSetupData} from './kitchenApi';
-import type {Checklist,Frequency,KitchenRecord} from '../../shared/kitchen-safety';
-import {TaskListEditor} from './KitchenRoutineEdit';
+import {ks,newItemId,type KitchenSetupData} from './kitchenApi';
+import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type Frequency,type KitchenRecord} from '../../shared/kitchen-safety';
+import {TaskListEditor,type SourceFile} from './KitchenRoutineEdit';
 import {blankChecklist,scheduleText} from './KitchenSetup';
 import type {Recording} from './KitchenPages';
 
@@ -18,7 +18,7 @@ const ICON:Record<string,string>={CLEANING:'🧽',OTHER:'📋',OPENING:'🌅',CL
 const defaultSchedule=(f:Exclude<Frequency,'NONE'>)=>({frequency:f,weekdays:f==='WEEKLY'?[1]:[],monthDay:f==='MONTHLY'?1:null,dueFrom:'',dueBy:'23:00',responsibleRole:''});
 
 export function ChecklistsPage({branchId,setup,onRecord,onChanged}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onChanged:()=>void}){
- const [tab,setTab]=useState<Tab>('DAILY'),[editing,setEditing]=useState<{value:Checklist;title:string}|null>(null),[naming,setNaming]=useState(false);
+ const [tab,setTab]=useState<Tab>('DAILY'),[editing,setEditing]=useState<{value:Checklist;title:string;sourceFile?:SourceFile}|null>(null),[naming,setNaming]=useState(false),[uploading,setUploading]=useState(false);
  const [records,setRecords]=useState<KitchenRecord[]|null>(null),load=useAction();
  useEffect(()=>{if(setup.offline)return;void load.run(async()=>setRecords((await ks({action:'ks-records',branchId,date:today()})).records),'');},[branchId,setup.offline]);
  const canRecord=setup.permissions.includes('record_kitchen_checks'),canManage=setup.permissions.includes('manage_kitchen_safety');
@@ -38,10 +38,11 @@ export function ChecklistsPage({branchId,setup,onRecord,onChanged}:{branchId:str
      </button>
      {canManage&&<button type="button" className="rt-cog" aria-label={`Edit ${c.name}`} title={`Edit ${c.name}`} onClick={()=>setEditing({value:c,title:`Edit ${c.name}`})}>⚙</button>}
     </div>)}</div>}
-   {canManage&&!setup.offline&&<div className="h-actions ks-pad rt-new"><Button onClick={()=>setNaming(true)}>+ New checklist</Button></div>}
+   {canManage&&!setup.offline&&<div className="h-actions ks-pad rt-new"><Button onClick={()=>setNaming(true)}>+ New checklist</Button><Button variant="secondary" onClick={()=>setUploading(true)}>Upload a form</Button></div>}
   </Panel>
   {naming&&<NewChecklist branchId={branchId} initial={tab==='NONE'?'DAILY':tab} onClose={()=>setNaming(false)} onNext={(c,title)=>{setNaming(false);setEditing({value:c,title});}}/>}
-  {editing&&<TaskListEditor value={editing.value} title={editing.title} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {uploading&&<UploadForm branchId={branchId} onClose={()=>setUploading(false)} onNext={(c,sourceFile)=>{setUploading(false);setEditing({value:c,title:`Check the tasks: ${c.name}`,sourceFile});}}/>}
+  {editing&&<TaskListEditor value={editing.value} title={editing.title} sourceFile={editing.sourceFile} onClose={()=>setEditing(null)} onSaved={saved}/>}
  </div>;
 }
 
@@ -55,4 +56,51 @@ function NewChecklist({branchId,initial,onClose,onNext}:{branchId:string;initial
   <p className="h-muted">Weekly checklists are due on Mondays and monthly ones on the 1st, by 23:00. Change the day and time in Branch settings.</p>
   <div className="h-dialog-foot lf-foot"><Button className="rt-save" type="submit" disabled={!name.trim()}>Next</Button></div>
  </form></Modal>;
+}
+
+/** What the server's AI read returns: a draft only. Nothing is saved until the manager presses Save. */
+interface FormDraft {name:string;kind:ChecklistKind;frequency:Frequency;items:{section:string;label:string;answer:Checklist['items'][number]['answer'];expected:'YES'|'NO'}[];notes:string}
+const readFile=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(new Error('The file could not be read on this device.'));r.readAsDataURL(file);});
+
+/**
+ * "Upload a form" (owner, 7 Dec 2026, option U2): upload an existing form, AI reads it into a draft checklist with
+ * its own name (never labelled an H&T form), the manager checks the name, how often and every task, then saves.
+ * "Type the tasks myself" skips AI and still keeps the original file.
+ */
+function UploadForm({branchId,onClose,onNext}:{branchId:string;onClose:()=>void;onNext:(c:Checklist,file:SourceFile)=>void}){
+ const action=useAction();
+ const [file,setFile]=useState<SourceFile|null>(null),[draft,setDraft]=useState<FormDraft|null>(null);
+ const [name,setName]=useState(''),[freq,setFreq]=useState<Frequency>('DAILY'),[kind,setKind]=useState<ChecklistKind>('OTHER');
+ const choose=(f?:File)=>void action.run(async()=>{
+  setFile(null);setDraft(null);
+  if(!f)return;
+  if(!['application/pdf','image/jpeg','image/png'].includes(f.type))throw new Error('Choose a PDF, JPG or PNG.');
+  if(f.size>700*1024)throw new Error('Choose a file up to 700 KB. Take the photo at a lower size, or scan one page at a time.');
+  setFile({fileName:f.name,mime:f.type,base64:await readFile(f)});
+  if(!name)setName(f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,50));
+ },'');
+ const read=()=>void action.run(async()=>{
+  if(!file)throw new Error('Choose the form first.');
+  const d=(await ks({action:'ks-form-read',...file})).draft as FormDraft;
+  setDraft(d);setName(d.name);setFreq(d.frequency);setKind(d.kind);
+ },'Read. Check the name and how often, then check every task.');
+ const next=(fromAi:boolean)=>{
+  if(!file||!name.trim())return;
+  const items=fromAi&&draft?draft.items.map(i=>({id:newItemId(),section:i.section,label:i.label,answer:i.answer,required:true,expected:i.expected,draftMin:null,draftMax:null,supplement:false})):[];
+  const schedule=freq==='NONE'?emptySchedule():defaultSchedule(freq);
+  onNext({...blankChecklist(branchId),name:name.trim(),kind,schedule,items},file);
+ };
+ return <Modal title="Upload a form" className="ks-form-page lf-form" onClose={onClose}>
+  <p className="h-muted">Upload a form you already use (PDF, JPG or PNG, up to 700 KB). AI reads its checks into a new HTOS checklist with your own name for it. You check everything before it is saved. Limits and HACCP approval are never set by AI.</p>
+  <Field label="Your form"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>choose(e.target.files?.[0])}/></Field>
+  {file&&!draft&&<div className="h-actions"><Button onClick={read} busy={action.busy}>Read with AI</Button><Button variant="secondary" onClick={()=>next(false)} disabled={!name.trim()}>Type the tasks myself</Button></div>}
+  {action.feedback}
+  {draft&&<>
+   <p className="h-notice">AI found {draft.items.length} check{draft.items.length===1?'':'s'}. It can misread a row, so compare each one with your form on the next step.{draft.notes&&<><br/><strong>Please check:</strong> {draft.notes}</>}</p>
+   <Field label="Checklist name" hint={`${name.length}/50`}><input required maxLength={50} value={name} onChange={e=>setName(e.target.value)}/></Field>
+   <Field label="How often"><select value={freq} onChange={e=>setFreq(e.target.value as Frequency)}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="NONE">Not scheduled</option></select></Field>
+   <Field label="Type"><select value={kind} onChange={e=>setKind(e.target.value as ChecklistKind)}>{(Object.keys(checklistKinds) as ChecklistKind[]).map(k=><option key={k} value={k}>{checklistKinds[k]}</option>)}</select></Field>
+   <div className="h-dialog-foot lf-foot"><Button variant="secondary" onClick={()=>next(false)}>Type them myself</Button><Button className="rt-save" onClick={()=>next(true)} disabled={!name.trim()}>Next: check the tasks</Button></div>
+  </>}
+ </Modal>;
 }

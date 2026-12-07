@@ -31,13 +31,13 @@ const data = new Map<string,any>(Object.entries({
   'suppliers/s1':{name:'Synthetic supplier',active:true},'suppliers/s2':{name:'Test fishmonger',active:true},
 }));
 const snapshot = (path:string) => ({id:path.split('/').at(-1),exists:data.has(path),data:()=>structuredClone(data.get(path))});
-class Query { filters:Array<[string,unknown]>=[];count=1000; constructor(public path:string){}
-  copy(){return Object.assign(new Query(this.path),this);} where(k:string,_o:string,v:unknown){const q=this.copy();q.filters=[...this.filters,[k,v]];return q;}
+class Query { filters:Array<[string,unknown,string?]>=[];count=1000; constructor(public path:string){}
+  copy(){return Object.assign(new Query(this.path),this);} where(k:string,o:string,v:unknown){const q=this.copy();q.filters=[...this.filters,[k,v,o]];return q;}
   orderBy(){return this.copy();} limit(n:number){const q=this.copy();q.count=n;return q;} }
 const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
   const writes:any[]=[];
   const result = await fn({get:async(ref:any)=>{ if(!(ref instanceof Query))return snapshot(ref.path);
-    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v])=>data.get(p)[k]===v)).sort().slice(0,ref.count);
+    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
     return {docs:paths.map(snapshot),size:paths.length}; },
     create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value})});
   for (const w of writes) if (w.create&&data.has(w.path)) throw new Error('Duplicate document');
@@ -45,7 +45,12 @@ const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(
   return result;
 }};
 let clock = NOW;
-const call = (body:any) => kitchenAction(db,'owner',body,()=>clock);
+// "Upload a form" preview: a fixed synthetic AI reply, never a real AI call.
+const previewFormReader = async () => ({model:'preview',text:JSON.stringify({name:'Toilet and changing room cleaning',kind:'CLEANING',frequency:'DAILY',notes:'The last row was faint on the photo.',items:[
+  {section:'Toilets',label:'Toilets, urinals and seats cleaned and sanitised',answer:'YES_NO',expected:'YES'},{section:'Toilets',label:'Hand wash basin stocked with soap and paper towels',answer:'YES_NO',expected:'YES'},
+  {section:'Toilets',label:'Bins emptied',answer:'YES_NO',expected:'YES'},{section:'Changing room',label:'Floor swept and mopped',answer:'YES_NO',expected:'YES'},
+  {section:'Changing room',label:'Any signs of pests?',answer:'YES_NO',expected:'NO'},{section:'Sign off',label:'Cleaned by',answer:'TEXT',expected:'YES'}]})});
+const call = (body:any) => kitchenAction(db,'owner',body,()=>clock,previewFormReader);
 kitchenTransport.call = async body => { await new Promise(r=>setTimeout(r,120)); return call(body); };
 
 async function seed(){

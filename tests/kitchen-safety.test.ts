@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
+import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders} from '../server/kitchen-reminders.ts';
 import {buildTasks, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
@@ -43,7 +44,7 @@ function fixture() {
     return result;
   }};
   let n = 0;
-  const run = (uid:string, body:any) => kitchenAction(db,uid,body,()=>NOW) as Promise<any>;
+  const run = (uid:string, body:any, reader?:FormReader) => kitchenAction(db,uid,body,()=>NOW,reader) as Promise<any>;
   const fridge = (extra:any={}) => run('manager',{action:'ks-equipment-save',expectedVersion:0,equipment:{id:'eq1',branchId:'b1',name:'Test fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}],...extra}});
   const temp = (uid:string, reading:number, extra:any={}) => run(uid,{action:'ks-record',requestId:`t${++n}`,record:{type:'TEMPERATURE',branchId:'b1',equipmentId:'eq1',observedAt:NOW,reading,...extra}});
   const checklist = (extra:any={}, version=0) => run('manager',{action:'ks-checklist-save',expectedVersion:version,checklist:{id:'cl1',name:'Opening checks',kind:'OPENING',branchIds:['b1'],
@@ -572,6 +573,55 @@ test('one list of forms: a linked own checklist stands in for its H&T form, so n
   assert.equal(checklistForTemplate(t,[{...linked,active:false}]),undefined,'an inactive checklist stands in for nothing');
   assert.equal(templateFitsChecklist(WORKBOOK_TEMPLATES.find(x=>x.key==='opening')!,own),false,'opening form only links to an opening checklist');
   assert.equal(templateFitsChecklist(t,{kind:'OTHER'}),true);
+});
+
+test('upload a form: AI drafts an own checklist for a manager to check; nothing is saved but the day count', async () => {
+  const f = fixture();
+  const png = Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]).toString('base64');
+  const reply = JSON.stringify({name:'Toilet cleaning log',kind:'CLEANING',frequency:'DAILY',notes:'Row 4 is faint.',items:[
+    {section:'Toilets',label:'Toilets cleaned and sanitised',answer:'YES_NO',expected:'YES'},
+    {section:'',label:'Any signs of pests?',answer:'YES_NO',expected:'NO'},
+    {section:'Sign off',label:'Cleaned by',answer:'TEXT',expected:'YES'},
+    {section:'',label:'   ',answer:'YES_NO',expected:'YES'}]});
+  let reads = 0;
+  const reader:FormReader = async file => { reads++; assert.equal(file.mime,'image/png'); return {text:reply,model:'test-model'}; };
+  const before = f.data.size;
+  const r = await f.run('manager',{action:'ks-form-read',mime:'image/png',base64:png,fileName:'toilets.png'},reader);
+  assert.equal(r.draft.name,'Toilet cleaning log');
+  assert.equal(r.draft.kind,'CLEANING');
+  assert.equal(r.draft.items.length,3,'empty rows are dropped');
+  assert.equal(r.draft.items[1].expected,'NO');
+  assert.equal(r.draft.items[2].answer,'TEXT');
+  assert.ok(!('templateKey' in r.draft),'an uploaded form is never an H&T form');
+  assert.equal(f.data.size,before+1,'only the day count is written');
+  assert.equal(f.data.get('ks_ai_usage/2026-12-02').count,1);
+  await assert.rejects(f.run('cook',{action:'ks-form-read',mime:'image/png',base64:png,fileName:'x.png'},reader),/manager/);
+  await assert.rejects(f.run('manager',{action:'ks-form-read',mime:'text/plain',base64:png,fileName:'x.txt'},reader),/PDF, JPG and PNG/);
+  await assert.rejects(f.run('manager',{action:'ks-form-read',mime:'image/png',base64:'A'.repeat(1_000_000),fileName:'big.png'},reader),/700 KB/);
+  f.data.set('ks_ai_usage/2026-12-02',{count:50});
+  await assert.rejects(f.run('manager',{action:'ks-form-read',mime:'image/png',base64:png,fileName:'x.png'},reader),/50 forms a day/);
+  assert.equal(reads,1,'refused requests never reach the AI');
+});
+
+test('upload a form: unreadable or empty AI replies are refused; limits are never part of the draft', () => {
+  assert.throws(()=>parseFormDraft('not json','m'),/could not be read/);
+  assert.throws(()=>parseFormDraft(JSON.stringify({name:'X',items:[]}),'m'),/No checks/);
+  const d = parseFormDraft(JSON.stringify({name:'',kind:'WEIRD',frequency:'HOURLY',items:[{label:'Fridge temperature',answer:'TEMPERATURE',draftMax:5}]}),'m');
+  assert.equal(d.name,'Uploaded form'); assert.equal(d.kind,'OTHER'); assert.equal(d.frequency,'NONE');
+  assert.deepEqual(Object.keys(d.items[0]).sort(),['answer','expected','label','section']);
+  const req:any = openaiFormRequest({mime:'application/pdf',base64:'JVBERi0x',fileName:'a form.pdf'},'test-model');
+  assert.equal(req.store,false);
+  assert.equal(req.input[0].content[1].type,'input_file');
+});
+
+test('a checklist keeps the uploaded original form it was made from', async () => {
+  const f = fixture();
+  const saved = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'up1',name:'Toilet cleaning log',kind:'CLEANING',branchIds:['b1'],sourceDocId:'d_abc123',items:[{id:'x',label:'Toilets cleaned',answer:'YES_NO'}],schedule:emptySchedule()}});
+  assert.equal(saved.checklist.sourceDocId,'d_abc123');
+  assert.equal(saved.checklist.templateKey,undefined);
+  const again = await f.run('manager',{action:'ks-checklist-save',expectedVersion:1,checklist:{...saved.checklist,sourceDocId:undefined,changeNote:'Reworded'}});
+  assert.equal(again.checklist.sourceDocId,'d_abc123','kept once set');
+  await assert.rejects(f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'up2',name:'Bad',kind:'CLEANING',branchIds:['b1'],sourceDocId:'../x',items:[{id:'x',label:'T',answer:'YES_NO'}],schedule:emptySchedule()}}),/Original form reference/);
 });
 
 test('HACCP manual: owner or GM edits and signs off; every change is a new draft version', async () => {
