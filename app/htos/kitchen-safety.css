@@ -54,6 +54,7 @@
 .ks-open{display:inline-flex;align-items:center;gap:6px;border:1px solid #cfd8c5;background:#fff;color:var(--forest,#22381f);border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:40px}
 .ks-open:hover:not(:disabled){background:#eef3e6;border-color:#9fb48b}.ks-open:disabled{opacity:.45;cursor:not-allowed}
 .ks-count{font-size:12px;color:var(--muted);white-space:nowrap}
+.ks-link-btn{font:inherit;font-size:12px;color:var(--forest);background:none;border:0;text-decoration:underline;cursor:pointer;padding:4px 6px;white-space:nowrap}
 .ks-group{padding:4px 24px 12px;border-top:1px solid var(--line)}
 .ks-group>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:16px 0 6px}
 .ks-group h3{margin:0;font-size:12px;letter-spacing:1.1px;text-transform:uppercase;color:#4e6242}.ks-group>header span{font-size:11px;color:var(--muted)}

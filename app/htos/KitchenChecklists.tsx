@@ -28,13 +28,13 @@ export function ChecklistsPage({branchId,setup,onRecord,onChanged}:{branchId:str
  const doneToday=(c:Checklist)=>(records||[]).some(r=>r.checklist?.id===c.id);
  const saved=()=>{setEditing(null);onChanged();};
  return <div className="ks-page">
-  <Panel title="Checklists" subtitle="Tap a checklist to tick it off. Opening and closing checks are in the routines.">
+  <Panel title="Checklists" subtitle="Tap a checklist to tick it off today. Opening and closing checks are in the routines. Every form, H&T and your own, is listed once in HACCP forms.">
    <div className="lf-tabs ks-pad-x rt-freq" role="tablist" aria-label="How often">{tabs.map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} className={tab===t?'on':''} onClick={()=>setTab(t)}>{TAB_LABEL[t]} <small>{lists.filter(c=>c.schedule.frequency===t).length}</small></button>)}</div>
    {!shown.length?<Empty title={`No ${TAB_LABEL[tab].toLowerCase()} checklists yet`}>{canManage?'Press New checklist to add one, or tick the H&T workbook ones in Getting started.':'Ask a manager to add the checklists this branch uses.'}</Empty>
     :<div className="lf-tiles rt-tiles rt-lists ks-pad-x">{shown.map(c=><div key={c.id} className={`lf-tile big ${doneToday(c)?'done':''}`}>
      <button type="button" className="lf-tile-main" disabled={!canRecord} onClick={()=>onRecord({kind:'CHECKLIST',checklist:c})}>
       <span className="lf-icon" aria-hidden="true">{ICON[c.kind]||'📋'}</span>
-      <span>{c.name}<small>{c.items.length} task{c.items.length===1?'':'s'} · {scheduleText(c.schedule)}</small>{doneToday(c)&&<Tag tone="green">Done today</Tag>}</span>
+      <span>{c.name}<small>{c.items.length} task{c.items.length===1?'':'s'} · {scheduleText(c.schedule)}{c.templateKey&&' · H&T form'}</small>{doneToday(c)&&<Tag tone="green">Done today</Tag>}</span>
      </button>
      {canManage&&<button type="button" className="rt-cog" aria-label={`Edit ${c.name}`} title={`Edit ${c.name}`} onClick={()=>setEditing({value:c,title:`Edit ${c.name}`})}>⚙</button>}
     </div>)}</div>}

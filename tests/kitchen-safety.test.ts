@@ -4,6 +4,7 @@ import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders} from '../server/kitchen-reminders.ts';
 import {buildTasks, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
 const NOW = '2026-12-02T10:00:00.000Z';
@@ -547,6 +548,30 @@ test('a checklist remembers the workbook form it came from; unknown form keys ar
   assert.equal(second.checklist.templateKey,'opening');
   const other = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'cl2',name:'Bar wipe-down',kind:'CLEANING',branchIds:['b1'],templateKey:'nope',items:[{id:'x',label:'Test',answer:'YES_NO'}],schedule:emptySchedule()}});
   assert.equal(other.checklist.templateKey,undefined);
+});
+
+test('a checklist can be linked to the H&T form it replaces, and unlinked again', async () => {
+  const f = fixture();
+  const own = await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'cl2',name:'Kitchen cleaning daily',kind:'CLEANING',branchIds:['b1'],items:[{id:'x',label:'Wipe tables',answer:'YES_NO'}],schedule:emptySchedule()}});
+  assert.equal(own.checklist.templateKey,undefined);
+  const linked = await f.run('manager',{action:'ks-checklist-save',expectedVersion:1,checklist:{...own.checklist,templateKey:'clean-kitchen-daily',changeNote:'Linked to H&T form'}});
+  assert.equal(linked.checklist.templateKey,'clean-kitchen-daily');
+  assert.equal(linked.checklist.items[0].label,'Wipe tables','linking keeps the manager\'s own tasks');
+  const unlinked = await f.run('manager',{action:'ks-checklist-save',expectedVersion:2,checklist:{...linked.checklist,templateKey:'',changeNote:'Unlinked'}});
+  assert.equal(unlinked.checklist.templateKey,undefined);
+});
+
+test('one list of forms: a linked own checklist stands in for its H&T form, so nothing is listed twice', () => {
+  const t = WORKBOOK_TEMPLATES.find(x=>x.key==='clean-kitchen-daily')!;
+  const own = {id:'a',active:true,name:'Kitchen cleaning daily',kind:'CLEANING' as const};
+  assert.equal(checklistForTemplate(t,[own]),undefined,'different name, not linked: H&T form not added');
+  assert.ok(templatesNotAdded([own]).some(x=>x.key===t.key));
+  const linked = {...own,templateKey:t.key};
+  assert.equal(checklistForTemplate(t,[linked])?.id,'a');
+  assert.ok(!templatesNotAdded([linked]).some(x=>x.key===t.key));
+  assert.equal(checklistForTemplate(t,[{...linked,active:false}]),undefined,'an inactive checklist stands in for nothing');
+  assert.equal(templateFitsChecklist(WORKBOOK_TEMPLATES.find(x=>x.key==='opening')!,own),false,'opening form only links to an opening checklist');
+  assert.equal(templateFitsChecklist(t,{kind:'OTHER'}),true);
 });
 
 test('HACCP manual: owner or GM edits and signs off; every change is a new draft version', async () => {

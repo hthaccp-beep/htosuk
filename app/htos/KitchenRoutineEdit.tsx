@@ -1,8 +1,8 @@
 import React,{useState} from 'react';
-import {Button,Modal,useAction} from './ui';
+import {Button,Field,Modal,useAction} from './ui';
 import {ks,newItemId} from './kitchenApi';
 import {equipmentKinds,limitLabel,type Checklist,type ChecklistItem,type Equipment} from '../../shared/kitchen-safety';
-import {WORKBOOK_TEMPLATES} from '../../shared/kitchen-templates';
+import {WORKBOOK_TEMPLATES,templateFitsChecklist} from '../../shared/kitchen-templates';
 import {EquipmentEditor,blankEquipment,checklistFromTemplate} from './KitchenSetup';
 import {ChecklistBranches,CopyChecklist} from './KitchenBranches';
 
@@ -28,6 +28,9 @@ export function TaskListEditor({value,title,onClose,onSaved}:{value:Checklist;ti
  const action=useAction();
  const [items,setItems]=useState<ChecklistItem[]>(()=>value.items.length?value.items:[blankTask('')]);
  const [branchIds,setBranchIds]=useState<string[]>(value.branchIds),[copying,setCopying]=useState(false);
+ // Which H&T form this checklist does the job of, so HACCP forms lists it once (owner, 7 Dec 2026, option A).
+ const [templateKey,setTemplateKey]=useState(value.templateKey||'');
+ const forms=WORKBOOK_TEMPLATES.filter(t=>templateFitsChecklist(t,value));
  const [editing,setEditing]=useState<string>(''),[dragging,setDragging]=useState<number|null>(null);
  // A new checklist opens with its first task ready to type.
  const firstBlank=!value.items.length&&items.length===1&&!items[0].label?items[0].id:'';
@@ -39,8 +42,8 @@ export function TaskListEditor({value,title,onClose,onSaved}:{value:Checklist;ti
  const save=()=>void action.run(async()=>{
   const kept=items.map(i=>({...i,label:i.label.trim()})).filter(i=>i.label);
   if(!kept.length)throw new Error('Add at least one task.');
-  await ks({action:'ks-checklist-save',expectedVersion:value.version,checklist:{...value,items:kept,branchIds,
-   changeNote:value.version?'Task list edited':''}});
+  await ks({action:'ks-checklist-save',expectedVersion:value.version,checklist:{...value,items:kept,branchIds,templateKey,
+   changeNote:!value.version?'':templateKey!==(value.templateKey||'')?(templateKey?`Linked to H&T form: ${WORKBOOK_TEMPLATES.find(t=>t.key===templateKey)?.name}`:'Unlinked from its H&T form'):'Task list edited'}});
   onSaved();
  },'Checklist saved as a new version.');
  return <Modal title={title} wide className="ks-form-page lf-form" onClose={onClose}>
@@ -59,6 +62,7 @@ export function TaskListEditor({value,title,onClose,onSaved}:{value:Checklist;ti
   </li>)}</ol>
   <Button variant="quiet" onClick={addAnother}>+ Add another</Button>
   <ChecklistBranches value={branchIds} onChange={setBranchIds}/>
+  {forms.length>0&&<Field label="Replaces H&amp;T form" hint="Shows this checklist under the H&T form's name in HACCP forms, so it is not listed twice."><select value={templateKey} onChange={e=>setTemplateKey(e.target.value)}><option value="">None (our own form)</option>{forms.map(t=><option key={t.key} value={t.key}>{t.name} ({t.frequency})</option>)}</select></Field>}
   {action.feedback}
   <div className="h-dialog-foot lf-foot">{value.version>0&&value.active&&value.branchIds.length>0&&<Button variant="secondary" className="ks-copy-btn" onClick={()=>setCopying(true)}>Copy to other branches…</Button>}<Button className="rt-save" onClick={save} busy={action.busy}>Save</Button></div>
   {copying&&<CopyChecklist checklist={value} onClose={()=>setCopying(false)} onCopied={()=>{}}/>}
