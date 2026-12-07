@@ -5,6 +5,7 @@ import {StaffDeliveryReport} from './StaffDeliveryReport';
 import React,{useEffect,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import {can,canApproveCredits,useAppStore} from '../../store';
+import {useOrderDataRequest} from '../../hooks/syncRequests';
 import {ClaimApprovals} from './ClaimApprovals';
 import type {OrderRecord,InvoiceEvidence} from '../../types';
 import {hasBranchScope,hasSupplierScope} from '../../shared/order-scope';
@@ -56,6 +57,8 @@ function LegacyOrderCheck({order:initial,onClose}:{order:OrderRecord;onClose:()=
  return <InvoiceReview order={order} kind={order.invoiceVerification?'INVOICE':'DELIVERY'} onClose={onClose} footer={footer}/>;
 }
 export function DeliveryReview({order,onClose}:{order:OrderRecord;onClose:()=>void}){
+ // Products for this order's supplier only, loaded while it is open (pages no longer load every product).
+ useOrderDataRequest(order.supplierId);
  const action=useAction(),request=useCheckWorkflow(),store=useAppStore(),existing=order.deliveryCheck,locked=order.supplierCase?.source==='DELIVERY';
  const [lines,setLines]=useState<DeliveryCheckLine[]>(existing?.lines||deliveryLines(order)),[reference,setReference]=useState(existing?.reference||''),[date,setDate]=useState(existing?.date||today()),[partial,setPartial]=useState(existing?.partial||false),[notes,setNotes]=useState(existing?.notes||''),[evidence,setEvidence]=useState<InvoiceEvidence[]>(existing?.evidence||[]),[matches,setMatches]=useState<any[]|null>(null);
  const set=(index:number,key:string,value:any)=>setLines(ls=>ls.map((l,i)=>i===index?{...l,[key]:value,checked:key==='checked'?value:false}:l));

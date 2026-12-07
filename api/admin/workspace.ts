@@ -39,8 +39,19 @@ import {saveInvoiceReview} from '../../server/invoice-workflow-service.ts';
 import {supplierCatalogImport} from '../../server/supplier-catalog-service.ts';
 import {catalogueErrorPayload} from '../../shared/catalogue-errors.ts';
 import {databaseUsageAction,DatabaseUsageError} from '../../server/database-usage-service.ts';
+import {metered,currentReads} from '../../server/read-meter.ts';
+import {addReadCounts,validCounts,ReadLogError,readTodayLog} from '../../server/read-log-service.ts';
 
+// Every request is metered: the response carries X-HTOS-Reads (documents this request read), which the
+// device adds to HTOS's own read log. Cron jobs log their reads directly.
 export default async function handler(req:VercelRequest,res:VercelResponse){
+ const json=res.json.bind(res);
+ (res as any).json=(body:any)=>{try{res.setHeader('X-HTOS-Reads',String(currentReads()));res.setHeader('Access-Control-Expose-Headers','X-HTOS-Reads');}catch{/* headers already sent */}return json(body);};
+ const {reads}=await metered(()=>handle(req,res));
+ const job=req.method==='GET'?String(req.query?.job||''):'';
+ if(job&&reads>0){try{await addReadCounts(getAdmin().db,{['cron.'+job.replace(/[^a-z0-9-]/g,'').slice(0,28)]:reads});}catch{/* the log must never break a job */}}
+}
+async function handle(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
  if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
  if(req.method==='GET'&&req.query?.job==='group-week-email')return groupWeekEmailCron(req,res);
@@ -55,10 +66,14 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
   const {auth,db}=getAdmin();let uid:string;
   try{uid=(await auth.verifyIdToken(token,true)).uid;}catch{return res.status(401).json({error:'Please sign in again.'});}
   const action=req.body?.action;
+  if(action==='read-log'){
+   try{return res.status(200).json(await addReadCounts(db,validCounts(req.body?.counts)));}
+   catch(e){return res.status(e instanceof ReadLogError?400:503).json({error:e instanceof ReadLogError?e.message:'The read log could not be saved.'});}
+  }
   if(action==='database-usage'){
    try{
     const {app}=getAdmin();const credential=(app.options as any).credential;
-    return res.status(200).json(await databaseUsageAction(db,uid,{projectId:String(app.options.projectId||''),fetch:globalThis.fetch,token:async()=>{if(!credential)throw new DatabaseUsageError('unavailable',503);return (await credential.getAccessToken()).access_token;}}));
+    return res.status(200).json(await databaseUsageAction(db,uid,{projectId:String(app.options.projectId||''),fetch:globalThis.fetch,log:()=>readTodayLog(db),token:async()=>{if(!credential)throw new DatabaseUsageError('unavailable',503);return (await credential.getAccessToken()).access_token;}}));
    }catch(e){return res.status(e instanceof DatabaseUsageError?e.status:isDatabaseQuotaError(e)?503:500).json({error:e instanceof DatabaseUsageError?e.message:databaseErrorMessage(e,'Database use could not be checked.')});}
   }
   if(typeof action==='string'&&action.startsWith('invoice-case-')){
