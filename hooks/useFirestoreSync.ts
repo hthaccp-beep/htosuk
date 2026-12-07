@@ -9,6 +9,7 @@ import {useDatabaseStatus,reportDatabaseError} from './databaseStatus';
 import {shareFirestore} from './sharedFirestore';
 import {useSyncRequests} from './syncRequests';
 import {syncDemand} from '../shared/sync-demand';
+import {moduleOpen} from '../shared/workspace-access';
 import {mergeProductSnapshot} from '../shared/product-snapshot';
 import {incomingOrderSupplierIds,outgoingOrderPartitions,orderScopeKey} from '../shared/order-scope.ts';
 import {subscribeOrderPartitions} from '../utils/orderQueries.ts';
@@ -56,6 +57,8 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
  const suppliers=useAppStore(s=>s.suppliers),branches=useAppStore(s=>s.branches),rolePermissions=useAppStore(s=>s.rolePermissions),requests=useSyncRequests(s=>s.requests);
  const incomingKey=useMemo(()=>JSON.stringify(currentUser&&can(currentUser,'view_received_orders')?incomingOrderSupplierIds(currentUser,suppliers,branches):[]),[userScope,suppliers,branches,rolePermissions]);
  if(incomingPage&&incomingKey==='[]'){demand.orders=false;demand.products=false;}
+ // People without the Orders tick never load orders (the database refuses them too).
+ if(currentUser&&!moduleOpen(currentUser,'orders')){demand.orders=false;demand.priceNotices=false;}
  const actions=useAppStore.getState();
  useCollection(baseScope,'branches',true,actions.setBranches);
  useCollection(baseScope,'suppliers',true,actions.setSuppliers);

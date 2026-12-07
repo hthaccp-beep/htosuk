@@ -41,6 +41,13 @@ export interface User {
   // Granular Action Permissions / Overrides
   permissionMode?: 'INHERITED' | 'CUSTOM';
   customPermissions?: Permission[];
+
+  // Orders / HACCP / Menu ticks (owner, 7 Dec 2026). Missing = access from before ticks existed.
+  workspaces?: ('orders' | 'kitchen' | 'menu')[];
+  // Short sign-in name for staff without an email; `username` then holds the hidden sign-in address.
+  loginName?: string;
+  // True when the person signs in with a 6-digit PIN.
+  pinLogin?: boolean;
 }
 
 export interface Branch {

@@ -4,6 +4,7 @@ import {Button,Field,Tag,useAction} from './ui';
 import {ks,ksSave,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
 import {AWAITING_HACCP,outsideDraft,storageLabels,packagingLabels,thawingLabels,receiptDecisions,londonDate,type DeliveryLimits,type KitchenRecord,type Storage,type Packaging,type Thawing,type ReceiptDecision} from '../../shared/kitchen-safety';
 import {OfflineQueueBanner,PhotoPicker,RecordBody,photoBody,type NewPhoto} from './KitchenForms';
+import {deliveryTemperatureUser} from '../../shared/workspace-access';
 import './kitchen-safety.css';
 
 interface DeliveryData {orderId:string;supplierName:string;unplanned?:boolean;lines:{lineId:string;name:string}[];records:KitchenRecord[];probes:{id:string;name:string}[];storage:Record<string,Storage>;limits:DeliveryLimits}
@@ -13,7 +14,9 @@ const emptyReceipt = {batch:'',useBy:'',packaging:'' as const,thawing:'' as cons
 /** Delivery temperatures are captured once, here at Receiving, and shown in Kitchen Safety's records. */
 export function DeliveryTemperatures({orderId}:{orderId:string}){
  const user=useAppStore(s=>s.currentUser);
- const allowed=can(user,'view_kitchen_safety')&&can(user,'record_kitchen_checks');
+ // Staff with Orders ticked record delivery temperatures here even without HACCP ticked.
+ const deliveryUser=user&&deliveryTemperatureUser(user);
+ const allowed=can(deliveryUser,'view_kitchen_safety')&&can(deliveryUser,'record_kitchen_checks');
  const [open,setOpen]=useState(false);
  if(!allowed)return null;
  return <section className="ic-section ks-delivery">

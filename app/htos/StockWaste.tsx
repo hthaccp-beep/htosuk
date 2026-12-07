@@ -51,7 +51,7 @@ export default function StockWaste(){
  const refresh=useCallback(()=>{if(!branchId)return;setData(null);void load.run(async()=>setData(await st({action:'stock-overview',branchId})),'');},[branchId]);
  useEffect(refresh,[refresh]);
  const can=(p:string)=>!!data?.permissions.includes(p);
- const moved=wasteInHaccp(user.role),navigate=useNavigate();
+ const moved=wasteInHaccp(user),navigate=useNavigate();
  // Waste now lives in HACCP; old links to the waste tab follow it there.
  useEffect(()=>{if(moved&&tab==='waste')navigate('/kitchen?'+new URLSearchParams({...(branchId?{branch:branchId}:{}),tab:'waste'}).toString(),{replace:true});},[moved,tab,branchId]);
  const title=moved?'Stock':'Stock & Waste';
@@ -73,7 +73,7 @@ export default function StockWaste(){
 }
 
 function OverviewTab({data,can,go}:{data:Overview;can:(p:string)=>boolean;go:(n:Record<string,string>)=>void}){
- const prices=can('view_prices'),moved=wasteInHaccp(useAppStore(s=>s.currentUser)?.role);
+ const prices=can('view_prices'),moved=wasteInHaccp(useAppStore(s=>s.currentUser));
  return <>
   <div className="h-metrics">
    <div className="h-metric"><div><span>Last approved stock take</span></div><strong>{data.lastCount?new Date(data.lastCount.submittedAt).toLocaleDateString('en-GB',{day:'numeric',month:'short'}):'None yet'}</strong><small>{data.lastCount?`${data.lastCount.products} products · approved by ${data.lastCount.approvedByName}`:'The first approved count sets the starting point.'}</small></div>

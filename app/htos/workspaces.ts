@@ -1,5 +1,7 @@
 // The three HTOS workspaces. One login and shared data; each workspace has its own menu.
 // Kept free of React and store imports so it can be unit tested offline.
+import {moduleOpen,type ModuleUser} from '../../shared/workspace-access';
+export {moduleOpen};
 
 export type WorkspaceId = 'orders' | 'kitchen' | 'menu';
 
@@ -69,11 +71,11 @@ export function workspaceForPath(pathname: string): WorkspaceId | null {
   return 'orders';
 }
 
-/** For now only the owner and GMs can open Kitchen Safety and Menu & Recipes (owner decision, 2 Dec 2026). */
+/** People without Orders / HACCP / Menu ticks keep the 2 Dec 2026 rule: only the owner and GMs can open Kitchen Safety and Menu & Recipes (owner decision, 2 Dec 2026). */
 export const EARLY_ACCESS_ROLES = ['CREATOR', 'GM'];
 export function hasEarlyAccess(role?: string | null): boolean { return !!role && EARLY_ACCESS_ROLES.includes(role); }
-/** The waste log lives in HACCP. People who cannot open HACCP yet keep it inside Stock in Orders. */
-export function wasteInHaccp(role?: string | null): boolean { return hasEarlyAccess(role); }
+/** The waste log lives in HACCP. People who cannot open HACCP keep it inside Stock in Orders. */
+export function wasteInHaccp(user?: string | ModuleUser | null): boolean { return typeof user === 'string' || !user ? hasEarlyAccess(user as string|null|undefined) : moduleOpen(user, 'kitchen'); }
 
 /** Workspaces a person can open, in the fixed display order. */
 export function availableWorkspaces(access: {orders: boolean; kitchen: boolean; menu: boolean}): WorkspaceId[] {

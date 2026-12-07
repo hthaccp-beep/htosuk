@@ -7,6 +7,7 @@ import * as scope from '../shared/order-scope.ts';
 import {checkUserActionPermission} from '../server/order-authorization.ts';
 import {syncDemand} from '../shared/sync-demand.ts';
 import {mergeProductSnapshot} from '../shared/product-snapshot.ts';
+import {moduleOpen} from '../shared/workspace-access.ts';
 import {DATABASE_QUOTA_MESSAGE,isDatabaseQuotaError,databaseErrorMessage} from '../shared/database-errors.ts';
 import {createBranchEmailSettingsHandler} from '../api/admin/branch-email.ts';
 
@@ -20,6 +21,7 @@ function syncHarness(){
  'firebase/firestore':{collection:(_:any,name:string)=>({name}),doc:(_:any,...parts:string[])=>({name:parts.join('/')}),query:(ref:any,...constraints:any[])=>({...ref,constraints}),where:(field:string,op:string,value:any)=>({field,op,value}),limit:(count:number)=>({limit:count}),onSnapshot:(ref:any,next:any)=>{const record={ref:ref.name,constraints:ref.constraints||[],next,stopped:false};records.push(record);return()=>{record.stopped=true;};}},
  '../utils/orderQueries.ts':{subscribeOrderPartitions:(_:any,partitions:any[])=>{const group=partitions.map(p=>({ref:'partition',partition:p,stopped:false}));records.push(...group);return()=>group.forEach(r=>r.stopped=true);}}};
  modules['../shared/product-snapshot']={mergeProductSnapshot};
+ modules['../shared/workspace-access']={moduleOpen};
  const output:any={};const code=ts.transpileModule(readFileSync(new URL('../hooks/useFirestoreSync.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  runInNewContext(code,{exports:output,require:(key:string)=>{assert.ok(modules[key],key);return modules[key];},Date,Map,Set,JSON,console});
  return {records,state,requests,status,active(){return records.filter(r=>!r.stopped);},render(user:any,path:string){state.currentUser=user;index=0;pending=[];output.useFirestoreSync(user,path);pending.forEach(fn=>fn());},stop(){effects.forEach(e=>e.stop?.());}};

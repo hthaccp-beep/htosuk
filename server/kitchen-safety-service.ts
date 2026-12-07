@@ -7,6 +7,7 @@ import {checkUserActionPermission, type AuthenticatedUser} from './order-authori
 import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
 import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
+import {DELIVERY_TEMPERATURE_ACTIONS,deliveryTemperatureUser} from '../shared/workspace-access.ts';
 import {
   PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
   processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
@@ -1241,7 +1242,9 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
   return db.runTransaction(async tx => {
     const profile = (await tx.get(db.doc(`users/${uid}`))).data();
     const roles = (await tx.get(db.doc('settings/role_permissions'))).data()?.map || {};
-    const user = {...profile,id:uid} as AuthenticatedUser;
+    // Staff with Orders ticked record delivery temperatures inside Orders without HACCP ticked.
+    const raw = {...profile,id:uid} as AuthenticatedUser;
+    const user = DELIVERY_TEMPERATURE_ACTIONS.includes(action) ? deliveryTemperatureUser(raw) : raw;
     const ctx:Ctx = {db,tx,uid,user,roles,name:String(profile?.displayName||profile?.username||'HTOS user'),now:now(),audits:[]};
     needs(ctx,'view_kitchen_safety');
     let result:any;
