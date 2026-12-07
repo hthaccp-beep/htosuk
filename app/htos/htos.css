@@ -105,3 +105,12 @@
 .h-price-impact{margin:6px 0 18px;padding:18px;border:1px solid var(--line);border-radius:10px;font-size:12px}.h-price-impact h3{font-size:14px;margin:0 0 8px}.h-price-impact p{margin:8px 0;line-height:1.6}.h-price-impact .h-table td small{margin-top:3px}.h-impact-warn{color:#a3361f;font-weight:600}
 .h-square-steps{margin:12px 0 12px 20px;line-height:1.8;font-size:12px}.h-square-steps code,.h-settings-body code{font-size:11px;background:#f3f6ed;padding:2px 5px;border-radius:4px;word-break:break-all}
 .h-week-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}.h-week-head h2{font-size:18px;margin:0;min-width:240px;text-align:center}.h-week .h-metric small{display:block}.h-week-up{color:#a3361f}.h-week-down{color:#2f7a46}.h-light{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:4px;vertical-align:middle}.h-light.green{background:#2f7a46}.h-light.amber{background:#c58a12}.h-light.red{background:#a3361f}.h-week-reasons{margin:0;padding-left:16px;font-size:11px;line-height:1.6}.h-week-note{font-size:11px;margin:8px 0 18px}
+
+/* Offline orders: send another way */
+.h-offline-send{display:grid;gap:10px}
+.h-offline-send-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.h-offline-send-buttons .h-button,.h-offline-send-buttons button{min-height:44px}
+.h-offline-order-text{white-space:pre-wrap;font:14px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#f6f7f9;border:1px solid #e3e6ea;border-radius:8px;padding:10px;max-height:260px;overflow:auto;margin:0}
+.h-offline-orders ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.h-offline-orders li{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+@media print{.h-offline-orders{display:none}}

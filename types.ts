@@ -329,6 +329,8 @@ export interface OrderRecord {
   archivedByUserId?: string;
   // New Field for V3
   emailStatus?: 'PENDING' | 'SENT' | 'FAILED' | 'OFFLINE_MANUAL' | 'UNCERTAIN' | 'PARTIAL' | 'SKIPPED'; 
+  /** Confirmed with no internet: when, and how it went to the supplier if staff sent it another way. */
+  offlineDispatch?: {queuedAt:string;method?:'SMS'|'PHONE'|'PRINT'|'WHATSAPP'|'EMAIL_APP';at?:string;byName?:string};
   whatsAppStatus?: 'NOT_REQUESTED' | 'OPENED' | 'NOT_SENT';
   emailSentAt?: string;
   emailError?: string;
