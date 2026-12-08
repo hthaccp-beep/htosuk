@@ -34,6 +34,7 @@ const KitchenSafety=lazy(()=>import('./KitchenSafety'));
 const StockWaste=lazy(()=>import('./StockWaste'));
 const MenuWorkspace=lazy(()=>import('./MenuWorkspace'));
 import {WorkspacePicker,workspaceIcons} from './WorkspacePicker';
+import {OFFLINE_PROFILE,profileStatus} from '../../shared/profile-status';
 import {signInAddress} from '../../shared/login-rules';
 import {WORKSPACES,KITCHEN_SECTIONS,KITCHEN_GROUPS,KITCHEN_HOME_TAB,MENU_SECTIONS,workspaceForPath,availableWorkspaces,homeFor,rememberWorkspace,lastWorkspace,moduleOpen,wasteInHaccp,type WorkspaceId} from './workspaces';
 import release from '../../app-version.json';
@@ -60,7 +61,6 @@ export function Login({notice}:{notice:string}) {
   },'');};
   return <div className="h-login"><section className="h-login-story"><Brand light/><div><span className="h-eyebrow">YOUR OPERATIONS, IN ORDER</span><h1>A better day<br/>starts here<span>.</span></h1><p>One place for your branches, suppliers and every order in between.</p><div className="h-login-steps"><span><i>01</i> Order with confidence</span><span><i>02</i> Keep deliveries on track</span><span><i>03</i> Know where every pound goes</span></div></div><footer>HTOS · Built around your working day</footer><div className="h-orbit" aria-hidden="true"/></section><section className="h-login-form"><div className="h-login-mobile"><Brand/></div><div className="h-login-card"><div id="htos-update-notice"/><span className="h-eyebrow">WELCOME TO YOUR WORKSPACE</span><h2>Let’s get to work.</h2><p>Sign in with your username or email.</p>{notice&&<div className="h-notice error">{notice}</div>}<form onSubmit={signIn}><Field label="Username or email"><input type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={e=>setEmail(e.target.value)} placeholder="sam.soho or you@company.com"/></Field><Field label="Password or PIN"><input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password or PIN"/></Field>{action.feedback}<Button type="submit" busy={action.busy}>Open my workspace <ArrowRight size={18}/></Button><button type="button" className="h-text-button" disabled={action.busy} onClick={()=>action.run(async()=>{if(!email.trim())throw new Error('Enter your email address first.');if(!email.includes('@'))throw new Error('Usernames cannot get a reset email. Ask your manager to reset your password or PIN in Staff settings.');await sendPasswordResetEmail(auth,email.trim());},'If an account exists, a reset link is on its way. Check your inbox and spam folder.')}>Forgot your password?</button></form><div className="h-login-help"><CircleHelp size={16}/><span>New to the team? Ask your administrator for an account.</span></div><AppVersion check/></div></section></div>;
 }
-const OFFLINE_PROFILE={offline:true};
 function Session() {
   const user=useAppStore(s=>s.currentUser),setUser=useAppStore(s=>s.setCurrentUser); const [ready,setReady]=useState(false),[notice,setNotice]=useState('');
   const location=useLocation();
@@ -75,10 +75,13 @@ function Session() {
     stopProfile=shareFirestore('profile:'+account.uid,'profile',(next,error)=>onSnapshot(doc(db,'users',account.uid),countedSnapshot('profile',(snapshot:any)=>next(snapshot.exists()?snapshot.data():snapshot.metadata?.fromCache?OFFLINE_PROFILE:null)),error),(profile:any)=>{
       if(current!==generation)return;
       // No connection to check the account: open from this device's order pack rather than signing out.
-      if(profile===OFFLINE_PROFILE){if(!useAppStore.getState().currentUser&&!openFromOrderPack(account.uid))setNotice('You are offline. Connect to the internet to open HTOS.');setReady(true);return;}
-      if(!profile || profile.active!==true){setNotice('Your account is not active. Please contact your administrator.');setReady(true);void signOut(auth);return;}
+      const status=profileStatus(profile);
+      if(status==='offline'){if(!useAppStore.getState().currentUser&&!openFromOrderPack(account.uid))setNotice('You are offline. Connect to the internet to open HTOS.');setReady(true);return;}
+      if(status==='inactive'){setNotice('Your account is not active. Please contact your administrator.');setReady(true);void signOut(auth);return;}
       setUser({...profile,id:account.uid} as User);setNotice('');setReady(true);
-    },(error)=>{if(current!==generation)return;if(!navigator.onLine&&openFromOrderPack(account.uid)){setReady(true);return;}setUser(null);setNotice(databaseErrorMessage(error,'We could not verify your account. Check your connection and sign in again.'));setReady(true);});
+    },(error)=>{if(current!==generation)return;
+      // Lost connection while signed in: stay signed in and keep working offline.
+      if(!navigator.onLine&&(useAppStore.getState().currentUser||openFromOrderPack(account.uid))){setReady(true);return;}setUser(null);setNotice(databaseErrorMessage(error,'We could not verify your account. Check your connection and sign in again.'));setReady(true);});
   });return()=>{generation++;stopAuth();stopProfile?.();};},[setUser]);
   return <><SafeUpdates ready={ready}/>{!ready?<div className="h-loading"><Brand/><p>Opening your workspace…</p></div>:user?<Workspace/>:<Login notice={notice}/>}</>;
 }
