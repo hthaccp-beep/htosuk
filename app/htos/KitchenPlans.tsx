@@ -1,7 +1,8 @@
 import React,{useState} from 'react';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,ksSave,newItemId,newRequestId,type KitchenSetupData} from './kitchenApi';
-import {COOK_KINDS,FREE_MIN_DEFAULT,ROUTINE_KINDS,emptySchedule,processKinds,weekdayNames,type DueWindow,type PlanItem,type ProcessKind,type ProcessPlan,type Task} from '../../shared/kitchen-safety';
+import {useAppStore} from '../../store';
+import {photoRuleLabels,type PhotoRule,COOK_KINDS,FREE_MIN_DEFAULT,ROUTINE_KINDS,emptySchedule,processKinds,weekdayNames,type DueWindow,type PlanItem,type ProcessKind,type ProcessPlan,type Task} from '../../shared/kitchen-safety';
 import {ChecklistBranches} from './KitchenBranches';
 import {DepartmentPicker,DeptTag,deptOf,newItemDept,useDepartments,type Dept} from './KitchenDepartments';
 
@@ -158,4 +159,21 @@ export function NotMadeDialog({branchId,task,onClose,onSaved}:{branchId:string;t
   {action.feedback}
   <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save} busy={action.busy}>Save</Button></div>
  </Modal>;
+}
+
+/** Photo rule per role (stage 3, owner 9 Dec 2026). Suggested: required only when a reading fails. */
+export function PhotoRulesPanel({setup,global,onChanged}:{setup:KitchenSetupData;global:boolean;onChanged:()=>void}){
+ const roles=useAppStore(s=>s.roles),action=useAction();
+ const current=setup.photoRules||{byRole:{},version:0,updatedAt:'',updatedByName:''};
+ const [rules,setRules]=useState<Record<string,string>>(current.byRole);
+ const list=roles.length?roles:[{id:'STAFF',name:'Staff'},{id:'MANAGER',name:'Manager'}];
+ return <Panel title="Photos by role" subtitle="Whether people in each role must add a photo when they save a check. Suggested: required only when something fails, so a manager can see the problem.">
+  <div className="ks-pad"><div className="h-table-wrap"><table className="h-table ks-photo-rules"><thead><tr><th>Role</th><th>Photos</th></tr></thead><tbody>{list.map(r=><tr key={r.id}>
+   <td>{r.name}</td><td><select aria-label={`Photos for ${r.name}`} disabled={!global} value={rules[r.id]||'OPTIONAL'} onChange={e=>setRules(x=>({...x,[r.id]:e.target.value}))}>{(Object.keys(photoRuleLabels) as PhotoRule[]).map(k=><option key={k} value={k}>{photoRuleLabels[k]}</option>)}</select></td></tr>)}</tbody></table></div>
+   {global&&<div className="h-actions"><Button variant="secondary" onClick={()=>setRules(Object.fromEntries(list.map(r=>[r.id,'ON_FAIL'])))}>Use suggested for every role</Button>
+    <Button busy={action.busy} onClick={()=>void action.run(async()=>{await ks({action:'ks-photo-rules-save',expectedVersion:current.version,byRole:rules});onChanged();},'Photo rules saved.')}>Save photo rules</Button></div>}
+   {!global&&<p className="h-muted">Only the owner or an all-branches manager can change these.</p>}
+   {current.version>0&&<p className="h-muted">Last changed by {current.updatedByName}.</p>}
+   {action.feedback}</div>
+ </Panel>;
 }

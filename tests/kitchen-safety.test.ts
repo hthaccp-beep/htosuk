@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
-import {runKitchenReminders} from '../server/kitchen-reminders.ts';
+import {runKitchenReminders,renderReminder} from '../server/kitchen-reminders.ts';
 import {buildTasks, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
@@ -383,6 +383,40 @@ test('stage 2: managers save cooking methods and routines; staff mark an item no
   const after = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
   assert.deepEqual(after.tasks.filter((t:any)=>t.period==='COOKING').map((t:any)=>[t.status,t.notMade]),[['DONE','Sold out']]);
   assert.deepEqual(after.tasks.filter((t:any)=>t.processKind==='RICE_PH').map((t:any)=>t.title).sort(),['Rice pH · AM','Rice pH · PM']);
+});
+
+test('stage 3: remarks on checklist lines, delivery conditions and photo rules by role', async () => {
+  const f = fixture();
+  await f.fridge(); await f.checklist();
+  // A remark on a line is kept with the answer.
+  const saved = await f.run('cook',{action:'ks-record',requestId:'rm1',record:{type:'CHECKLIST',branchId:'b1',checklistId:'cl1',checklistVersion:1,observedAt:NOW,
+    answers:[{itemId:'i1',value:'YES',remark:'Refilled at 9'},{itemId:'i2',value:'YES'}]}});
+  assert.equal(saved.record.answers[0].remark,'Refilled at 9');
+  assert.equal(saved.record.answers[1].remark,undefined);
+  // Delivery: anything but Good needs follow-up; Good cannot be mixed with a problem.
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'dc0',orderId:'o1',observedAt:NOW,lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['GOOD','THAWED']}]}),/cannot be Good/);
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'dc1',orderId:'o1',observedAt:NOW,lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['THAWED']}]}),/Describe what you did/);
+  const d = await f.run('cook',{action:'ks-delivery-record',requestId:'dc2',orderId:'o1',observedAt:NOW,immediateAction:'Refused it',lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['THAWED'],remark:'Soft to touch'}]});
+  assert.deepEqual([d.record.exception,d.record.delivery.lines[0].condition,d.record.delivery.lines[0].remark],[true,['THAWED'],'Soft to touch']);
+  // Photo rules: only the owner or an all-branches manager sets them.
+  await assert.rejects(f.run('manager',{action:'ks-photo-rules-save',expectedVersion:0,byRole:{STAFF:'ON_FAIL'}}),{status:403});
+  await f.run('owner',{action:'ks-photo-rules-save',expectedVersion:0,byRole:{STAFF:'ON_FAIL'}});
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).photoRules.byRole.STAFF,'ON_FAIL');
+  await f.temp('cook',3); // in range: no photo needed
+  await assert.rejects(f.temp('cook',9,{immediateAction:'Moved stock'}),/photo of the problem/);
+  const photo = {mime:'image/jpeg',base64:'/9j/'+'A'.repeat(200)};
+  const ok = await f.temp('cook',9,{immediateAction:'Moved stock',photos:[photo]});
+  assert.equal(ok.record.photos.length,1);
+  await f.run('owner',{action:'ks-photo-rules-save',expectedVersion:1,byRole:{STAFF:'OFF'}});
+  assert.equal((await f.temp('cook',3,{photos:[photo]})).record.photos,undefined, 'photos are not kept when the role has them off');
+});
+
+test('stage 3: the evening email groups tasks by department', () => {
+  const t = (title:string,departmentId:string) => ({slot:title,kind:'CHECKLIST',title,window:'by 23:00',dueFrom:'',dueBy:'11:00',responsibleRole:'',status:'OVERDUE',recordId:'',exception:false,departmentId,period:'AM'}) as any;
+  const base = {branchId:'b1',branchName:'Test',date:'2026-12-02',later:[],late:0,actions:[],cooling:[]};
+  const {html} = renderReminder({...base,overdue:[t('Bar opening','d_bar'),t('Old fridge',''),t('Rice pH','d_sushi')],departments:[{id:'d_bar',name:'Bar'},{id:'d_kit',name:'Kitchen'},{id:'d_sushi',name:'Sushi'}]});
+  assert.ok(html.indexOf('>Bar</h4>')<html.indexOf('Bar opening') && html.indexOf('>Kitchen</h4>')<html.indexOf('Old fridge') && html.indexOf('>Sushi</h4>')<html.indexOf('Rice pH'));
+  assert.ok(!renderReminder({...base,overdue:[t('A','')],departments:[{id:'d_kit',name:'Kitchen'}]}).html.includes('</h4>'), 'one department: a plain list');
 });
 
 test('only the owner or GM can grant Kitchen Safety review or setup', () => {

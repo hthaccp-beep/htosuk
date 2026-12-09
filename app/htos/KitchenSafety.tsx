@@ -4,7 +4,7 @@ import {useKitchenBranches,lastBranch} from './KitchenBranches';
 import {Button,Empty,Field,Heading,Modal,Panel,Tag,today,useAction} from './ui';
 import React,{useCallback,useEffect,useState,useSyncExternalStore} from 'react';
 import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,useRoleName,type KitchenSetupData} from './kitchenApi';
-import {ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
+import {PhotoRulesContext,ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
 import {KitchenSetup} from './KitchenSetup';
 import {SetupGuide} from './KitchenSetupGuide';
 import {ChecklistsPage} from './KitchenChecklists';
@@ -86,9 +86,11 @@ export default function KitchenSafety(){
     </>}
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh} startWith={params.get('add')||''} onStarted={()=>go({add:''})}/>}
    </DepartmentsProvider>}
+  <PhotoRulesContext.Provider value={setup?.photoRules?.byRole}>
   {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} progress={recording.progress} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='CHECKLIST'&&<ChecklistForm key={recording.checklist.id} branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} plan={recording.plan} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  </PhotoRulesContext.Provider>
   {detail&&setup&&<RecordDetail id={detail} permissions={setup.permissions} onClose={()=>{setDetail('');setVersion(v=>v+1);}} onCorrect={r=>{
    setDetail('');
    if(r.type==='TEMPERATURE'){const e=setup.equipment.find(x=>x.id===r.equipment?.id);if(e)setRecording({kind:'TEMPERATURE',equipment:e,correcting:r});}

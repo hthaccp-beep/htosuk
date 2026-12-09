@@ -3,7 +3,7 @@ import {useAppStore} from '../../store';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,newItemId,numberOrNull,ukDateTime} from './kitchenApi';
 import {CopyChecklist} from './KitchenBranches';
-import {PlansPanel} from './KitchenPlans';
+import {PhotoRulesPanel,PlansPanel} from './KitchenPlans';
 import {DepartmentFilter,DepartmentPicker,DeptTag,deptOf,newItemDept,useDepartments} from './KitchenDepartments';
 import {useRoleName,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,answerTypes,checklistKinds,emptySchedule,equipmentKinds,frequencies,limitLabel,weekdayNames,
@@ -50,6 +50,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
   <PlansPanel branchId={branchId} setup={setup} onChanged={onChanged}/>
   <DeliveryLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <ProcessLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
+  <PhotoRulesPanel setup={setup} global={global} onChanged={onChanged}/>
   <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>
   {equipment&&<EquipmentEditor value={equipment} onClose={()=>setEquipment(null)} onSaved={done}/>}
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}

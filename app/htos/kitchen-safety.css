@@ -343,3 +343,12 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-plan-free .h-field{width:110px}
 .ks-plan-check{flex:1}
 .ks-open.ks-notmade{background:transparent;border-style:dashed}
+
+/* Stage 3: remarks, delivery condition, photo rules */
+.lf-remark-add{background:none;border:0;color:var(--h-muted,#5b6555);font-size:13px;padding:6px 16px;cursor:pointer;flex-basis:100%;text-align:left}
+.lf-remark{flex-basis:100%;margin-top:6px;font-size:14px}
+.lf-task{flex-wrap:wrap}
+.ks-remark{display:block;color:#5b6555;margin-top:2px}
+.ks-condition{margin:4px 0 10px}
+.lf-chips label.on.bad{background:#fbe9e6;border-color:#c0473a;color:#8a2f22}
+.ks-photo-rules td select{min-width:220px}

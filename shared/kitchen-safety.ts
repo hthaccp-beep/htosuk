@@ -105,10 +105,26 @@ export const FREE_MIN_DEFAULT = 3;
 export const cookSlot = (planId:string, itemId:string) => `k:${planId}:${itemId}`;
 export const freeSlot = (planId:string) => `k:${planId}:free`;
 export const routineSlot = (planId:string, check:string) => `p:${planId}:${check}`;
-export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean}
+export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean;
+  /** A remark staff add on this line (stage 3, owner 9 Dec 2026). */
+  remark?:string}
+/** How a delivered item looked (stage 3): quick choices staff tap, any but Good needs follow-up. */
+export type DeliveryCondition = 'GOOD'|'THAWED'|'MELTED'|'DAMAGED'|'TOO_WARM';
+export const deliveryConditions: Record<DeliveryCondition,string> = {GOOD:'Good',THAWED:'Thawed',MELTED:'Melted',DAMAGED:'Damaged',TOO_WARM:'Too warm'};
+/** Photo rule per role (stage 3): OFF hides photos, ON_FAIL needs one only when something needs follow-up. Not set = optional. */
+export type PhotoRule = 'OFF'|'OPTIONAL'|'ON_FAIL'|'REQUIRED';
+export const photoRuleLabels: Record<PhotoRule,string> = {OFF:'No photos',OPTIONAL:'Optional',ON_FAIL:'Required when something fails',REQUIRED:'Always required'};
+export function photoNeed(rules:Record<string,string>|undefined, role:string|undefined, exception:boolean):'OFF'|'OPTIONAL'|'REQUIRED' {
+  const rule = rules?.[role||''];
+  if (rule==='OFF') return 'OFF';
+  if (rule==='REQUIRED' || rule==='ON_FAIL'&&exception) return 'REQUIRED';
+  return 'OPTIONAL';
+}
 export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading:number;exception:boolean;
   /** Receipt details from the workbook's receipt forms. Optional: older records have none. */
-  batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[]}
+  batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[];
+  /** Stage 3: how it looked when it arrived, and a remark on the line. */
+  condition?:DeliveryCondition[];remark?:string}
 export interface ProcessDetail {
   kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;
   /** Null only for food washing, which has no temperature. */
