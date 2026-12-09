@@ -1,7 +1,7 @@
 import type {Firestore} from 'firebase-admin/firestore';
 import {calculateOrderTotals} from '../utils/orderPricing.ts';
 import {wasteSummary, type WasteEntry} from '../shared/stock.ts';
-import {buildTasks, dayScore, londonDate, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {branchDay, buildTasks, dayScore, londonDate, type BranchDay, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
 import {hasBranchScope} from '../shared/order-scope.ts';
 import {checkUserActionPermission, type AuthenticatedUser} from './order-authorization.ts';
 import {branchSmtpConfig, type Mail, type SmtpConfig} from './email-service.ts';
@@ -33,17 +33,20 @@ async function waste(db: Firestore, branchId: string, from: string, to: string) 
   const page = await db.collection(`stock_branches/${branchId}/waste`).where('at', '>=', start(from)).where('at', '<', start(to)).orderBy('at').limit(2000).get();
   return wasteSummary(page.docs.map(d => d.data() as WasteEntry));
 }
-async function haccp(db: Firestore, branchId: string, checklists: Checklist[], from: string, now: string) {
+async function haccp(db: Firestore, branchId: string, checklists: Checklist[], from: string, now: string, hours: BranchDay = {}) {
   const equipment = (await db.collection('ks_equipment').where('branchId', '==', branchId).limit(200).get()).docs.map(d => ({...d.data(), id: d.id}) as Equipment);
   const mine = checklists.filter(c => !c.branchIds?.length || c.branchIds.includes(branchId));
   const today = londonDate(now);
   const days = [];
+  const records: KitchenRecord[] = [];
+  const week: string[] = [];
   for (let i = 0; i < 7; i++) {
     const day = shiftDays(from, i);
     if (day > today) break;
-    const records = (await db.collection('ks_records').where('branchId', '==', branchId).where('date', '==', day).limit(1000).get()).docs.map(d => ({...d.data(), id: d.id}) as KitchenRecord);
-    days.push(dayScore(day, buildTasks(day, now, mine, equipment, records)));
+    week.push(day);
+    records.push(...(await db.collection('ks_records').where('branchId', '==', branchId).where('date', '==', day).limit(1000).get()).docs.map(d => ({...d.data(), id: d.id}) as KitchenRecord));
   }
+  for (const day of week) days.push(dayScore(day, buildTasks(day, now, mine, equipment, records, hours)));
   const openActions = (await db.collection('ks_actions').where('branchId', '==', branchId).where('status', '==', 'OPEN').limit(100).get()).size;
   return {percent: haccpPercent(days), scheduled: days.reduce((n, d) => n + d.scheduled, 0), onTime: days.reduce((n, d) => n + d.onTime, 0),
     late: days.reduce((n, d) => n + d.late, 0), missed: days.reduce((n, d) => n + d.missed, 0), openActions};
@@ -58,7 +61,7 @@ export async function buildGroupWeek(db: Firestore, weekStart: string, now: stri
   const invoiceCases = (await db.collection('_invoice_cases').where('status', 'in', OPEN_INVOICE).limit(1000).get()).docs.map(d => d.data() as {branchId?: string});
   const branches: BranchWeek[] = [];
   for (const b of branchDocs) {
-    const [w, wPrev, h] = await Promise.all([waste(db, b.id, weekStart, next), waste(db, b.id, prev, weekStart), haccp(db, b.id, checklists, weekStart, now)]);
+    const [w, wPrev, h] = await Promise.all([waste(db, b.id, weekStart, next), waste(db, b.id, prev, weekStart), haccp(db, b.id, checklists, weekStart, now, branchDay(b.data()))]);
     const s = spend.get(b.id), sp = spendPrev.get(b.id);
     const row = {branchId: b.id, branchName: String(b.data().name || b.id), spendPence: s?.pence || 0, spendPrevPence: sp?.pence || 0, orders: s?.orders || 0, unpricedOrders: s?.unpriced || 0,
       wastePence: w.valuePence, wastePrevPence: wPrev.valuePence, wasteEntries: w.entries, wasteUnpriced: w.unpriced,

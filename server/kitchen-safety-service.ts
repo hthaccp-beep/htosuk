@@ -10,7 +10,7 @@ import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {DELIVERY_TEMPERATURE_ACTIONS,deliveryTemperatureUser} from '../shared/workspace-access.ts';
 import {
-  PROCEDURE_STATUS, answerException, buildTasks, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
+  PROCEDURE_STATUS, answerException, buildTasks, CARRY_DAYS, branchClosed, branchDay, closingTime, type BranchDay, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
   processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage,
@@ -71,7 +71,21 @@ async function branchFor(ctx:Ctx, value:unknown) {
   if (!hasBranchScope(ctx.user,branchId)) throw new KitchenError('This branch is outside your account’s access.',403);
   const branch = (await ctx.tx.get(ctx.db.doc(`branches/${branchId}`))).data();
   if (!branch || branch.active===false) throw new KitchenError('Choose an active branch.',404);
-  return {branchId, branchName:String(branch.name||branchId)};
+  return {branchId, branchName:String(branch.name||branchId), day:branchDay(branch)};
+}
+/** The departments this branch has: every active department unless the branch lists its own. */
+async function departmentsFor(ctx:Ctx, day:BranchDay) {
+  const all = (await ctx.tx.get(ctx.db.collection('departments').limit(50))).docs.map(d=>({id:d.id,name:String(d.data().name||d.id),archived:d.data().archived===true,displayOrder:Number(d.data().displayOrder)||0}))
+    .filter(d=>!d.archived).sort((a,b)=>a.displayOrder-b.displayOrder||a.name.localeCompare(b.name));
+  const mine = day.haccpDepartmentIds?.length ? all.filter(d=>day.haccpDepartmentIds!.includes(d.id)) : all;
+  return mine.map(({id,name})=>({id,name}));
+}
+async function departmentId(ctx:Ctx, value:unknown):Promise<string> {
+  if (value==null || value==='') return '';
+  const id = ksId(value,'Department');
+  const d = (await ctx.tx.get(ctx.db.doc(`departments/${id}`))).data();
+  if (!d || d.archived===true) throw new KitchenError('Choose a department that is in use.');
+  return id;
 }
 function audit(ctx:Ctx, action:string, entityId:string, branchId:string, details:Record<string,unknown>) {
   ctx.audits.push(createAuditLogEntry({userId:ctx.uid,userEmail:String((ctx.user as any).username||''),userName:ctx.name,action,entityType:'KITCHEN_SAFETY',entityId,branchId,details}));
@@ -143,6 +157,24 @@ async function listEquipment(ctx:Ctx, branchId:string):Promise<Equipment[]> {
 async function recordsFor(ctx:Ctx, branchId:string, date:string):Promise<KitchenRecord[]> {
   const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).where('date','==',date).limit(500));
   return page.docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
+}
+/**
+ * Records for several days in one read (Firestore "in" takes up to 30 values). Used only when a weekly or monthly
+ * list exists, so carried-over and done-late tasks can be worked out without a read per day.
+ */
+async function recordsOnDays(ctx:Ctx, branchId:string, days:string[]):Promise<KitchenRecord[]> {
+  const out:KitchenRecord[] = [];
+  for (let i=0;i<days.length;i+=30) {
+    const page = await ctx.tx.get(ctx.db.collection(C.records).where('branchId','==',branchId).where('date','in',days.slice(i,i+30)).limit(2000));
+    out.push(...page.docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord));
+  }
+  return out.sort((a,b)=>b.observedAt.localeCompare(a.observedAt));
+}
+const hasLong = (checklists:Checklist[]) => checklists.some(c=>c.active&&(c.schedule.frequency==='WEEKLY'||c.schedule.frequency==='MONTHLY'));
+/** One day's records, plus the days before it when weekly or monthly lists can be carried over onto it. */
+async function recordsForTasks(ctx:Ctx, branchId:string, day:string, checklists:Checklist[]):Promise<KitchenRecord[]> {
+  if (!hasLong(checklists)) return recordsFor(ctx,branchId,day);
+  return recordsOnDays(ctx,branchId,Array.from({length:CARRY_DAYS+1},(_,i)=>addDays(day,-CARRY_DAYS+i)));
 }
 async function deliveryLimits(ctx:Ctx):Promise<DeliveryLimits> {
   const data = (await ctx.tx.get(ctx.db.doc(`${C.settings}/delivery_limits`))).data();
@@ -456,17 +488,24 @@ async function branchesInScope(ctx:Ctx) {
   const mine = assignedBranches(ctx.user);
   // Same order as Settings > Branches and the Orders workspace (owner, 7 Dec 2026), not A to Z.
   const ordered = (rows:{branchId:string;branchName:string;displayOrder?:number}[]) => savedListOrder(rows.map(r=>({...r,id:r.branchId}))).map(({branchId,branchName})=>({branchId,branchName}));
-  if (mine===null) return ordered((await ctx.tx.get(ctx.db.collection('branches').limit(60))).docs.filter(d=>d.data().active!==false).map(d=>({branchId:d.id,branchName:String(d.data().name||d.id),displayOrder:d.data().displayOrder})));
+  const days = new Map<string,BranchDay>();
+  const withDay = (list:{branchId:string;branchName:string}[]) => list.map(b=>({...b,day:days.get(b.branchId)||{}}));
+  if (mine===null) {
+    const docs = (await ctx.tx.get(ctx.db.collection('branches').limit(60))).docs.filter(d=>d.data().active!==false);
+    for (const d of docs) days.set(d.id,branchDay(d.data()));
+    return withDay(ordered(docs.map(d=>({branchId:d.id,branchName:String(d.data().name||d.id),displayOrder:d.data().displayOrder}))));
+  }
   const out:{branchId:string;branchName:string;displayOrder?:number}[] = [];
-  for (const id of mine.slice(0,60)) { const b = (await ctx.tx.get(ctx.db.doc(`branches/${id}`))).data(); if (b && b.active!==false) out.push({branchId:id,branchName:String(b.name||id),displayOrder:b.displayOrder}); }
-  return ordered(out);
+  for (const id of mine.slice(0,60)) { const b = (await ctx.tx.get(ctx.db.doc(`branches/${id}`))).data(); if (b && b.active!==false) { out.push({branchId:id,branchName:String(b.name||id),displayOrder:b.displayOrder}); days.set(id,branchDay(b)); } }
+  return withDay(ordered(out));
 }
 async function dashboard(ctx:Ctx, body:any) {
   const day = date(body.date);
   const all = await listChecklists(ctx);
   const rows = [];
-  for (const {branchId,branchName} of await branchesInScope(ctx)) {
-    const tasks = buildTasks(day,ctx.now,all.filter(c=>appliesTo(c,branchId)),await listEquipment(ctx,branchId),await recordsFor(ctx,branchId,day));
+  for (const {branchId,branchName,day:hours} of await branchesInScope(ctx)) {
+    const mine = all.filter(c=>appliesTo(c,branchId));
+    const tasks = buildTasks(day,ctx.now,mine,await listEquipment(ctx,branchId),await recordsForTasks(ctx,branchId,day,mine),hours);
     const open = await ctx.tx.get(ctx.db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
     const cooling = await ctx.tx.get(ctx.db.collection(C.cooling).where('branchId','==',branchId).where('status','==','ACTIVE').limit(50));
     rows.push({branchId,branchName,score:dayScore(day,tasks),overdue:tasks.filter(t=>t.status==='OVERDUE').map(t=>t.title),openActions:open.size,activeCooling:cooling.size});
@@ -474,17 +513,20 @@ async function dashboard(ctx:Ctx, body:any) {
   return {date:day,branches:rows};
 }
 async function scores(ctx:Ctx, body:any) {
-  const {branchId} = await branchFor(ctx,body.branchId);
+  const {branchId,day:hours} = await branchFor(ctx,body.branchId);
   const today = londonDate(ctx.now);
   const days = Math.min(31,Math.max(1,Number(body.days)||7));
   const checklists = await checklistsFor(ctx,branchId);
   const equipment = await listEquipment(ctx,branchId);
   const result:DayScore[] = [];
   const people = new Map<string,{name:string;records:number;onTime:number;exceptionsRaised:number}>();
+  const byDay = new Map<string,KitchenRecord[]>();
+  for (let i=days-1;i>=0;i--) { const day = addDays(today,-i); byDay.set(day,await recordsFor(ctx,branchId,day)); }
+  const all = [...byDay.values()].flat();
   for (let i=days-1;i>=0;i--) {
     const day = addDays(today,-i);
-    const records = await recordsFor(ctx,branchId,day);
-    const tasks = buildTasks(day,ctx.now,checklists,equipment,records);
+    const records = byDay.get(day)||[];
+    const tasks = buildTasks(day,ctx.now,checklists,equipment,all,hours);
     result.push(dayScore(day,tasks));
     for (const r of records.filter(r=>!r.correctsRecordId)) {
       const p = people.get(r.recordedBy)||{name:r.recordedByName,records:0,onTime:0,exceptionsRaised:0};
@@ -530,7 +572,7 @@ const EHO_ROWS:{key:string;label:string;match:(r:KitchenRecord)=>boolean}[] = [
 ];
 async function ehoReport(ctx:Ctx, body:any) {
   needs(ctx,'review_kitchen_records','Manager review access is required for the EHO report.');
-  const {branchId,branchName} = await branchFor(ctx,body.branchId);
+  const {branchId,branchName,day:hours} = await branchFor(ctx,body.branchId);
   const period = ['3','6','12','year'].includes(String(body.period))?String(body.period):'3';
   const to = londonDate(ctx.now);
   const from = period==='year'?`${to.slice(0,4)}-01-01`:(()=>{const d=new Date(`${to}T12:00:00Z`);d.setUTCMonth(d.getUTCMonth()-Number(period));d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);})();
@@ -554,7 +596,9 @@ async function ehoReport(ctx:Ctx, body:any) {
   // Count scheduled checks only from the first day this branch recorded anything, so days before HACCP was set up don't count as missed.
   const started = records.reduce((m,r)=>r.date<m?r.date:m,to);
   for (let d=records.length?started:addDays(to,1); d<=to; d=addDays(d,1)) {
-    const tasks = buildTasks(d,ctx.now,checklists,equipment,byDay.get(d)||[]).filter(t=>t.status!=='FUTURE'&&t.status!=='UPCOMING'&&t.status!=='DUE');
+    // This day's records plus the next few, so a weekly or monthly task done a day or two late counts as done late.
+    const around = Array.from({length:CARRY_DAYS+1},(_,i)=>byDay.get(addDays(d,i))||[]).flat();
+    const tasks = buildTasks(d,ctx.now,checklists,equipment,around,hours).filter(t=>!t.carriedFrom&&t.status!=='FUTURE'&&t.status!=='UPCOMING'&&t.status!=='DUE');
     scheduled += tasks.length; done += tasks.filter(t=>t.status==='DONE'||t.status==='DONE_LATE').length;
     const missed = tasks.filter(t=>t.status==='MISSED').length; if (missed) missedByDay[d] = missed;
   }
@@ -786,6 +830,7 @@ async function saveEquipment(ctx:Ctx, body:any) {
   if (draftMin!=null && draftMax!=null && draftMin>draftMax) throw new KitchenError('A draft minimum cannot be above its maximum.');
   const next:Equipment = {id,branchId,name:text(input.name,'Name',80,true),kind,location:text(input.location,'Location',80),active:input.active!==false,
     draftMin,draftMax,checks:kind==='PROBE'?[]:validWindows(input.checks||[]),responsibleRole:text(input.responsibleRole,'Responsible role',40),
+    departmentId:await departmentId(ctx,input.departmentId),
     version:(current?.version||0)+1,updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
   audit(ctx,current?'KS_EQUIPMENT_UPDATED':'KS_EQUIPMENT_ADDED',id,branchId,{name:next.name,version:next.version,draftMin,draftMax});
   ctx.tx.set(ref,clean(next));
@@ -803,6 +848,7 @@ async function saveChecklist(ctx:Ctx, body:any) {
   for (const b of branchIds) await branchFor(ctx,b);
   const next:Checklist = {id,name:text(input.name,'Checklist name',80,true),kind:oneOf(input.kind,checklistKinds,'checklist type'),branchIds,
     items:validItems(input.items),schedule:validSchedule(input.schedule),active:input.active!==false,version:(current?.version||0)+1,
+    departmentId:await departmentId(ctx,input.departmentId),
     // '' unlinks the H&T form; an unknown key keeps what was there.
     templateKey:input.templateKey===''?undefined:typeof input.templateKey==='string'&&WORKBOOK_TEMPLATES.some(t=>t.key===input.templateKey)?input.templateKey:current?.templateKey,
     // The uploaded original form this checklist was made from (a document in Documents), kept once set.
@@ -831,7 +877,7 @@ async function copyChecklist(ctx:Ctx, body:any) {
   if (!targets.length) throw new KitchenError('Choose at least one branch to copy to.');
   if (targets.length>60) throw new KitchenError('Choose fewer branches.');
   const all = await listChecklists(ctx);
-  const same = (c:Checklist, b:string) => c.active && c.id!==source.id && c.branchIds.length===1 && c.branchIds[0]===b && c.kind===source.kind && c.name.trim().toLowerCase()===source.name.trim().toLowerCase();
+  const same = (c:Checklist, b:string) => c.active && c.id!==source.id && c.branchIds.length===1 && c.branchIds[0]===b && c.kind===source.kind && (c.departmentId||'')===(source.departmentId||'') && c.name.trim().toLowerCase()===source.name.trim().toLowerCase();
   const out:{branchId:string;branchName:string;checklistId:string;updated:boolean}[] = [];
   for (const [n,target] of targets.entries()) {
     const {branchId,branchName} = await branchFor(ctx,target);
@@ -840,7 +886,7 @@ async function copyChecklist(ctx:Ctx, body:any) {
     const id = current?.id || `${requestId}_${n}`;
     if (!current && (await ctx.tx.get(ctx.db.doc(`${C.checklists}/${id}`))).exists) throw new KitchenError('This copy was already saved.',409);
     const next:Checklist = {id,name:source.name,kind:source.kind,branchIds:[branchId],items:clean(source.items),schedule:clean(source.schedule),active:true,
-      version:(current?.version||0)+1,...(source.templateKey?{templateKey:source.templateKey}:{}),procedureStatus:PROCEDURE_STATUS,
+      version:(current?.version||0)+1,...(source.templateKey?{templateKey:source.templateKey}:{}),...(source.departmentId?{departmentId:source.departmentId}:{}),procedureStatus:PROCEDURE_STATUS,
       changeNote:`Copied from “${source.name}” version ${source.version}`,updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
     audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchId,{name:next.name,version:next.version,changeNote:next.changeNote,copiedFrom:source.id});
     ctx.tx.set(ctx.db.doc(`${C.checklists}/${id}`),clean(next));
@@ -1258,33 +1304,37 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     needs(ctx,'view_kitchen_safety');
     let result:any;
     if (action==='ks-setup') {
-      const {branchId} = await branchFor(ctx,body.branchId);
+      const {branchId,day:hours} = await branchFor(ctx,body.branchId);
       const checklists = await checklistsFor(ctx,branchId);
-      result = {equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
+      result = {departments:await departmentsFor(ctx,hours),hours,equipment:await listEquipment(ctx,branchId),checklists,limits:await deliveryLimits(ctx),processLimits:await processLimits(ctx),reminders:await reminders(ctx,branchId),
         // For the setup guide ("take your first record"): one document read, never the whole history.
         ...await setupProgress(ctx,branchId),
         permissions:['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'].filter(p=>allowed(ctx,p))};
     }
     else if (action==='ks-today') {
-      const {branchId} = await branchFor(ctx,body.branchId);
+      const {branchId,day:hours} = await branchFor(ctx,body.branchId);
       const day = date(body.date);
       const checklists = await checklistsFor(ctx,branchId);
       const equipment = await listEquipment(ctx,branchId);
-      const records = await recordsFor(ctx,branchId,day);
+      const records = await recordsForTasks(ctx,branchId,day,checklists);
       const open = await ctx.tx.get(db.collection(C.actions).where('branchId','==',branchId).where('status','==','OPEN').limit(100));
-      result = {date:day,now:ctx.now,tasks:buildTasks(day,ctx.now,checklists,equipment,records),openActions:open.size,recordCount:records.length};
+      result = {date:day,now:ctx.now,tasks:buildTasks(day,ctx.now,checklists,equipment,records,hours),openActions:open.size,
+        recordCount:records.filter(r=>r.date===day).length,closed:branchClosed(hours,day),closesAt:closingTime(hours,day)};
     }
     else if (action==='ks-missed') {
       // "Missed records" (Leafe-style): each of the last 7 days with the scheduled checks that were never recorded.
       // Uses today's checklists and equipment, so a check added this week also shows on earlier days.
-      const {branchId} = await branchFor(ctx,body.branchId);
+      const {branchId,day:hours} = await branchFor(ctx,body.branchId);
       const checklists = await checklistsFor(ctx,branchId);
       const equipment = await listEquipment(ctx,branchId);
       const end = londonDate(ctx.now);
       const days = [];
+      // One read for the week. Weekly and monthly tasks done a day or two late count as done late, not missed.
+      const all = await recordsOnDays(ctx,branchId,Array.from({length:7},(_,i)=>addDays(end,i-6)));
       for (let i=6;i>=0;i--) {
         const day = addDays(end,-i);
-        const tasks = buildTasks(day,ctx.now,checklists,equipment,await recordsFor(ctx,branchId,day));
+        if (branchClosed(hours,day)) { days.push({date:day,missed:[],done:0,total:0,closed:true}); continue; }
+        const tasks = buildTasks(day,ctx.now,checklists,equipment,all,hours).filter(t=>!t.carriedFrom);
         days.push({date:day,missed:tasks.filter(t=>t.status==='MISSED'||t.status==='OVERDUE').map(t=>({key:t.slot,title:t.title,status:t.status,dueBy:t.dueBy||''})),done:tasks.filter(t=>t.status==='DONE'||t.status==='DONE_LATE').length,total:tasks.length});
       }
       result = {days};

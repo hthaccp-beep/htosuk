@@ -63,6 +63,12 @@ export interface Branch {
   email?: string; // Branch email for CC
   actsAsSupplier?: boolean; // V3.4.4: Branch acts as internal supplier
   displayOrder?: number; // New: For drag and drop sorting
+  /** Departments at this branch (owner, 9 Dec 2026): e.g. a takeaway has no Bar. Missing or empty = all departments. */
+  haccpDepartmentIds?: string[];
+  /** Opening days and hours, Sunday first (7 entries). Closed days have no HACCP checks; checks not done by closing are missed. */
+  openingHours?: {closed: boolean; open: string; close: string}[];
+  /** One-off closed dates, YYYY-MM-DD. */
+  closedDates?: string[];
 }
 
 export interface Supplier {

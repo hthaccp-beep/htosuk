@@ -326,3 +326,8 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-share-banner p{margin:0;flex:1 1 320px}
 .ks-branch-share{margin-top:16px}
 .lf-foot .ks-copy-btn{padding:0 18px;white-space:nowrap}
+
+/* Departments (owner, 9 Dec 2026) */
+.ks-dept-filter{margin-top:4px}
+.ks-dept-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--forest);background:#e8efe1;border-radius:999px;padding:2px 8px;vertical-align:middle}
+.rt-fridge select{min-height:40px;border:1px solid #cfd8c5;border-radius:10px;padding:0 8px;font:inherit}

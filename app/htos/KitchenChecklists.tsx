@@ -5,6 +5,7 @@ import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type Freq
 import {TaskListEditor,type SourceFile} from './KitchenRoutineEdit';
 import {blankChecklist,scheduleText} from './KitchenSetup';
 import type {Recording} from './KitchenPages';
+import {DepartmentFilter,DeptTag,deptOf,useDepartments} from './KitchenDepartments';
 
 /**
  * Checklists, the Leafe way (owner, 5 Dec 2026): Daily, Weekly and Monthly tabs, tap a checklist to tick it off,
@@ -22,19 +23,21 @@ export function ChecklistsPage({branchId,setup,onRecord,onChanged}:{branchId:str
  const [records,setRecords]=useState<KitchenRecord[]|null>(null),load=useAction();
  useEffect(()=>{if(setup.offline)return;void load.run(async()=>setRecords((await ks({action:'ks-records',branchId,date:today()})).records),'');},[branchId,setup.offline]);
  const canRecord=setup.permissions.includes('record_kitchen_checks'),canManage=setup.permissions.includes('manage_kitchen_safety');
- const lists=setup.checklists.filter(c=>c.active&&c.kind!=='OPENING'&&c.kind!=='CLOSING');
+ const depts=useDepartments();
+ const lists=setup.checklists.filter(c=>c.active&&c.kind!=='OPENING'&&c.kind!=='CLOSING'&&(!depts.filter||deptOf(c.departmentId,depts.list)===depts.filter));
  const tabs=(['DAILY','WEEKLY','MONTHLY','NONE'] as Tab[]).filter(t=>t!=='NONE'||lists.some(c=>c.schedule.frequency==='NONE'));
  const shown=lists.filter(c=>c.schedule.frequency===tab);
  const doneToday=(c:Checklist)=>(records||[]).some(r=>r.checklist?.id===c.id);
  const saved=()=>{setEditing(null);onChanged();};
  return <div className="ks-page">
   <Panel title="Checklists" subtitle="Tap a checklist to tick it off today. Opening and closing checks are in the routines. Every form, H&T and your own, is listed once in HACCP forms.">
+   <DepartmentFilter className="ks-pad-x"/>
    <div className="lf-tabs ks-pad-x rt-freq" role="tablist" aria-label="How often">{tabs.map(t=><button key={t} type="button" role="tab" aria-selected={tab===t} className={tab===t?'on':''} onClick={()=>setTab(t)}>{TAB_LABEL[t]} <small>{lists.filter(c=>c.schedule.frequency===t).length}</small></button>)}</div>
    {!shown.length?<Empty title={`No ${TAB_LABEL[tab].toLowerCase()} checklists yet`}>{canManage?'Press New checklist to add one, or tick the H&T workbook ones in Getting started.':'Ask a manager to add the checklists this branch uses.'}</Empty>
     :<div className="lf-tiles rt-tiles rt-lists ks-pad-x">{shown.map(c=><div key={c.id} className={`lf-tile big ${doneToday(c)?'done':''}`}>
      <button type="button" className="lf-tile-main" disabled={!canRecord} onClick={()=>onRecord({kind:'CHECKLIST',checklist:c})}>
       <span className="lf-icon" aria-hidden="true">{ICON[c.kind]||'📋'}</span>
-      <span>{c.name}<small>{c.items.length} task{c.items.length===1?'':'s'} · {scheduleText(c.schedule)}{c.templateKey&&' · H&T form'}</small>{doneToday(c)&&<Tag tone="green">Done today</Tag>}</span>
+      <span>{c.name} <DeptTag id={c.departmentId}/><small>{c.items.length} task{c.items.length===1?'':'s'} · {scheduleText(c.schedule)}{c.templateKey&&' · H&T form'}</small>{doneToday(c)&&<Tag tone="green">Done today</Tag>}</span>
      </button>
      {canManage&&<button type="button" className="rt-cog" aria-label={`Edit ${c.name}`} title={`Edit ${c.name}`} onClick={()=>setEditing({value:c,title:`Edit ${c.name}`})}>⚙</button>}
     </div>)}</div>}

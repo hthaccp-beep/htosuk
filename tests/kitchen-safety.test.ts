@@ -4,7 +4,7 @@ import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders} from '../server/kitchen-reminders.ts';
-import {buildTasks, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {buildTasks, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -36,7 +36,7 @@ function fixture() {
     const result = await fn({get:async(ref:any)=>{
       assert.equal(writes.length,0,'Transactions must finish all reads before writes.');
       if (!(ref instanceof Query)) return snapshot(ref.path);
-      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
+      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
       return {docs:paths.map(snapshot),size:paths.length};
     },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
     for (const w of writes) if (w.create && data.has(w.path)) throw new Error('Duplicate document');
@@ -226,6 +226,52 @@ test('schedules: explicit due, overdue, missed and late rules', () => {
   assert.deepEqual(tasks.map(t=>[t.title,t.status]),[['Opening','OVERDUE'],['Fridge · PM','UPCOMING'],['Fridge · AM','DONE']]);
 });
 
+test('daily task: AM and PM, closed days, missed at closing (owner, 9 Dec 2026)', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`; // December: UK time equals UTC
+  const fridge = {id:'f',name:'Fridge',kind:'FRIDGE',active:true,departmentId:'dept_bar',checks:[{name:'AM',dueFrom:'08:00',dueBy:'11:00'},{name:'PM',dueFrom:'14:00',dueBy:'17:00'}]} as unknown as Equipment;
+  const tasks = buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[]);
+  assert.deepEqual(tasks.map(t=>[t.title,t.period,t.departmentId]).sort(),[['Fridge · AM','AM','dept_bar'],['Fridge · PM','PM','dept_bar']]);
+  // Wednesday 2 Dec closed every week, or closed on that date only: nothing is due.
+  const week = Array.from({length:7},()=>({closed:false,open:'08:00',close:'22:00'}));
+  assert.equal(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[],{openingHours:week.map((h,i)=>i===3?{...h,closed:true}:h)}).length,0);
+  assert.equal(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[],{closedDates:['2026-12-02']}).length,0);
+  assert.equal(branchClosed({openingHours:week},'2026-12-02'),false);
+  // After closing (22:00) an unrecorded check is missed, not overdue.
+  assert.equal(closingTime({openingHours:week},'2026-12-02'),'22:00');
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','22:30'),[],[fridge],[],{openingHours:week}).map(t=>t.status),['MISSED','MISSED']);
+  assert.equal(taskStatus('2026-12-02',{dueFrom:'',dueBy:'23:30'},at('2026-12-02','22:30'),undefined,'22:00'),'DUE', 'closing checks due after closing keep their own time');
+  assert.equal(taskStatus('2026-12-02',{dueFrom:'',dueBy:'21:00'},at('2026-12-02','21:30'),undefined,'22:00'),'OVERDUE');
+});
+
+test('weekly task carries over for up to 3 days, then is missed', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  // Deep clean set for Monday 30 Nov 2026 (weekday 1), due by 23:00.
+  const clean = {id:'w',name:'Bar deep clean',kind:'CLEANING',branchIds:[],items:[],active:true,version:1,departmentId:'dept_bar',
+    schedule:{...emptySchedule(),frequency:'WEEKLY',weekdays:[1],dueBy:'23:00'}} as unknown as Checklist;
+  const rec = (d:string) => ({id:'r'+d,type:'CHECKLIST',date:d,observedAt:at(d,'10:00'),slot:'',correctsRecordId:'',exception:false,checklist:{id:'w'}}) as unknown as KitchenRecord;
+  // Tuesday: Monday's task is still open on its own day, and shows on Tuesday as carried over, day 1 of 3.
+  const monday = buildTasks('2026-11-30',at('2026-12-01','09:00'),[clean],[],[]);
+  assert.deepEqual(monday.map(t=>[t.status,t.period]),[['OVERDUE','WEEKLY']]);
+  const tuesday = buildTasks('2026-12-01',at('2026-12-01','09:00'),[clean],[],[]);
+  assert.deepEqual(tuesday.map(t=>[t.title,t.status,t.carriedFrom,t.carryDay,t.departmentId]),[['Bar deep clean','OVERDUE','2026-11-30',1,'dept_bar']]);
+  assert.equal(dayScore('2026-12-01',tuesday).scheduled,0, 'a carried task is not counted twice');
+  // Done on Wednesday: done late on Monday, shown done on Wednesday, gone from Thursday.
+  const done = [rec('2026-12-02')];
+  assert.deepEqual(buildTasks('2026-11-30',at('2026-12-03','09:00'),[clean],[],done).map(t=>[t.status,t.recordId]),[['DONE_LATE','r2026-12-02']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','12:00'),[clean],[],done).map(t=>[t.status,t.carryDay]),[['DONE_LATE',2]]);
+  assert.equal(buildTasks('2026-12-03',at('2026-12-03','12:00'),[clean],[],done).length,0);
+  // Never done: on Friday (4 days later) Monday is missed and nothing is carried any more.
+  assert.deepEqual(buildTasks('2026-11-30',at('2026-12-04','09:00'),[clean],[],[]).map(t=>t.status),['MISSED']);
+  assert.equal(buildTasks('2026-12-04',at('2026-12-04','09:00'),[clean],[],[]).length,0);
+  assert.equal(carryEnd(clean,'2026-11-30'),'2026-12-03');
+  // A task set for Monday and Wednesday only carries until Tuesday.
+  const twice = {...clean,schedule:{...clean.schedule,weekdays:[1,3]}} as Checklist;
+  assert.equal(carryEnd(twice,'2026-11-30'),'2026-12-01');
+  // Monthly works the same way.
+  const monthly = {...clean,id:'m',name:'Thermometer calibration',schedule:{...emptySchedule(),frequency:'MONTHLY',monthDay:1,dueBy:'23:00'}} as unknown as Checklist;
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','09:00'),[monthly],[],[]).map(t=>[t.period,t.carryDay]),[['MONTHLY',1]]);
+});
+
 test('today board lists the branch tasks from the server', async () => {
   const f = fixture();
   await f.fridge();
@@ -233,6 +279,50 @@ test('today board lists the branch tasks from the server', async () => {
   await f.temp('cook',3,{slot:'e:eq1:Morning'});
   const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
   assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.status]),[['Opening checks','OVERDUE'],['Test fridge · Morning','DONE']]);
+});
+
+test('departments and opening days come from the branch (owner, 9 Dec 2026)', async () => {
+  const f = fixture();
+  f.data.set('departments/dept_bar',{name:'Bar',displayOrder:1});
+  f.data.set('departments/dept_kitchen',{name:'Kitchen',displayOrder:2});
+  f.data.set('departments/dept_sushi',{name:'Sushi',displayOrder:3});
+  f.data.set('departments/dept_old',{name:'Old',archived:true});
+  // All active departments until the branch lists its own; a takeaway without a Bar lists Kitchen and Sushi.
+  assert.deepEqual((await f.run('manager',{action:'ks-setup',branchId:'b1'})).departments.map((d:any)=>d.name),['Bar','Kitchen','Sushi']);
+  f.data.set('branches/b1',{name:'Test branch one',active:true,haccpDepartmentIds:['dept_kitchen','dept_sushi'],closedDates:['2026-12-25']});
+  const setup = await f.run('manager',{action:'ks-setup',branchId:'b1'});
+  assert.deepEqual(setup.departments.map((d:any)=>d.name),['Kitchen','Sushi']);
+  assert.deepEqual(setup.hours.closedDates,['2026-12-25']);
+  // Fridges and checklists keep their department; an unknown or archived one is refused.
+  await f.fridge({departmentId:'dept_sushi'});
+  assert.equal((await f.run('manager',{action:'ks-setup',branchId:'b1'})).equipment[0].departmentId,'dept_sushi');
+  await assert.rejects(f.run('manager',{action:'ks-equipment-save',expectedVersion:1,equipment:{id:'eq1',branchId:'b1',name:'Test fridge',kind:'FRIDGE',checks:[],departmentId:'dept_old'}}),/department that is in use/);
+  await f.checklist({departmentId:'dept_kitchen'});
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.departmentId,t.period]).sort(),[['Opening checks','dept_kitchen','AM'],['Test fridge · Morning','dept_sushi','AM']]);
+  // Closed every Wednesday: nothing is due on Wednesday 2 Dec.
+  const hours = Array.from({length:7},(_,i)=>({closed:i===3,open:'08:00',close:'22:00'}));
+  f.data.set('branches/b1',{name:'Test branch one',active:true,openingHours:hours});
+  const closed = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.equal(closed.closed,true);
+  assert.equal(closed.tasks.length,0);
+});
+
+test('a weekly task missed on its day is carried onto the next days list (server)', async () => {
+  const f = fixture();
+  // Deep clean set for Monday 30 Nov; today is Wednesday 2 Dec, 10:00.
+  await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'wk',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],
+    items:[{id:'i1',section:'',label:'Degrease extraction',answer:'YES_NO'}],schedule:{frequency:'WEEKLY',weekdays:[1],dueBy:'23:00'}}});
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.status,t.carriedFrom,t.carryDay,t.period]),[['Weekly deep clean','OVERDUE','2026-11-30',2,'WEEKLY']]);
+  const missed = await f.run('manager',{action:'ks-missed',branchId:'b1'});
+  assert.deepEqual(missed.days.find((d:any)=>d.date==='2026-11-30').missed.map((m:any)=>m.status),['OVERDUE']);
+  // Done today: Monday becomes done late and today's carried line shows done.
+  await f.run('cook',{action:'ks-record',requestId:'wk1',record:{type:'CHECKLIST',branchId:'b1',checklistId:'wk',checklistVersion:1,slot:today.tasks[0].slot,observedAt:NOW,answers:[{itemId:'i1',value:'YES'}]}});
+  const after = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(after.tasks.map((t:any)=>t.status),['DONE_LATE']);
+  const week = await f.run('manager',{action:'ks-missed',branchId:'b1'});
+  assert.deepEqual(week.days.find((d:any)=>d.date==='2026-11-30').missed,[]);
 });
 
 test('only the owner or GM can grant Kitchen Safety review or setup', () => {

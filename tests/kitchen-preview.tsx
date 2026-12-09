@@ -20,7 +20,8 @@ const NOW = new URLSearchParams(location.search).get('now') || '2026-12-02T12:30
 const data = new Map<string,any>(Object.entries({
   'users/owner':{role:'CREATOR',active:true,displayName:'Preview owner'},
   'settings/role_permissions':{map:{}},
-  'branches/b1':{name:'Test branch',active:true},
+  'branches/b1':{name:'Test branch',active:true,openingHours:Array.from({length:7},()=>({closed:false,open:'08:00',close:'23:45'})),closedDates:['2026-12-25']},
+  'departments/dept_bar':{name:'Bar',displayOrder:1},'departments/dept_kitchen':{name:'Kitchen',displayOrder:2},'departments/dept_sushi':{name:'Sushi',displayOrder:3},
   'branches/b2':{name:'Second test branch',active:true},
   'branches/b3':{name:'New test branch',active:true},
   'menu_recipes/m1':{kind:'dish',name:'Test chicken katsu curry',code:'T01',category:'Mains',status:'approved',allergenStatus:'reviewed',allergenReviewedByName:'Preview owner',allergenReviewedAt:'2026-11-28T10:00:00.000Z',
@@ -37,7 +38,7 @@ class Query { filters:Array<[string,unknown,string?]>=[];count=1000; constructor
 const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
   const writes:any[]=[];
   const result = await fn({get:async(ref:any)=>{ if(!(ref instanceof Query))return snapshot(ref.path);
-    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
+    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
     return {docs:paths.map(snapshot),size:paths.length}; },
     create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value})});
   for (const w of writes) if (w.create&&data.has(w.path)) throw new Error('Duplicate document');
@@ -55,11 +56,11 @@ kitchenTransport.call = async body => { await new Promise(r=>setTimeout(r,120));
 
 async function seed(){
   const at = (t:string) => `2026-12-02T${t}:00.000Z`;
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'walkin',branchId:'b1',name:'Walk-in fridge',kind:'FRIDGE',location:'Back kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'},{name:'Afternoon',dueFrom:'14:00',dueBy:'17:00'}]}});
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'walkin',departmentId:'dept_kitchen',branchId:'b1',name:'Walk-in fridge',kind:'FRIDGE',location:'Back kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'},{name:'Afternoon',dueFrom:'14:00',dueBy:'17:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',departmentId:'dept_kitchen',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',departmentId:'dept_sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'probe1',branchId:'b1',name:'Probe 1',kind:'PROBE',location:'Pass'}});
-  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',departmentId:'dept_kitchen',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
     {id:'o1',section:'Kitchen',label:'Hand wash basins stocked with soap and paper towels',answer:'YES_NO'},
     {id:'o2',section:'Kitchen',label:'Work surfaces clean and sanitised',answer:'YES_NO'},
     {id:'o3',section:'Kitchen',label:'Drainage system running freely',answer:'YES_NO',supplement:true},
@@ -67,9 +68,19 @@ async function seed(){
     {id:'o5',section:'Pests',label:'Any sign of pests?',answer:'YES_NO',expected:'NO'}]}});
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'closing',name:'Closing checks',kind:'CLOSING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'21:00',dueBy:'23:30',responsibleRole:'MANAGER'},items:[
     {id:'c1',section:'',label:'All food covered, labelled and dated',answer:'YES_NO'},{id:'c2',section:'',label:'Bins emptied',answer:'YES_NO'}]}});
-  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',departmentId:'dept_kitchen',name:'Kitchen deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'dish1',branchId:'b1',name:'Dishwasher',kind:'DISHWASHER',location:'Wash-up',draftMin:82,draftMax:null,responsibleRole:'STAFF',checks:[{name:'Lunch',dueFrom:'11:00',dueBy:'13:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'b2fridge',branchId:'b2',name:'Prep fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'10:00'}]}});
+  // Departments (owner, 9 Dec 2026): a Bar fridge and lists, and weekly and monthly tasks, one missed on its day.
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'barfridge',departmentId:'dept_bar',branchId:'b1',name:'Bar bottle fridge',kind:'FRIDGE',location:'Bar',draftMin:0,draftMax:8,responsibleRole:'STAFF',checks:[{name:'AM',dueFrom:'10:00',dueBy:'11:30'},{name:'PM',dueFrom:'18:00',dueBy:'19:00'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'baropen',departmentId:'dept_bar',name:'Bar opening checks',kind:'OPENING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'10:00',dueBy:'11:00',responsibleRole:''},items:[
+    {id:'bo1',section:'',label:'Ice machine clean and full',answer:'YES_NO'},{id:'bo2',section:'',label:'Glass washer at temperature',answer:'YES_NO'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'barclean',departmentId:'dept_bar',name:'Bar deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[1],dueFrom:'',dueBy:'23:00',responsibleRole:''},items:[
+    {id:'bc1',section:'',label:'Beer lines cleaned',answer:'YES_NO'},{id:'bc2',section:'',label:'Back bar shelves cleaned',answer:'YES_NO'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'thermo',departmentId:'dept_kitchen',name:'Thermometer calibration',kind:'OTHER',branchIds:['b1'],schedule:{frequency:'MONTHLY',monthDay:1,dueFrom:'',dueBy:'23:00',responsibleRole:''},items:[
+    {id:'t1',section:'',label:'Iced water reading (°C)',answer:'TEMPERATURE'},{id:'t2',section:'',label:'Boiling water reading (°C)',answer:'TEMPERATURE'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'phmeter',departmentId:'dept_sushi',name:'pH meter calibration',kind:'OTHER',branchIds:['b1'],schedule:{frequency:'MONTHLY',monthDay:1,dueFrom:'',dueBy:'23:00',responsibleRole:''},items:[
+    {id:'pm1',section:'',label:'pH 7.01 buffer reading',answer:'NUMBER'},{id:'pm2',section:'',label:'pH 4.01 buffer reading',answer:'NUMBER'}]}});
   await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,hotHoldMin:63,riceMaxPh:4.3,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1,phTolerance:0.1});
   for (const [i,d] of ['2026-11-26','2026-11-27','2026-11-28','2026-11-29','2026-11-30','2026-12-01'].entries()) {
     clock=`${d}T23:59:00.000Z`;
@@ -77,6 +88,8 @@ async function seed(){
     await call({action:'ks-record',requestId:`h${i}b`,record:{type:'CHECKLIST',branchId:'b1',checklistId:'opening',checklistVersion:1,slot:'c:opening',observedAt:`${d}T08:40:00.000Z`,answers:[{itemId:'o1',value:'YES'},{itemId:'o2',value:'YES'},{itemId:'o3',value:'YES'},{itemId:'o4',value:''},{itemId:'o5',value:'NO'}]}});
     if (i>3) await call({action:'ks-record',requestId:`h${i}c`,record:{type:'TEMPERATURE',branchId:'b2',equipmentId:'b2fridge',slot:'e:b2fridge:Morning',observedAt:`${d}T08:50:00.000Z`,reading:4}});
   }
+  clock = '2026-12-01T20:00:00.000Z';
+  await call({action:'ks-record',requestId:'phm1',record:{type:'CHECKLIST',branchId:'b1',checklistId:'phmeter',checklistVersion:1,slot:'c:phmeter',observedAt:'2026-12-01T19:30:00.000Z',answers:[{itemId:'pm1',value:'7.02'},{itemId:'pm2',value:'4.02'}]}});
   clock = at('11:30');
   const display = () => { const c=document.createElement('canvas');c.width=480;c.height=320;const g=c.getContext('2d')!;g.fillStyle='#2d3a2a';g.fillRect(0,0,480,320);g.fillStyle='#111';g.fillRect(90,90,300,140);
     g.fillStyle='#7CFC9A';g.font='bold 84px monospace';g.fillText('3.4°C',110,190);g.fillStyle='#ccc';g.font='20px sans-serif';g.fillText('Synthetic preview photo',130,280);return c.toDataURL('image/jpeg',0.8).split(',')[1]; };
