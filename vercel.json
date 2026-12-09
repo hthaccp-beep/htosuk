@@ -49,6 +49,10 @@
       "headers": [{"key": "Cache-Control", "value": "no-store, max-age=0"}]
     },
     {
+      "source": "/htos-push.js",
+      "headers": [{"key": "Cache-Control", "value": "no-cache, must-revalidate"}]
+    },
+    {
       "source": "/htos-update-guard.js",
       "headers": [{"key": "Cache-Control", "value": "no-cache, must-revalidate"}]
     },

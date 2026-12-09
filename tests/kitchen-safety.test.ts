@@ -4,6 +4,10 @@ import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders,renderReminder} from '../server/kitchen-reminders.ts';
+import {runKitchenAlerts} from '../server/kitchen-push.ts';
+import {kitchenAlerts,deptMatches} from '../shared/kitchen-alerts.ts';
+import {verifyGithubToken} from '../server/kitchen-alerts-cron.ts';
+import {generateKeyPairSync,sign as rsaSign} from 'node:crypto';
 import {buildTasks, coolingTimer, COOLING_CHECK_MINUTES, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
@@ -30,17 +34,19 @@ function fixture() {
     where(key:string,op:string,value:unknown){const q=this.copy();q.filters=[...this.filters,[key,value,op]];return q;}
     orderBy(){return this.copy();}
     limit(count:number){const q=this.copy();q.count=count;return q;}
+    get(){return db.runTransaction((tx:any)=>tx.get(this));}
   }
-  const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
+  const docRef = (path:string) => ({path,get:async()=>snapshot(path),set:async(v:any)=>{data.set(path,structuredClone(v));},delete:async()=>{data.delete(path);}});
+  const db:any = {doc:docRef,collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
     const writes:Array<{path:string;value:any;create:boolean}>=[];
     const result = await fn({get:async(ref:any)=>{
       assert.equal(writes.length,0,'Transactions must finish all reads before writes.');
       if (!(ref instanceof Query)) return snapshot(ref.path);
       const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
       return {docs:paths.map(snapshot),size:paths.length};
-    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
+    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false}),delete:(ref:any)=>writes.push({path:ref.path,value:undefined,create:false})});
     for (const w of writes) if (w.create && data.has(w.path)) throw new Error('Duplicate document');
-    for (const w of writes) data.set(w.path,structuredClone(w.value));
+    for (const w of writes) if (w.value===undefined) data.delete(w.path); else data.set(w.path,structuredClone(w.value));
     return result;
   }};
   let n = 0;
@@ -1096,4 +1102,79 @@ test('stage 4: cooling timer gives the next reading every 30 minutes and the fin
   assert.deepEqual([t.nextAt,t.final,t.overTime],['2026-12-02T13:30:00.000Z',true,false]);
   t = coolingTimer({startedAt:start,steps:[]}, '2026-12-02T13:45:00.000Z', null);
   assert.deepEqual([t.deadlineAt,t.overTime],['2026-12-02T13:30:00.000Z',true]);
+});
+
+test('stage 5: alert rules - staff at due-by, manager 30 minutes later, nothing stale or carried over', () => {
+  const task = (extra:any={}) => ({slot:'c:cl1:x',title:'Test opening checks',status:'OVERDUE',dueBy:'09:00',period:'AM',kind:'CHECKLIST',...extra}) as any;
+  const at = (hhmm:string) => `2026-12-02T${hhmm}:00.000Z`;
+  const run = (tasks:any[], hhmm:string) => kitchenAlerts({branchId:'b1',branchName:'Test branch',date:'2026-12-02',tasks,cooling:[]},at(hhmm)).map(a=>a.audience);
+  assert.deepEqual(run([task()],'09:05'),['STAFF']);
+  assert.deepEqual(run([task()],'09:35'),['STAFF','MANAGER']);
+  assert.deepEqual(run([task({carriedFrom:'2026-11-30'})],'09:35'),[]);
+  assert.deepEqual(run([task({status:'DONE_LATE'})],'09:35'),[]);
+  assert.deepEqual(run([task()],'11:15'),['MANAGER']);
+  assert.deepEqual(run([task()],'14:00'),[]);
+  const cool = kitchenAlerts({branchId:'b1',branchName:'Test branch',date:'2026-12-02',tasks:[],cooling:[{id:'k1',product:'Test rice',startedAt:at('09:00'),steps:[]} as any]},at('09:40'));
+  assert.equal(cool.length,1); assert.match(cool[0].title,/reading due for Test rice/);
+  assert.equal(deptMatches({},undefined,'k'),true);
+  assert.equal(deptMatches({allDepartments:false,departmentIds:['bar']},undefined,'k'),false);
+  assert.equal(deptMatches({allDepartments:false,departmentIds:['k']},undefined,'k'),true);
+});
+
+test('stage 5: phone alerts are sent once to the right people, done checks stop alerts, gone phones are removed', async () => {
+  const f = fixture();
+  await f.checklist();
+  await assert.rejects(f.run('viewer',{action:'ks-push-key'}),{status:403});
+  const {publicKey} = await f.run('cook',{action:'ks-push-key'});
+  assert.equal((await f.run('manager',{action:'ks-push-key'})).publicKey,publicKey);
+  assert.equal(f.data.get('ks_push_keys/vapid').publicKey,publicKey);
+  const sub = (n:string) => ({endpoint:`https://push.example.test/send/${n}-0123456789`,keys:{p256dh:'A'.repeat(40),auth:'B'.repeat(16)}});
+  await assert.rejects(f.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:{endpoint:'http://x',keys:{}}}),{status:400});
+  await assert.rejects(f.run('cook',{action:'ks-push-subscribe',branchId:'b2',subscription:sub('cook')}),{status:403});
+  await f.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('cook')});
+  await f.run('manager',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('manager')});
+  const sent:{who:string;title:string}[] = [];
+  let goneFor = '';
+  const run = (hhmm:string) => runKitchenAlerts({db:f.db,generate:()=>{throw new Error('keys exist');},now:()=>`2026-12-02T${hhmm}:00.000Z`,
+    send:async(s,payload)=>{if(s.uid===goneFor)return 'gone';sent.push({who:s.uid,title:JSON.parse(payload).title});return 'sent';}});
+  await run('08:50');
+  assert.equal(sent.length,0);
+  await run('09:05');
+  assert.deepEqual(sent.map(s=>s.who).sort(),['cook','manager']);
+  assert.match(sent[0].title,/Check overdue: Opening checks/);
+  await run('09:15');
+  assert.equal(sent.length,2,'each alert goes once');
+  await run('09:35');
+  assert.deepEqual(sent.slice(2).map(s=>s.who),['manager'],'only managers hear 30 minutes later');
+  assert.match(sent[2].title,/Still not done/);
+  // A done check stops further alerts; a phone the push service reports gone is removed.
+  const g = fixture(); await g.checklist();
+  await g.run('cook',{action:'ks-push-key'});
+  await g.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('cook')});
+  goneFor = 'cook';
+  await runKitchenAlerts({db:g.db,generate:()=>{throw new Error('keys exist');},now:()=>'2026-12-02T09:05:00.000Z',send:async()=>'gone'});
+  assert.equal([...g.data.keys()].some(k=>k.startsWith('ks_push_subs/')),false);
+  // Turning alerts off removes only your own phone.
+  await f.run('manager',{action:'ks-push-unsubscribe',endpoint:sub('cook').endpoint});
+  assert.equal([...f.data.keys()].filter(k=>k.startsWith('ks_push_subs/')).length,2);
+  await f.run('cook',{action:'ks-push-unsubscribe',endpoint:sub('cook').endpoint});
+  assert.equal([...f.data.keys()].filter(k=>k.startsWith('ks_push_subs/')).length,1);
+});
+
+test('stage 5: the alert job only accepts a GitHub token for this repository, audience and main branch', async () => {
+  const {privateKey,publicKey} = generateKeyPairSync('rsa',{modulusLength:2048});
+  const jwks = {keys:[{...publicKey.export({format:'jwk'}),kid:'k1',alg:'RS256'}]};
+  const enc = (o:any) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Date.parse('2026-12-02T10:00:00Z'), exp = now/1000+300;
+  const token = (claims:any, kid='k1') => { const head = enc({alg:'RS256',kid}), body = enc(claims);
+    return `${head}.${body}.${rsaSign('RSA-SHA256',Buffer.from(`${head}.${body}`),privateKey).toString('base64url')}`; };
+  const good = {iss:'https://token.actions.githubusercontent.com',aud:'htos-kitchen-alerts',repository:'hthaccp-beep/htosuk',ref:'refs/heads/main',exp};
+  assert.equal(await verifyGithubToken(token(good),{now,jwks}),true);
+  assert.equal(await verifyGithubToken(token({...good,repository:'someone/else'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,aud:'other'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,ref:'refs/heads/feature'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,exp:now/1000-10}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token(good,'k2'),{now,jwks}),false);
+  const t = token(good); assert.equal(await verifyGithubToken(t.slice(0,-4)+'AAAA',{now,jwks}),false);
+  assert.equal(await verifyGithubToken('not.a.token',{now,jwks}),false);
 });

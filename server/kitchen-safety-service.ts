@@ -1,5 +1,6 @@
 import {defaultFormReader,draftChecklistFromForm,FormReadError,type FormReader} from './kitchen-form-ai.ts';
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
+import {PUSH,subId,validSubscription,type PushSub} from '../shared/kitchen-alerts.ts';
 import {BRANCH_NOTE_LIMIT,CCP_FIELDS,CCP_LIMITS,COMMENT_LIMIT,MANUAL_EDITOR_ROLES,MANUAL_LIMITS,REVIEW_LIMITS,REVIEW_QUESTIONS,REVIEW_TRIGGERS,manualFormLinks,mustRead,type CcpRow,type ManualBranchNote,type ManualComment,type ManualFormLink,type ManualPage,type ManualReadBy,type ManualReview,type ManualSettings,type ReviewTrigger} from '../shared/haccp-manual.ts';
 import {STARTER_MANUAL} from '../shared/haccp-manual-starter.ts';
 import {SUGGESTION_LIMITS,pageSuggestions,splitSuggestions,suggestionStatuses,suggestionsToNotes,type ManualSuggestion} from '../shared/haccp-manual-tools.ts';
@@ -1395,7 +1396,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     'ks-equipment-save','ks-checklist-save','ks-plan-save','ks-photo-rules-save','ks-checklist-copy','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
     'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-doc-share','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
     'ks-manual-approve-many','ks-manual-settings-save','ks-manual-sign','ks-manual-read-status','ks-manual-reviews','ks-manual-review-save','ks-manual-review-close',
-    'ks-manual-branch-notes','ks-manual-branch-save','ks-manual-branch-approve','ks-manual-comments','ks-manual-comment','ks-manual-comment-resolve'];
+    'ks-manual-branch-notes','ks-manual-branch-save','ks-manual-branch-approve','ks-manual-comments','ks-manual-comment','ks-manual-comment-resolve','ks-push-key','ks-push-subscribe','ks-push-unsubscribe'];
   if (!body || !supported.includes(body.action)) throw new KitchenError('Unknown HACCP action.');
   const action = body.action as string;
   return db.runTransaction(async tx => {
@@ -1500,6 +1501,28 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-doc-download') result = await documentDownload(ctx,body);
     else if (action==='ks-doc-share') result = await documentShare(ctx,body);
     else if (action==='ks-allergens') result = await allergenMatrix(ctx);
+    // Stage 5 phone alerts: anyone who records or manages HACCP can turn them on for branches in their access.
+    else if (action==='ks-push-key') {
+      if (!allowed(ctx,'record_kitchen_checks') && !allowed(ctx,'manage_kitchen_safety')) throw new KitchenError('Your account does not record HACCP checks, so it gets no alerts.',403);
+      const ref = db.doc(`${PUSH.keys}/vapid`), k = (await tx.get(ref)).data();
+      if (k?.publicKey) result = {publicKey:String(k.publicKey)};
+      else { const made = (await import('web-push')).default.generateVAPIDKeys(); tx.set(ref,{...made,createdAt:ctx.now}); result = {publicKey:made.publicKey}; }
+    }
+    else if (action==='ks-push-subscribe') {
+      if (!allowed(ctx,'record_kitchen_checks') && !allowed(ctx,'manage_kitchen_safety')) throw new KitchenError('Your account does not record HACCP checks, so it gets no alerts.',403);
+      const {branchId} = await branchFor(ctx,body.branchId);
+      let sub; try { sub = validSubscription(body.subscription); } catch (e:any) { throw new KitchenError(e.message,400); }
+      const ref = db.doc(`${PUSH.subs}/${subId(sub.endpoint)}`), cur = (await tx.get(ref)).data() as PushSub|undefined;
+      // A phone belongs to whoever turned alerts on last: a shared tablet switches to the person now signed in.
+      const branchIds = [...new Set([...(cur?.uid===uid?cur.branchIds:[]),branchId])].slice(0,50);
+      tx.set(ref,{uid,endpoint:sub.endpoint,keys:sub.keys,branchIds,createdAt:cur?.createdAt||ctx.now,updatedAt:ctx.now} satisfies PushSub);
+      result = {branchIds};
+    }
+    else if (action==='ks-push-unsubscribe') {
+      const endpoint = String(body.endpoint||'');
+      if (endpoint) { const ref = db.doc(`${PUSH.subs}/${subId(endpoint)}`), cur = (await tx.get(ref)).data(); if (cur?.uid===uid) tx.delete(ref); }
+      result = {ok:true};
+    }
     else if (action==='ks-reminders-save') result = await saveReminders(ctx,body);
     else if (action==='ks-manual-list') {
       const pages = await manualPages(ctx), edit = canEditManual(ctx), settings = await manualSettings(ctx);

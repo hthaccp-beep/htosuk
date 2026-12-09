@@ -14,6 +14,7 @@ import {menuAction} from '../../server/menu-service.ts';
 import {MenuError} from '../../server/menu-validation.ts';
 import {kitchenAction,KitchenError} from '../../server/kitchen-safety-service.ts';
 import {kitchenRemindersCron} from '../../server/kitchen-reminders-cron.ts';
+import {kitchenAlertsCron} from '../../server/kitchen-alerts-cron.ts';
 import {squareAction,squareCallback,SquareError} from '../../server/square-service.ts';
 import {groupReportAction,GroupReportError} from '../../server/group-report-service.ts';
 import {groupWeekEmailCron} from '../../server/group-report-cron.ts';
@@ -57,6 +58,7 @@ export default async function handler(req:VercelRequest,res:VercelResponse){
 async function handle(req:VercelRequest,res:VercelResponse){
  res.setHeader('Cache-Control','no-store');
  if(req.method==='GET'&&req.query?.job==='kitchen-reminders')return kitchenRemindersCron(req,res);
+ if(req.method==='GET'&&req.query?.job==='kitchen-alerts')return kitchenAlertsCron(req,res);
  if(req.method==='GET'&&req.query?.job==='group-week-email')return groupWeekEmailCron(req,res);
  if(req.method==='GET'&&req.query?.job==='drive-backup')return driveBackupCron(req,res,{db:()=>getAdmin().db,drive:robotDrive});
  if(req.method==='GET'&&req.query?.job==='square-callback'){

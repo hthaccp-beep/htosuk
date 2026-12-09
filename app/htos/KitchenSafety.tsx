@@ -122,15 +122,49 @@ const ALERT_KEY='htos-kitchen-alerts';
 const alertsOn=()=>{try{return localStorage.getItem(ALERT_KEY)==='on'&&typeof Notification!=='undefined'&&Notification.permission==='granted';}catch{return false;}};
 /** Minutes from now (UK time) until an HH:MM later today, or null if it has passed. */
 function minutesUntil(hhmm:string){const now=londonTime(new Date().toISOString());const [h,m]=hhmm.split(':').map(Number),[nh,nm]=now.split(':').map(Number);const d=h*60+m-(nh*60+nm);return d>0?d:null;}
-function AlertToggle(){
+const b64key=(k:string)=>{const p='='.repeat((4-k.length%4)%4),raw=atob((k+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
+/** This device's push subscription, if the browser can receive alerts while HTOS is closed. Never waits more than 4 seconds. */
+async function pushRegistration(){
+ if(typeof navigator==='undefined'||!('serviceWorker' in navigator)||typeof PushManager==='undefined')return null;
+ return Promise.race([navigator.serviceWorker.ready,new Promise<null>(r=>setTimeout(()=>r(null),4000))]);
+}
+const pushedBranches=new Set<string>();
+/**
+ * Stage 5 (owner, 9 Dec 2026): phone alerts. With push, they arrive even when HTOS is closed: staff at a check's due-by time,
+ * managers when it is still not done 30 minutes later, and cooling readings. Without push (for example an iPhone where HTOS
+ * is not on the Home Screen), alerts still appear while HTOS is open.
+ */
+function AlertToggle({branchId}:{branchId:string}){
  const supported=typeof Notification!=='undefined';
- const [on,setOn]=useState(alertsOn);
+ const [on,setOn]=useState(alertsOn),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
+ const subscribe=async(ask:boolean)=>{
+  const reg=await pushRegistration();
+  if(!reg){if(ask)setNote('Alerts will show while HTOS is open on this device. To get them when it is closed on an iPhone, add HTOS to the Home Screen and turn alerts on there.');return;}
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){if(!ask)return;const {publicKey}=await ks({action:'ks-push-key'});sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64key(publicKey)});}
+  await ks({action:'ks-push-subscribe',branchId,subscription:sub.toJSON()});
+  pushedBranches.add(branchId);
+  if(ask)setNote('Phone alerts are on for this branch, even when HTOS is closed.');
+ };
+ // A phone that already has alerts on picks up each branch it is used at.
+ useEffect(()=>{if(on&&!pushedBranches.has(branchId))void subscribe(false).catch(()=>{});},[branchId,on]);// eslint-disable-line react-hooks/exhaustive-deps
  if(!supported)return null;
- return <Button variant="quiet" onClick={async()=>{
-  if(on){try{localStorage.setItem(ALERT_KEY,'off');}catch{/* ignore */}setOn(false);return;}
-  const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();
-  if(p==='granted'){try{localStorage.setItem(ALERT_KEY,'on');}catch{/* ignore */}setOn(true);}
- }}>{on?'Overdue alerts on':'Turn on overdue alerts'}</Button>;
+ const toggle=async()=>{
+  setBusy(true);setNote('');
+  try{
+   if(on){
+    try{localStorage.setItem(ALERT_KEY,'off');}catch{/* ignore */}setOn(false);
+    const sub=await (await pushRegistration())?.pushManager.getSubscription();
+    if(sub){await ks({action:'ks-push-unsubscribe',endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe();}
+    pushedBranches.clear();setNote('Alerts are off on this device.');return;
+   }
+   const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+   if(p!=='granted'){setNote('Alerts are blocked for HTOS in this browser’s settings.');return;}
+   try{localStorage.setItem(ALERT_KEY,'on');}catch{/* ignore */}setOn(true);
+   await subscribe(true).catch(e=>setNote(`Alerts will show while HTOS is open. Alerts when it is closed could not be turned on: ${e instanceof Error?e.message:String(e)}`));
+  }finally{setBusy(false);}
+ };
+ return <span className="ks-alert-toggle"><Button variant="quiet" busy={busy} onClick={()=>void toggle()}>{on?'🔔 Phone alerts on':'Turn on phone alerts'}</Button>{note&&<small role="status">{note}</small>}</span>;
 }
 
 /** The Daily Task page sections (owner, 9 Dec 2026): AM, PM, then the weekly and monthly tasks at the bottom. */
@@ -207,7 +241,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
   if(!data||date!==today())return;
   const timers=data.tasks.filter(t=>['UPCOMING','DUE'].includes(t.status)&&t.dueBy).map(t=>{const m=minutesUntil(t.dueBy);return m==null?0:window.setTimeout(()=>{
    setLateNow(l=>[...l,t.slot]);
-   if(alertsOn()){try{new Notification('Kitchen check overdue',{body:`${t.title} was due by ${t.dueBy}.`,tag:`ks-${branchId}-${date}-${t.slot}`});}catch{/* some phones only allow notifications from an installed app */}}
+   if(alertsOn()){try{new Notification('Kitchen check overdue',{body:`${t.title} was due by ${t.dueBy}.`,tag:`${branchId}_${date}_${t.slot}_STAFF`.replace(/[^A-Za-z0-9_-]/g,'-')});}catch{/* some phones only allow notifications from an installed app */}}
   },m*60000);});
   return()=>timers.forEach(id=>id&&clearTimeout(id));
  },[data,date,branchId]);
@@ -223,7 +257,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
  const [notMade,setNotMade]=useState<Task|null>(null);
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
- return <Panel title={date===today()?'Today’s tasks':`Tasks for ${date}`} subtitle={`AM and PM checks, today’s cooking, then any weekly or monthly task due today.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''} Overdue alerts appear while HTOS is open on this device.`} action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={date===today()?'Today’s tasks':`Tasks for ${date}`} subtitle={`AM and PM checks, today’s cooking, then any weekly or monthly task due today.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''} Turn on phone alerts to hear about overdue checks, even when HTOS is closed.`} action={<div className="h-actions"><AlertToggle branchId={branchId}/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   <DepartmentFilter className="ks-pad-x"/>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
@@ -342,7 +376,7 @@ function Cooling({branchId,maxMinutes,onRecord}:{branchId:string;maxMinutes?:num
  const [now,setNow]=useState(()=>new Date());
  useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),20000);return()=>window.clearInterval(t);},[]);
  useEffect(()=>{if(!batches||!alertsOn())return;for(const b of batches){const t=coolingTimer(b,now,maxMinutes);const key=`${b.id}-${t.nextAt}`;if(!t.late||coolPinged.has(key))continue;coolPinged.add(key);
-  try{new Notification(t.final?'Cooling: final reading due':'Cooling: reading due',{body:`${b.product}: ${t.final?'final reading':'next reading'} was due at ${ukTime(t.nextAt)}.`,tag:`ks-cool-${b.id}-${t.nextAt}`});}catch{/* some phones only allow notifications from an installed app */}}},[batches,now,maxMinutes]);
+  try{new Notification(t.final?'Cooling: final reading due':'Cooling: reading due',{body:`${b.product}: ${t.final?'final reading':'next reading'} was due at ${ukTime(t.nextAt)}.`,tag:`${branchId}_cool_${b.id}_${t.nextAt}`.replace(/[^A-Za-z0-9_-]/g,'-')});}catch{/* some phones only allow notifications from an installed app */}}},[batches,now,maxMinutes]);
  const mins=(b:CoolingBatch)=>Math.max(0,Math.round((Date.now()-Date.parse(b.startedAt))/60000));
  return <Panel title={batches?`Currently cooling (${batches.length})`:'Currently cooling'} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">
   {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?<Empty title="Nothing is cooling right now">Press Begin cooling when you take the first reading.</Empty>
