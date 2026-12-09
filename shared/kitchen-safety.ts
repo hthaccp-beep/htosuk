@@ -72,6 +72,10 @@ export interface ChecklistItem {
   id:string;section:string;label:string;answer:AnswerType;required:boolean;
   expected:'YES'|'NO';draftMin:number|null;draftMax:number|null;supplement:boolean;
 }
+/** Sections of the HACCP forms library, in order. */
+export const FORM_GROUPS = ['Temperature and receiving','People and equipment','Daily checks and audit','Production and rice','Cleaning schedules'] as const;
+export type FormGroup = typeof FORM_GROUPS[number];
+export const OTHER_FORMS = 'Your other checklists';
 export interface Checklist {
   id:string;name:string;kind:ChecklistKind;branchIds:string[];items:ChecklistItem[];schedule:Schedule;active:boolean;
   /** The H&T workbook form this checklist was started from, so the HACCP forms library can find it. */
@@ -80,6 +84,8 @@ export interface Checklist {
   sourceDocId?:string;
   /** Department this list belongs to. Blank on older lists: shown under Kitchen. */
   departmentId?:string;
+  /** Stage 4: the HACCP forms section it was added from ("+ New" or "Upload a form" in that section). Blank: "Your other checklists". */
+  formGroup?:FormGroup;
   version:number;procedureStatus:typeof PROCEDURE_STATUS;changeNote:string;updatedAt:string;updatedBy:string;updatedByName:string;
 }
 /**
@@ -437,3 +443,21 @@ export function dayScore(date:string, all:Task[]):DayScore {
 }
 export const scorePercent = (scores:DayScore[]) => { const due = scores.reduce((n,s)=>n+s.scheduled-s.open,0); return due?Math.round(100*scores.reduce((n,s)=>n+s.onTime,0)/due):null; };
 export function addDays(date:string, days:number):string { const d = new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
+
+/**
+ * Stage 4 cooling timer (owner, 9 Dec 2026). A reading is due every COOLING_CHECK_MINUTES after the last one,
+ * and never later than the time limit (limits.coolingMaxMinutes, or COOLING_DEFAULT_MINUTES when not set),
+ * when the final reading is due. Times are ISO strings; minutes are whole minutes, negative once late.
+ */
+export const COOLING_CHECK_MINUTES = 30;
+export const COOLING_DEFAULT_MINUTES = 90;
+export interface CoolingTimer {nextAt:string;deadlineAt:string;final:boolean;minsToNext:number;minsToDeadline:number;late:boolean;overTime:boolean}
+export function coolingTimer(batch:Pick<CoolingBatch,'startedAt'|'steps'>, now:Date|string, maxMinutes:number|null|undefined):CoolingTimer {
+  const start = Date.parse(batch.startedAt), at = typeof now==='string'?Date.parse(now):now.getTime();
+  const last = Math.max(start, ...batch.steps.map(s=>Date.parse(s.at)).filter(Number.isFinite));
+  const deadline = start + (maxMinutes && maxMinutes>0 ? maxMinutes : COOLING_DEFAULT_MINUTES)*60000;
+  const next = Math.min(last + COOLING_CHECK_MINUTES*60000, deadline);
+  const mins = (t:number)=>Math.floor((t-at)/60000);
+  return {nextAt:new Date(next).toISOString(),deadlineAt:new Date(deadline).toISOString(),final:next===deadline,
+    minsToNext:mins(next),minsToDeadline:mins(deadline),late:at>next,overTime:at>deadline};
+}

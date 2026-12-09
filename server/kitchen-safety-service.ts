@@ -9,7 +9,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {DELIVERY_TEMPERATURE_ACTIONS,deliveryTemperatureUser} from '../shared/workspace-access.ts';
-import {
+import {FORM_GROUPS,
   PROCEDURE_STATUS, answerException, buildTasks, CARRY_DAYS, branchClosed, branchDay, closingTime, type BranchDay, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
   processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
@@ -908,6 +908,8 @@ async function saveChecklist(ctx:Ctx, body:any) {
     templateKey:input.templateKey===''?undefined:typeof input.templateKey==='string'&&WORKBOOK_TEMPLATES.some(t=>t.key===input.templateKey)?input.templateKey:current?.templateKey,
     // The uploaded original form this checklist was made from (a document in Documents), kept once set.
     sourceDocId:typeof input.sourceDocId==='string'&&input.sourceDocId?ksId(input.sourceDocId,'Original form'):current?.sourceDocId,
+    // HACCP forms section; '' moves it back to "Your other checklists", an unknown value keeps what was there.
+    formGroup:input.formGroup===''?undefined:(FORM_GROUPS as readonly string[]).includes(input.formGroup)?input.formGroup:current?.formGroup,
     procedureStatus:PROCEDURE_STATUS,changeNote:text(input.changeNote,'What changed',300,!!current),updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
   if (!checklistInScope(ctx.user,next)) throw new KitchenError('Choose the branches this checklist is for. Only the owner can create checklists for every branch.',403);
   audit(ctx,current?'KS_CHECKLIST_UPDATED':'KS_CHECKLIST_ADDED',id,branchIds[0]||'',{name:next.name,version:next.version,changeNote:next.changeNote});

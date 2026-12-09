@@ -13,7 +13,7 @@ import {FridgeListEditor,TaskListEditor,newRoutineChecklist,type RoutineId} from
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
 import {NotMadeDialog} from './KitchenPlans';
 import {CARRY_DAYS,checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskPeriodLabels,taskStatusLabels,limitLabel,
-  type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
+  COOLING_DEFAULT_MINUTES,coolingTimer,type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
 import {can as canUser} from '../../store';
@@ -71,7 +71,7 @@ export default function KitchenSafety(){
     {tab==='checklists'&&<ChecklistsPage key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onChanged={refresh}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooking'&&<CookingPage key={branchId+version} branchId={branchId} offline={setup.offline} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
-    {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
+    {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} maxMinutes={setup.processLimits?.coolingMaxMinutes} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
     {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} go={go}/>}
     {tab==='actions'&&!setup.offline&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
@@ -290,14 +290,14 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
  </div>;
 }
 
-function LiveCooling({branchId,canRecord,onRecord}:{branchId:string;canRecord:boolean;onRecord:(r:Recording)=>void}){
+function LiveCooling({branchId,maxMinutes,canRecord,onRecord}:{branchId:string;maxMinutes?:number|null;canRecord:boolean;onRecord:(r:Recording)=>void}){
  return <div className="ks-page">
   {/* Cooling has its own page, separate from cooking, like Leafe (owner, 5 Dec 2026). */}
   {canRecord&&<div className="lf-tiles rt-cook">
    <div className="lf-tile big"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}><span className="lf-icon" aria-hidden="true">❄️</span><span>Begin cooling<small>Start a batch, then add a reading and time at each check</small></span></button></div>
   </div>}
   <CoolingGuide/>
-  <Cooling branchId={branchId} onRecord={onRecord}/>
+  <Cooling branchId={branchId} maxMinutes={maxMinutes} onRecord={onRecord}/>
  </div>;
 }
 
@@ -335,16 +335,31 @@ function CookingPage({branchId,offline,canRecord,onRecord}:{branchId:string;offl
  </div>;
 }
 
-function Cooling({branchId,onRecord}:{branchId:string;onRecord:(r:Recording)=>void}){
+function Cooling({branchId,maxMinutes,onRecord}:{branchId:string;maxMinutes?:number|null;onRecord:(r:Recording)=>void}){
  const [batches,setBatches]=useState<CoolingBatch[]|null>(null),[stopping,setStopping]=useState<CoolingBatch|null>(null),[version,setVersion]=useState(0),load=useAction();
  useEffect(()=>{void load.run(async()=>setBatches((await ks({action:'ks-cooling-active',branchId})).cooling),'');},[branchId,version]);
+ // Stage 4 cooling timer: tick every 20 seconds and, with overdue alerts on, ping once when each reading falls due.
+ const [now,setNow]=useState(()=>new Date());
+ useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),20000);return()=>window.clearInterval(t);},[]);
+ useEffect(()=>{if(!batches||!alertsOn())return;for(const b of batches){const t=coolingTimer(b,now,maxMinutes);const key=`${b.id}-${t.nextAt}`;if(!t.late||coolPinged.has(key))continue;coolPinged.add(key);
+  try{new Notification(t.final?'Cooling: final reading due':'Cooling: reading due',{body:`${b.product}: ${t.final?'final reading':'next reading'} was due at ${ukTime(t.nextAt)}.`,tag:`ks-cool-${b.id}-${t.nextAt}`});}catch{/* some phones only allow notifications from an installed app */}}},[batches,now,maxMinutes]);
  const mins=(b:CoolingBatch)=>Math.max(0,Math.round((Date.now()-Date.parse(b.startedAt))/60000));
  return <Panel title={batches?`Currently cooling (${batches.length})`:'Currently cooling'} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">
   {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?<Empty title="Nothing is cooling right now">Press Begin cooling when you take the first reading.</Empty>
-   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}</div>
+   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}<CoolingCountdown batch={b} now={now} maxMinutes={maxMinutes}/></div>
     <div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'CHECK',batch:b}})}>Add reading</Button><Button variant="secondary" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'FINAL',batch:b}})}>Final reading</Button><Button variant="quiet" onClick={()=>setStopping(b)}>Stop</Button></div></li>)}</ul>}
   {stopping&&<StopCooling batch={stopping} onClose={()=>setStopping(null)} onDone={()=>{setStopping(null);setVersion(v=>v+1);}}/>}
  </Panel>;
+}
+const coolPinged=new Set<string>();
+const inMins=(m:number)=>m<=0?'now':m<60?`in ${m} min`:`in ${Math.floor(m/60)} h ${m%60} min`;
+function CoolingCountdown({batch,now,maxMinutes}:{batch:CoolingBatch;now:Date;maxMinutes?:number|null}){
+ const t=coolingTimer(batch,now,maxMinutes),what=t.final?'Final reading':'Next reading';
+ return <p className={`ks-cool-timer ${t.overTime?'is-over':t.late?'is-late':t.minsToNext<=5?'is-soon':''}`} role="status">
+  {t.overTime?<>⏰ Over the {maxMinutes||COOLING_DEFAULT_MINUTES} min limit since {ukTime(t.deadlineAt)}. Take the final reading and decide what to do with the food.</>
+   :t.late?<>⏰ {what} was due at {ukTime(t.nextAt)} ({-t.minsToNext} min late)</>
+   :<>⏱ {what} due at {ukTime(t.nextAt)}, {inMins(t.minsToNext)}{!t.final&&<> · must be cool by {ukTime(t.deadlineAt)}</>}</>}
+ </p>;
 }
 function StopCooling({batch,onClose,onDone}:{batch:CoolingBatch;onClose:()=>void;onDone:()=>void}){
  const [reason,setReason]=useState(''),action=useAction();

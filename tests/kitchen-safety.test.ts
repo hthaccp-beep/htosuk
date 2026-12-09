@@ -4,7 +4,7 @@ import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders,renderReminder} from '../server/kitchen-reminders.ts';
-import {buildTasks, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
+import {buildTasks, coolingTimer, COOLING_CHECK_MINUTES, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -1073,4 +1073,27 @@ test('documents: owner shares branch documents with every branch, all versions t
   // The owner can upload straight to every branch.
   const group = await f.run('owner',{action:'ks-doc-upload',requestId:'s4',title:'Cleaning policy',category:'Food safety policy',fileName:'c.pdf',mime:'application/pdf',base64:pdf,branchIds:[]});
   assert.deepEqual(group.document.branchIds,[]);
+});
+
+test('stage 4: a checklist added from a HACCP forms section keeps that section; unknown sections are ignored', async () => {
+  const f = fixture();
+  await f.checklist({formGroup:'Cleaning schedules'});
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,'Cleaning schedules');
+  await f.checklist({formGroup:'Made up',changeNote:'x'},1);
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,'Cleaning schedules');
+  await f.checklist({formGroup:'',changeNote:'back to other'},2);
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,undefined);
+});
+
+test('stage 4: cooling timer gives the next reading every 30 minutes and the final one at the time limit', () => {
+  const start = '2026-12-02T12:00:00.000Z';
+  let t = coolingTimer({startedAt:start,steps:[]}, '2026-12-02T12:10:00.000Z', 90);
+  assert.equal(COOLING_CHECK_MINUTES,30);
+  assert.deepEqual([t.nextAt,t.minsToNext,t.final,t.late],['2026-12-02T12:30:00.000Z',20,false,false]);
+  t = coolingTimer({startedAt:start,steps:[{recordId:'r',step:'CHECK',at:'2026-12-02T12:25:00.000Z',reading:40,byName:'A',exception:false}]}, '2026-12-02T13:00:00.000Z', 90);
+  assert.deepEqual([t.nextAt,t.late,t.minsToNext],['2026-12-02T12:55:00.000Z',true,-5]);
+  t = coolingTimer({startedAt:start,steps:[{recordId:'r',step:'CHECK',at:'2026-12-02T13:15:00.000Z',reading:20,byName:'A',exception:false}]}, '2026-12-02T13:20:00.000Z', 90);
+  assert.deepEqual([t.nextAt,t.final,t.overTime],['2026-12-02T13:30:00.000Z',true,false]);
+  t = coolingTimer({startedAt:start,steps:[]}, '2026-12-02T13:45:00.000Z', null);
+  assert.deepEqual([t.deadlineAt,t.overTime],['2026-12-02T13:30:00.000Z',true]);
 });

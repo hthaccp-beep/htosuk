@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,ksSave,newItemId,newRequestId,type KitchenSetupData} from './kitchenApi';
 import {useAppStore} from '../../store';
@@ -32,6 +32,27 @@ function Days({value,onChange,label,disabled=[]}:{value:number[];onChange:(next:
  return <span className="rt-toggle ks-days" role="group" aria-label={label}>{WEEK.map(d=>{const on=value.includes(d),off=disabled.includes(d);return <button key={d} type="button" aria-pressed={on} disabled={off} title={off?'Staff choose on this day':undefined}
   className={on?'on':''} onClick={()=>onChange(on?value.filter(x=>x!==d):[...value,d].sort())}>{weekdayNames[d]}</button>;})}</span>;
 }
+type MenuDish={id:string;name:string;category:string};
+/** Stage 4: dishes from Menu & Recipes, so managers pick their own menu instead of typing each item. Empty when the menu has none or cannot be read. */
+export function useMenuDishes(){
+ const [dishes,setDishes]=useState<MenuDish[]>([]);
+ useEffect(()=>{let live=true;ks({action:'ks-allergens'}).then((r:any)=>{if(live)setDishes((r?.dishes||[]).filter((d:any)=>d.name).map((d:any)=>({id:d.id,name:d.name,category:d.category||'Other'})));}).catch(()=>{});return()=>{live=false;};},[]);
+ return dishes;
+}
+
+function MenuPicker({dishes,taken,onAdd,onClose}:{dishes:MenuDish[];taken:string[];onAdd:(names:string[])=>void;onClose:()=>void}){
+ const [q,setQ]=useState(''),[picked,setPicked]=useState<string[]>([]);
+ const have=new Set(taken.map(t=>t.trim().toLowerCase()));
+ const groups=useMemo(()=>{const m=new Map<string,MenuDish[]>();for(const d of dishes){if(q&&!d.name.toLowerCase().includes(q.toLowerCase()))continue;m.set(d.category,[...(m.get(d.category)||[]),d]);}return [...m];},[dishes,q]);
+ return <Modal title="Add dishes from your menu" onClose={onClose}>
+  <Field label="Search"><input type="search" value={q} onChange={e=>setQ(e.target.value)} placeholder="Dish name"/></Field>
+  <div className="ks-menu-pick">{groups.length?groups.map(([cat,list])=><fieldset key={cat}><legend>{cat}</legend>{list.map(d=>{const added=have.has(d.name.trim().toLowerCase());
+   return <label key={d.id} className="h-check"><input type="checkbox" disabled={added} checked={added||picked.includes(d.name)} onChange={e=>setPicked(p=>e.target.checked?[...p,d.name]:p.filter(x=>x!==d.name))}/>{d.name}{added&&<span className="h-muted"> (already added)</span>}</label>;})}</fieldset>)
+   :<p className="h-muted">No dishes match.</p>}</div>
+  <div className="h-dialog-foot lf-foot"><Button className="rt-save" disabled={!picked.length} onClick={()=>onAdd(picked)}>Add {picked.length||''} {picked.length===1?'dish':'dishes'}</Button></div>
+ </Modal>;
+}
+
 const daysText=(days:number[])=>days.length===7?'Every day':days.length?WEEK.filter(d=>days.includes(d)).map(d=>weekdayNames[d]).join(', '):'No days';
 
 export function CookingPlanEditor({value,onClose,onSaved}:{value:ProcessPlan;onClose:()=>void;onSaved:()=>void}){
@@ -41,6 +62,8 @@ export function CookingPlanEditor({value,onClose,onSaved}:{value:ProcessPlan;onC
  const [items,setItems]=useState<PlanItem[]>(()=>value.items.length?value.items:[{id:newItemId(),name:'',weekdays:[1,2,3,4,6,0]}]);
  const [freeDays,setFreeDays]=useState(value.freeDays),[freeMin,setFreeMin]=useState(String(value.freeMin||FREE_MIN_DEFAULT)),[active,setActive]=useState(value.active);
  const set=(id:string,patch:Partial<PlanItem>)=>setItems(list=>list.map(i=>i.id===id?{...i,...patch}:i));
+ const dishes=useMenuDishes(),[picking,setPicking]=useState(false);
+ const addDishes=(names:string[])=>{setItems(list=>[...list.filter(i=>i.name.trim()),...names.map(n=>({id:newItemId(),name:n,weekdays:WEEK.filter(d=>!freeDays.includes(d))}))]);setPicking(false);};
  const save=()=>void action.run(async()=>{
   const kept=items.map(i=>({...i,name:i.name.trim(),weekdays:i.weekdays.filter(d=>!freeDays.includes(d))})).filter(i=>i.name);
   await ks({action:'ks-plan-save',expectedVersion:value.version,plan:{...value,name:name.trim(),kind,branchIds,departmentId,items:kept,freeDays,freeMin:Number(freeMin),active}});
@@ -56,12 +79,15 @@ export function CookingPlanEditor({value,onClose,onSaved}:{value:ProcessPlan;onC
   <ol className="rt-tasks ks-plan-items">{items.map((i,n)=><li key={i.id}>
    <span className="rt-num">{n+1}</span>
    <div className="ks-plan-item">
-    <label className="rt-edit"><span className="sr-only">Item name</span><input maxLength={120} value={i.name} placeholder="Item, e.g. Chicken katsu" onChange={e=>set(i.id,{name:e.target.value})}/></label>
+    <label className="rt-edit"><span className="sr-only">Item name</span><input maxLength={120} list="ks-menu-dishes" value={i.name} placeholder="Item, e.g. Chicken katsu" onChange={e=>set(i.id,{name:e.target.value})}/></label>
     <Days label={`Days ${i.name||'this item'} is made`} value={i.weekdays.filter(d=>!freeDays.includes(d))} disabled={freeDays} onChange={w=>set(i.id,{weekdays:w})}/>
    </div>
    <Button variant="quiet" aria-label={`Remove ${i.name||'item'}`} onClick={()=>setItems(list=>list.filter(x=>x.id!==i.id))}>🗑</Button>
   </li>)}</ol>
-  <Button variant="quiet" onClick={()=>setItems(list=>[...list,{id:newItemId(),name:'',weekdays:WEEK.filter(d=>!freeDays.includes(d))}])}>+ Add another item</Button>
+  <datalist id="ks-menu-dishes">{dishes.map(d=><option key={d.id} value={d.name}/>)}</datalist>
+  <div className="ks-plan-add"><Button variant="quiet" onClick={()=>setItems(list=>[...list,{id:newItemId(),name:'',weekdays:WEEK.filter(d=>!freeDays.includes(d))}])}>+ Add another item</Button>
+   {dishes.length>0&&<Button variant="quiet" onClick={()=>setPicking(true)}>+ Add from your menu</Button>}</div>
+  {picking&&<MenuPicker dishes={dishes} taken={items.map(i=>i.name)} onAdd={addDishes} onClose={()=>setPicking(false)}/>}
   <h3 className="ks-sub">Days staff choose</h3>
   <div className="ks-plan-free"><Days label="Days staff choose what they cook" value={freeDays} onChange={setFreeDays}/>
    <Field label="At least"><input type="number" min={1} max={20} value={freeMin} onChange={e=>setFreeMin(e.target.value)}/></Field></div>

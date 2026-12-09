@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
 import {ks,newItemId,type KitchenSetupData} from './kitchenApi';
-import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type Frequency,type KitchenRecord} from '../../shared/kitchen-safety';
+import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type FormGroup,type Frequency,type KitchenRecord} from '../../shared/kitchen-safety';
 import {TaskListEditor,type SourceFile} from './KitchenRoutineEdit';
 import {blankChecklist,scheduleText} from './KitchenSetup';
 import type {Recording} from './KitchenPages';
@@ -49,10 +49,14 @@ export function ChecklistsPage({branchId,setup,onRecord,onChanged}:{branchId:str
  </div>;
 }
 
-function NewChecklist({branchId,initial,onClose,onNext}:{branchId:string;initial:Exclude<Tab,'NONE'>;onClose:()=>void;onNext:(c:Checklist,title:string)=>void}){
+/** The checklist type a new list gets when it is added from a HACCP forms section (stage 4). */
+const groupKind=(g?:FormGroup):ChecklistKind=>g==='Cleaning schedules'?'CLEANING':'OTHER';
+const inGroup=(g?:FormGroup)=>g?{formGroup:g}:{};
+
+export function NewChecklist({branchId,initial,group,onClose,onNext}:{branchId:string;initial:Exclude<Tab,'NONE'>;group?:FormGroup;onClose:()=>void;onNext:(c:Checklist,title:string)=>void}){
  const [name,setName]=useState(''),[freq,setFreq]=useState<Exclude<Tab,'NONE'>>(initial);
- return <Modal title="New checklist" className="ks-form-page lf-form" onClose={onClose}><form onSubmit={e=>{e.preventDefault();
-   onNext({...blankChecklist(branchId),name:name.trim(),kind:'OTHER',schedule:defaultSchedule(freq),items:[]},`Add your ${TAB_LABEL[freq].toLowerCase()} checklist tasks`);}}>
+ return <Modal title={group?`New form: ${group}`:'New checklist'} className="ks-form-page lf-form" onClose={onClose}><form onSubmit={e=>{e.preventDefault();
+   onNext({...blankChecklist(branchId),...inGroup(group),name:name.trim(),kind:groupKind(group),schedule:defaultSchedule(freq),items:[]},`Add your ${TAB_LABEL[freq].toLowerCase()} checklist tasks`);}}>
   <p className="rt-big-icon" aria-hidden="true">📋</p>
   <Field label="Checklist name" hint={`${name.length}/50`}><input required autoFocus maxLength={50} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Toilet cleaning"/></Field>
   <Field label="How often"><select value={freq} onChange={e=>setFreq(e.target.value as Exclude<Tab,'NONE'>)}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></Field>
@@ -70,10 +74,10 @@ const readFile=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new F
  * its own name (never labelled an H&T form), the manager checks the name, how often and every task, then saves.
  * "Type the tasks myself" skips AI and still keeps the original file.
  */
-function UploadForm({branchId,onClose,onNext}:{branchId:string;onClose:()=>void;onNext:(c:Checklist,file:SourceFile)=>void}){
+export function UploadForm({branchId,group,onClose,onNext}:{branchId:string;group?:FormGroup;onClose:()=>void;onNext:(c:Checklist,file:SourceFile)=>void}){
  const action=useAction();
  const [file,setFile]=useState<SourceFile|null>(null),[draft,setDraft]=useState<FormDraft|null>(null);
- const [name,setName]=useState(''),[freq,setFreq]=useState<Frequency>('DAILY'),[kind,setKind]=useState<ChecklistKind>('OTHER');
+ const [name,setName]=useState(''),[freq,setFreq]=useState<Frequency>('DAILY'),[kind,setKind]=useState<ChecklistKind>(groupKind(group));
  const choose=(f?:File)=>void action.run(async()=>{
   setFile(null);setDraft(null);
   if(!f)return;
@@ -91,9 +95,9 @@ function UploadForm({branchId,onClose,onNext}:{branchId:string;onClose:()=>void;
   if(!file||!name.trim())return;
   const items=fromAi&&draft?draft.items.map(i=>({id:newItemId(),section:i.section,label:i.label,answer:i.answer,required:true,expected:i.expected,draftMin:null,draftMax:null,supplement:false})):[];
   const schedule=freq==='NONE'?emptySchedule():defaultSchedule(freq);
-  onNext({...blankChecklist(branchId),name:name.trim(),kind,schedule,items},file);
+  onNext({...blankChecklist(branchId),...inGroup(group),name:name.trim(),kind,schedule,items},file);
  };
- return <Modal title="Upload a form" className="ks-form-page lf-form" onClose={onClose}>
+ return <Modal title={group?`Upload a form: ${group}`:'Upload a form'} className="ks-form-page lf-form" onClose={onClose}>
   <p className="h-muted">Upload a form you already use (PDF, JPG or PNG, up to 700 KB). AI reads its checks into a new HTOS checklist with your own name for it. You check everything before it is saved. Limits and HACCP approval are never set by AI.</p>
   <Field label="Your form"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>choose(e.target.files?.[0])}/></Field>
   {file&&!draft&&<div className="h-actions"><Button onClick={read} busy={action.busy}>Read with AI</Button><Button variant="secondary" onClick={()=>next(false)} disabled={!name.trim()}>Type the tasks myself</Button></div>}

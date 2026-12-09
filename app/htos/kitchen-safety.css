@@ -352,3 +352,12 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-condition{margin:4px 0 10px}
 .lf-chips label.on.bad{background:#fbe9e6;border-color:#c0473a;color:#8a2f22}
 .ks-photo-rules td select{min-width:220px}
+.ks-plan-add{display:flex;flex-wrap:wrap;gap:8px}
+.ks-menu-pick{max-height:52vh;overflow:auto;display:grid;gap:12px;margin:8px 0 12px}
+.ks-menu-pick fieldset{border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 12px;display:grid;gap:6px}
+.ks-menu-pick legend{font-weight:600;padding:0 4px}
+.ks-group>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ks-group>header .ks-group-actions{margin-left:auto;display:flex;gap:4px}
+.ks-cool-timer{margin:6px 0 0;font-size:13px;font-weight:600;color:#2f4a24}
+.ks-cool-timer.is-soon{color:#8a5a00}
+.ks-cool-timer.is-late,.ks-cool-timer.is-over{color:#b3261e}
