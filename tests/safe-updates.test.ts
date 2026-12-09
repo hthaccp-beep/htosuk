@@ -25,24 +25,57 @@ test('only a mounted ready Team list opts Settings into safe updating', () => {
   assert.ok(updateHold({...clean,path:'/new-order',teamListReady:true}));
   assert.ok(updateHold({...clean,path:'/unknown',teamListReady:true}));
 });
-async function workerCheck(clients: {id:string;url:string}[], sourceId='this-tab') {
-  let handler: (event:any)=>void = ()=>{};
-  let active=0, task=Promise.resolve(); const messages:any[]=[];
+async function workerCheck(clients: {id:string;url:string;navigate?:(url:string)=>Promise<unknown>}[], sourceId='this-tab', extra:Record<string,unknown>={}) {
+  const handlers: Record<string,(event:any)=>void> = {};
+  let active=0, claims=0, task=Promise.resolve(); const messages:any[]=[];
   vm.runInNewContext(readFileSync(new URL('../public/htos-update-guard.js',import.meta.url),'utf8'),{
-    self:{addEventListener:(_name:string,fn:any)=>handler=fn,registration:{scope:'https://test.invalid/'},
-      clients:{matchAll:async()=>clients},skipWaiting:async()=>{active++;}},
+    URL,
+    self:{addEventListener:(name:string,fn:any)=>handlers[name]=fn,registration:{scope:'https://test.invalid/'},
+      clients:{matchAll:async()=>clients,claim:async()=>{claims++;}},skipWaiting:async()=>{active++;}},
   });
-  handler({data:{type:'HTOS_SAFE_ACTIVATE',token:'sample'},source:{id:sourceId,postMessage:(value:any)=>messages.push(value)},waitUntil:(promise:Promise<void>)=>task=promise});
-  await task; return {active,messages};
+  handlers.message({data:{type:'HTOS_SAFE_ACTIVATE',token:'sample',...extra},source:{id:sourceId,postMessage:(value:any)=>messages.push(value)},waitUntil:(promise:Promise<void>)=>task=promise});
+  await task;
+  if (active) { handlers.activate({waitUntil:(promise:Promise<void>)=>task=promise}); await task; }
+  return {active,messages,claims};
 }
 test('waiting worker activates only for the requesting tab when it is the only HTOS tab', async () => {
-  assert.equal((await workerCheck([{id:'this-tab',url:'https://test.invalid/#/'}])).active,1);
+  const result = await workerCheck([{id:'this-tab',url:'https://test.invalid/#/'}]);
+  assert.equal(result.active,1); assert.equal(result.claims,0);
 });
-test('an older or busy second tab prevents activation and receives no forced reload', async () => {
+test('an automatic update is held when another window has not confirmed it is idle', async () => {
   const result=await workerCheck([{id:'this-tab',url:'https://test.invalid/#/'},{id:'old-tab',url:'https://test.invalid/#/new-order'}]);
   assert.equal(result.active,0); assert.equal(result.messages[0].type,'HTOS_UPDATE_HELD');
 });
-test('missing or mismatched requesting client cannot activate a waiting worker', async () => {
+test('an automatic update goes ahead when every open window confirmed it is idle', async () => {
+  const visited:string[]=[];
+  const result=await workerCheck([{id:'this-tab',url:'https://test.invalid/#/'},{id:'idle-tab',url:'https://test.invalid/#/orders',navigate:async url=>visited.push(url)}],'this-tab',{expected:2});
+  assert.equal(result.active,1); assert.equal(visited.length,1);
+});
+test('Update now forces every other HTOS window, including older ones, to reload on the same screen', async () => {
+  const visited:string[]=[];
+  const result=await workerCheck([
+    {id:'this-tab',url:'https://test.invalid/#/',navigate:async url=>{visited.push('self '+url);}},
+    {id:'app-window',url:'https://test.invalid/#/checks',navigate:async url=>{visited.push(url);}},
+    {id:'broken',url:'https://test.invalid/?a=1#/orders',navigate:async()=>{throw new Error('gone');}},
+    {id:'elsewhere',url:'https://other.invalid/#/',navigate:async url=>{visited.push(url);}},
+  ],'this-tab',{force:true});
+  assert.equal(result.active,1); assert.equal(result.claims,1); assert.equal(visited.length,1);
+  const url=new URL(visited[0]); assert.equal(url.hash,'#/checks'); assert.ok(url.searchParams.get('htos-reload'));
+});
+test('missing or mismatched requesting client cannot activate a waiting worker, even when forced', async () => {
   assert.equal((await workerCheck([])).active,0);
   assert.equal((await workerCheck([{id:'another-tab',url:'https://test.invalid/'}])).active,0);
+  assert.equal((await workerCheck([{id:'another-tab',url:'https://test.invalid/'}],'this-tab',{force:true})).active,0);
+});
+test('a forced update skips "Leave site?" warnings only after it starts, and the reload marker is cleaned', async () => {
+  const {installForceReloadBypass, setForcedReload, cleanReloadMarker} = await import('../shared/force-reload.ts');
+  const target = new EventTarget() as any; installForceReloadBypass(target);
+  let warned = 0; const warn = () => { warned++; };
+  target.addEventListener('beforeunload', warn);
+  target.dispatchEvent(new Event('beforeunload')); assert.equal(warned, 1);
+  setForcedReload(true); target.dispatchEvent(new Event('beforeunload')); assert.equal(warned, 1);
+  setForcedReload(false); target.removeEventListener('beforeunload', warn); target.dispatchEvent(new Event('beforeunload')); assert.equal(warned, 1);
+  let replaced = '';
+  cleanReloadMarker({href: 'https://x.invalid/?htos-reload=1&a=2#/checks'}, {state: null, replaceState: (_s: unknown, _t: string, url?: string | URL | null) => { replaced = String(url); }});
+  assert.equal(replaced, '/?a=2#/checks');
 });
