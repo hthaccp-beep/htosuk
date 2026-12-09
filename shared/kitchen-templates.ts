@@ -2,7 +2,7 @@
 // as captured in the KitchenOS validation site. They are only a starting point: a manager reviews and edits each one
 // before it is saved, and every saved checklist stays "Awaiting HACCP approval".
 // Wording is kept close to the workbook; legacy chemical directions and limits are deliberately left out.
-import type {ChecklistItem, ChecklistKind} from './kitchen-safety.ts';
+import {emptySchedule, type ChecklistItem, type ChecklistKind, type Schedule} from './kitchen-safety.ts';
 
 export interface WorkbookTemplate {
   key:string;name:string;kind:ChecklistKind;source:string;frequency:string;note:string;
@@ -27,7 +27,8 @@ export const WORKBOOK_TEMPLATES:WorkbookTemplate[] = [
       yes('Staff','Staff hygiene and clean uniform checked'),
       yes('Staff','Staff fitness process followed (no medical details recorded)'),
       yes('Kitchen','Utensils and preparation surfaces clean'),
-      yes('Kitchen','Refrigeration working and readings checked'),
+      // Fridge readings are their own AM and PM rows on Daily tasks, so they are not ticked again here (HACCP flow study, option J).
+      yes('Kitchen','Refrigeration working'),
       yes('Kitchen','Water supply and hot water working'),
       yes('Kitchen','Drainage system running freely',true),
       yes('Kitchen','Floors clean and safe'),
@@ -106,3 +107,14 @@ export function templatesNotAdded<C extends {active:boolean;templateKey?:string;
 /** Opening and closing forms link only to an opening or closing checklist of the same kind (they drive the routines); the rest link freely. */
 export const templateFitsChecklist = (t:{kind:ChecklistKind}, c:{kind:ChecklistKind}) =>
   (t.kind==='OPENING'||t.kind==='CLOSING'||c.kind==='OPENING'||c.kind==='CLOSING') ? t.kind===c.kind : true;
+
+/** The workbook's own "how often" as a schedule (option J), so an added H&T form is due on Daily tasks straight away. Change the day and time in the editor. */
+export function templateSchedule(t:WorkbookTemplate):Schedule {
+ const f=t.frequency.toLowerCase(),base={...emptySchedule(),responsibleRole:''};
+ if(t.kind==='OPENING')return {...base,frequency:'DAILY',dueFrom:'07:00',dueBy:'11:00'};
+ if(t.kind==='CLOSING')return {...base,frequency:'DAILY',dueFrom:'21:00',dueBy:'23:59'};
+ if(/daily|every/.test(f))return {...base,frequency:'DAILY',dueBy:'23:00'};
+ if(/weekly/.test(f))return {...base,frequency:'WEEKLY',weekdays:[1],dueBy:'23:00'};
+ if(/monthly/.test(f))return {...base,frequency:'MONTHLY',monthDay:1,dueBy:'23:00'};
+ return base;
+}

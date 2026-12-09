@@ -9,7 +9,7 @@ import {kitchenAlerts,deptMatches} from '../shared/kitchen-alerts.ts';
 import {verifyGithubToken} from '../server/kitchen-alerts-cron.ts';
 import {generateKeyPairSync,sign as rsaSign} from 'node:crypto';
 import {buildTasks, coolingTimer, COOLING_CHECK_MINUTES, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
-import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
+import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist, templateSchedule} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
 const NOW = '2026-12-02T10:00:00.000Z';
@@ -1177,4 +1177,54 @@ test('stage 5: the alert job only accepts a GitHub token for this repository, au
   assert.equal(await verifyGithubToken(token(good,'k2'),{now,jwks}),false);
   const t = token(good); assert.equal(await verifyGithubToken(t.slice(0,-4)+'AAAA',{now,jwks}),false);
   assert.equal(await verifyGithubToken('not.a.token',{now,jwks}),false);
+});
+
+// HACCP flow study (owner, 9 Dec 2026): each check listed once, and a record counts wherever it was made.
+test('one flow: cooking recorded anywhere with the same food name ticks the planned item', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  const plan = {id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',branchIds:[],active:true,version:1,
+    items:[{id:'ch',name:'Chicken katsu',weekdays:[3]},{id:'gy',name:'Pork gyoza',weekdays:[3]}],freeDays:[5],freeMin:2,schedule:emptySchedule(),checks:[]} as unknown as ProcessPlan;
+  const rec = (id:string,d:string,t:string,product:string,slot='',kind='COOKING') => ({id,type:'PROCESS',date:d,observedAt:at(d,t),slot,correctsRecordId:'',exception:false,process:{kind,product,reading:80}}) as unknown as KitchenRecord;
+  // Saved from "Record something not on the list" (no slot), name in a different case: ticks Chicken katsu only.
+  const wed = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('a','2026-12-02','11:00',' chicken KATSU ')],undefined,[plan]);
+  assert.deepEqual(wed.map(t=>[t.title,t.status,t.recordId]).sort(),[['Chicken katsu','DONE','a'],['Pork gyoza','DUE','']]);
+  // One record never ticks two items, a different food ticks nothing, and reheating does not count as cooking.
+  const other = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('b','2026-12-02','11:00','Beef curry'),rec('c','2026-12-02','11:10','Pork gyoza','','REHEATING')],undefined,[plan]);
+  assert.deepEqual(other.map(t=>t.status),['DUE','DUE']);
+  // Friday, staff choose: records saved anywhere count towards the minimum.
+  const fri = buildTasks('2026-12-04',at('2026-12-04','12:00'),[],[],[rec('d','2026-12-04','10:00','Salmon'),rec('e','2026-12-04','11:00','Tofu','k:cook:free')],undefined,[plan]);
+  assert.deepEqual(fri.map(t=>[t.status,t.progress]),[['DONE',{done:2,need:2}]]);
+});
+
+test('one flow: a fridge reading any time in the AM or PM part of the day ticks that check', () => {
+  const at = (t:string) => `2026-12-02T${t}:00.000Z`;
+  const fridge = {id:'f1',branchId:'b1',name:'Walk-in',kind:'FRIDGE',active:true,draftMin:0,draftMax:5,responsibleRole:'',location:'',version:1,
+    checks:[{name:'AM',dueFrom:'08:00',dueBy:'10:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]} as unknown as Equipment;
+  const rec = (id:string,t:string,slot='') => ({id,type:'TEMPERATURE',date:'2026-12-02',observedAt:at(t),slot,correctsRecordId:'',exception:false,equipment:{id:'f1'}}) as unknown as KitchenRecord;
+  // 11:15 is after the AM window but still AM: it counts (done late), and does not tick PM.
+  const day = buildTasks('2026-12-02',at('12:00'),[],[fridge],[rec('r1','11:15')]);
+  assert.deepEqual(day.map(t=>[t.title,t.status,t.recordId]),[['Walk-in · PM','UPCOMING',''],['Walk-in · AM','DONE_LATE','r1']]);
+  // An old check name in the slot (before AM/PM) still counts by time of day.
+  assert.deepEqual(buildTasks('2026-12-02',at('20:00'),[],[fridge],[rec('r2','18:00','e:f1:Afternoon')]).find(t=>t.slot==='e:f1:PM')?.status,'DONE');
+  // A slotted AM reading is never used for PM.
+  assert.deepEqual(buildTasks('2026-12-02',at('20:00'),[],[fridge],[rec('r3','09:00','e:f1:AM')]).map(t=>[t.slot,t.status]).sort(),[['e:f1:AM','DONE'],['e:f1:PM','OVERDUE']]);
+});
+
+test('one flow: pH meters are equipment with no daily reading; H&T forms keep their workbook schedule', async () => {
+  const meter = {id:'m1',branchId:'b1',name:'pH meter 1',kind:'PH_METER',active:true,draftMin:null,draftMax:null,responsibleRole:'',location:'',version:1,checks:[{name:'AM',dueFrom:'08:00',dueBy:'10:00'}]} as unknown as Equipment;
+  assert.deepEqual(buildTasks('2026-12-02','2026-12-02T09:00:00.000Z',[],[meter],[]),[]);
+  const {run} = fixture();
+  const saved = await run('owner',{action:'ks-equipment-save',expectedVersion:0,equipment:{id:'m2',branchId:'b1',name:'pH meter 2',kind:'PH_METER',draftMin:4,checks:[{name:'AM',dueFrom:'08:00',dueBy:'10:00'}]}});
+  assert.equal(saved.equipment.kind,'PH_METER');
+  assert.deepEqual([saved.equipment.checks,saved.equipment.draftMin],[[],null]);
+  const by = (key:string) => templateSchedule(WORKBOOK_TEMPLATES.find(t=>t.key===key)!);
+  assert.deepEqual([by('opening').frequency,by('closing').frequency,by('self-audit').frequency],['DAILY','DAILY','NONE']);
+  for (const t of WORKBOOK_TEMPLATES.filter(t=>t.kind==='CLEANING')) {
+    const s = templateSchedule(t);
+    assert.equal(s.frequency, /weekly/i.test(t.frequency)?'WEEKLY':/monthly/i.test(t.frequency)?'MONTHLY':'DAILY', t.name);
+    if (s.frequency==='WEEKLY') assert.deepEqual(s.weekdays,[1]);
+    if (s.frequency==='MONTHLY') assert.equal(s.monthDay,1);
+  }
+  // Fridge readings are their own rows, so the opening checklist no longer asks for them again.
+  assert.ok(!WORKBOOK_TEMPLATES.find(t=>t.key==='opening')!.items.some(i=>/readings/i.test(i.label)));
 });

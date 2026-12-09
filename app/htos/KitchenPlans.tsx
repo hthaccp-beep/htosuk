@@ -113,7 +113,7 @@ export function RoutinePlanEditor({value,onClose,onSaved}:{value:ProcessPlan;onC
  return <Modal title={value.version?`Edit ${value.name}`:'New scheduled routine'} wide className="ks-form-page lf-form" onClose={onClose}>
   <div className="h-form-grid">
    <Field label="Name"><input required maxLength={80} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Thermometer calibration"/></Field>
-   <Field label="Record"><select value={kind} onChange={e=>setKind(e.target.value as ProcessKind)}>{ROUTINE_KINDS.map(k=><option key={k} value={k}>{routineLabels[k]}</option>)}</select></Field>
+   <Field label="Record"><select value={kind} onChange={e=>setKind(e.target.value as ProcessKind)}>{ROUTINE_KINDS.filter(k=>k==='RICE_PH'||k===value.kind).map(k=><option key={k} value={k}>{routineLabels[k]}</option>)}</select></Field>
    <Field label="How often"><select value={schedule.frequency} onChange={e=>setSchedule(s=>({...s,frequency:e.target.value as any,weekdays:e.target.value==='WEEKLY'?(s.weekdays.length?s.weekdays:[1]):[],monthDay:e.target.value==='MONTHLY'?(s.monthDay||1):null}))}>
     <option value="DAILY">Every day</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></Field>
    {schedule.frequency==='MONTHLY'&&<Field label="Day of the month"><input type="number" min={1} max={31} value={schedule.monthDay||1} onChange={e=>setSchedule(s=>({...s,monthDay:Number(e.target.value)}))}/></Field>}
@@ -145,8 +145,9 @@ export function PlansPanel({branchId,setup,onChanged}:{branchId:string;setup:Kit
  const depts=useDepartments(),inDept=(id:string|undefined)=>!depts.filter||deptOf(id,depts.list)===depts.filter;
  const [editing,setEditing]=useState<ProcessPlan|null>(null),add=useAction();
  const plans=(setup.plans||[]).filter(p=>inDept(p.departmentId));
- const cooking=plans.filter(p=>p.use==='COOKING'),routines=plans.filter(p=>p.use==='ROUTINE');
- const missing=suggestedRoutines(branchId,depts.list).filter(s=>!(setup.plans||[]).some(p=>p.use==='ROUTINE'&&p.kind===s.kind));
+ // Calibration is set on each probe or pH meter in Equipment (one-flow change, 9 Dec 2026), so it is not listed here twice.
+ const cooking=plans.filter(p=>p.use==='COOKING'),routines=plans.filter(p=>p.use==='ROUTINE'&&p.kind==='RICE_PH');
+ const missing=suggestedRoutines(branchId,depts.list).filter(s=>s.kind==='RICE_PH'&&!(setup.plans||[]).some(p=>p.use==='ROUTINE'&&p.kind===s.kind));
  const addSuggested=()=>void add.run(async()=>{for(const p of missing)await ks({action:'ks-plan-save',expectedVersion:0,plan:p});onChanged();},'Added.');
  const done=()=>{setEditing(null);onChanged();};
  return <>
@@ -158,12 +159,12 @@ export function PlansPanel({branchId,setup,onChanged}:{branchId:string;setup:Kit
     <td>{p.freeDays.length?`${daysText(p.freeDays)}, at least ${p.freeMin}`:'—'}</td>
     <td className="number"><Button variant="quiet" onClick={()=>setEditing(p)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No cooking methods yet.</p>}
   </Panel>
-  <Panel title="Scheduled routines" subtitle="Calibration and rice pH as due tasks. Monthly ones show under Monthly task on their date."
-   action={<div className="h-actions">{missing.length>0&&<Button variant="secondary" busy={add.busy} onClick={addSuggested}>Add {missing.map(m=>m.name.toLowerCase()).join(', ')}</Button>}<Button onClick={()=>setEditing(blankPlan('ROUTINE',branchId,newItemDept(depts)))}>Add routine</Button></div>}>
+  <Panel title="Sushi rice pH" subtitle="Rice pH and temperature as AM and PM due tasks. Probe and pH meter calibration are set on each item in Equipment."
+   action={<div className="h-actions">{missing.length>0&&<Button variant="secondary" busy={add.busy} onClick={addSuggested}>Add {missing.map(m=>m.name.toLowerCase()).join(', ')}</Button>}<Button onClick={()=>setEditing({...blankPlan('ROUTINE',branchId,newItemDept(depts)),name:'Rice pH',kind:'RICE_PH',schedule:{...emptySchedule(),frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]})}>Add rice pH</Button></div>}>
    {add.feedback}
    {routines.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Routine</th><th>When</th><th/></tr></thead><tbody>{routines.map(p=><tr key={p.id}>
     <td><strong>{p.name}</strong> <DeptTag id={p.departmentId}/><small>{routineLabels[p.kind]}</small>{!p.active&&<Tag>Not in use</Tag>}</td><td>{routineWhen(p)}</td>
-    <td className="number"><Button variant="quiet" onClick={()=>setEditing(p)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No scheduled routines yet.</p>}
+    <td className="number"><Button variant="quiet" onClick={()=>setEditing(p)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No rice pH checks yet.</p>}
   </Panel>
   {editing?.use==='COOKING'&&<CookingPlanEditor value={editing} onClose={()=>setEditing(null)} onSaved={done}/>}
   {editing?.use==='ROUTINE'&&<RoutinePlanEditor value={editing} onClose={()=>setEditing(null)} onSaved={done}/>}

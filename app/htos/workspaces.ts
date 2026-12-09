@@ -21,21 +21,23 @@ export const WORKSPACES: Record<WorkspaceId, WorkspaceInfo> = {
 export const WORKSPACE_ORDER: WorkspaceId[] = ['orders', 'kitchen', 'menu'];
 
 // HACCP sections. They used to be a row of tabs; now they are the workspace menu.
-export interface KitchenSection {id: string; label: string; group: 'routines'|'intelligence'|'manager'; permission?: string; online?: boolean}
-/** Owner, 5 Dec 2026: the menu follows Leafe's order (routines first, starting with setup), in HTOS's own look and words. */
-export const KITCHEN_GROUPS = {routines:'Routines', intelligence:'Intelligence', manager:'Manager'} as const;
+/** hidden: still opens from an old link or bookmark, but is not in the menu (HACCP flow study, 9 Dec 2026). */
+export interface KitchenSection {id: string; label: string; group: 'routines'|'intelligence'|'manager'; permission?: string; online?: boolean; hidden?: boolean}
+export const KITCHEN_GROUPS = {routines:'Today', intelligence:'Intelligence', manager:'Manager'} as const;
+/**
+ * One flow (owner, 9 Dec 2026, HACCP flow study): staff do every check on Daily tasks, managers set everything up in
+ * HACCP setup. The older ways in (Getting started, Cooking & reheating, Cooling, Checklists, More routines, HACCP forms,
+ * Deliveries) are hidden from the menu so each check is listed once; their links still open.
+ */
 export const KITCHEN_SECTIONS: KitchenSection[] = [
-  // Setup comes first: fridges, checklists, first record, invite your team.
-  {id:'start', label:'Getting started', group:'routines', online:true},
   {id:'today', label:'Daily tasks', group:'routines'},
-  // Leafe keeps Cooking and Cooling as two separate pages (owner, 5 Dec 2026).
-  {id:'cooking', label:'Cooking & reheating', group:'routines'},
-  {id:'cooling', label:'Cooling', group:'routines', online:true},
-  // Leafe-style checklists: Daily, Weekly, Monthly and New checklist (owner, 5 Dec 2026).
-  {id:'checklists', label:'Checklists', group:'routines'},
-  {id:'record', label:'More routines', group:'routines'},
-  {id:'forms', label:'HACCP forms', group:'routines'},
-  {id:'deliveries', label:'Deliveries', group:'routines', online:true},
+  {id:'start', label:'Getting started', group:'routines', online:true, hidden:true},
+  {id:'cooking', label:'Cooking & reheating', group:'routines', hidden:true},
+  {id:'cooling', label:'Cooling', group:'routines', online:true, hidden:true},
+  {id:'checklists', label:'Checklists', group:'routines', hidden:true},
+  {id:'record', label:'More routines', group:'routines', hidden:true},
+  {id:'forms', label:'HACCP forms', group:'routines', hidden:true},
+  {id:'deliveries', label:'Deliveries', group:'routines', online:true, hidden:true},
   {id:'allergens', label:'Menu allergens', group:'intelligence', online:true},
   // Waste moved here from Orders (owner, 3 Dec 2026). Uses the Stock & Waste permissions and server actions.
   {id:'waste', label:'Waste log', group:'intelligence', permission:'view_stock', online:true},
@@ -43,7 +45,7 @@ export const KITCHEN_SECTIONS: KitchenSection[] = [
   {id:'records', label:'Records & reports', group:'manager', online:true},
   {id:'actions', label:'Corrective actions', group:'manager', online:true},
   {id:'documents', label:'Documents', group:'manager', online:true},
-  {id:'setup', label:'Branch settings', group:'manager', permission:'manage_kitchen_safety', online:true},
+  {id:'setup', label:'HACCP setup', group:'manager', permission:'manage_kitchen_safety', online:true},
   // EHO report (owner, 5 Dec 2026, after the ukfoodsafety.app study): one page for an inspector visit.
   {id:'eho', label:'EHO report', group:'manager', permission:'review_kitchen_records', online:true},
   {id:'pack', label:'Inspection pack', group:'manager', permission:'review_kitchen_records', online:true},

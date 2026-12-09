@@ -35,9 +35,10 @@ export function HaccpManual({go,onRecord,canRecord,hasProbe,setup,branchId='',br
 
  const openLink=(l:ManualFormLink)=>{
   const process:Partial<Record<ManualFormLink,'COOKING'|'REHEATING'|'HOT_HOLDING'|'RICE_PH'|'PROBE_CALIBRATION'|'PH_CALIBRATION'|'PARASITE_FREEZE'>>={cooking:'COOKING',reheating:'REHEATING','hot-holding':'HOT_HOLDING',rice:'RICE_PH',probe:'PROBE_CALIBRATION','ph-meter':'PH_CALIBRATION',parasite:'PARASITE_FREEZE'};
-  const tab:Partial<Record<ManualFormLink,string>>={delivery:'deliveries',fridge:'record',cooling:'cooling',opening:'forms',closing:'forms',cleaning:'forms','self-audit':'forms',allergens:'allergens',documents:'documents'};
+  // Staff do every check on Daily tasks (one-flow change, 9 Dec 2026).
+  const tab:Partial<Record<ManualFormLink,string>>={delivery:'deliveries',fridge:'today',cooling:'today',opening:'today',closing:'today',cleaning:'today','self-audit':'today',allergens:'allergens',documents:'documents'};
   const kind=process[l];
-  if(kind)onRecord({kind:'PROCESS',mode:{kind}});else go({tab:tab[l]||'forms'});
+  if(kind)onRecord({kind:'PROCESS',mode:{kind}});else go({tab:tab[l]||'today'});
  };
  const linkDisabled=(l:ManualFormLink)=>['cooking','reheating','hot-holding','rice','probe','ph-meter','parasite'].includes(l)&&(!canRecord||l==='probe'&&!hasProbe);
 
@@ -218,7 +219,7 @@ function ApprovePage({page,onClose,onSaved}:{page:ManualPage;onClose:()=>void;on
    :<><p className="h-muted">This page has never been approved, so all of it is new. Read the whole page below.</p><div className="ks-approve-body"><ManualText text={page.body}/></div></>}
   <CcpTable rows={page.ccps||[]}/>
   {open.length>0&&<div className="h-notice" role="status">{open.length} suggested update{open.length===1?' is':'s are'} still to do on this page. Approve only if you are happy with the page as it is.</div>}
-  <p className="h-muted">Approving the page does not set or approve the limits used by the record forms. Set those in Branch settings, and use Limits check to compare them.</p>
+  <p className="h-muted">Approving the page does not set or approve the limits used by the record forms. Set those in HACCP setup › Rules and alerts, and use Limits check to compare them.</p>
   <Field label="Next review date"><input type="date" required value={reviewDue} onChange={e=>setReviewDue(e.target.value)}/></Field>
   {action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Approve version {page.version}</Button></div>
@@ -315,7 +316,7 @@ function LimitsCheck({pages,setup,branchName,onOpen,onClose}:{pages:ManualPage[]
    {open===r.key&&<tr className="ks-limits-where"><td colSpan={5}><ul>{r.mentions.map((m,i)=><li key={i}><strong>{show(m.value,r.unit)}</strong> on <button type="button" className="ks-inline-link" onClick={()=>onOpen(m.pageId)}>{m.pageTitle}</button>: “{m.snippet}”</li>)}</ul></td></tr>}
    </React.Fragment>)}</tbody>
   </table></div>
-  <p className="h-muted">Numbers are found by reading the page text, so check each one. Change the manual with Edit page, and the form limits in Branch settings. Both still need approval.</p>
+  <p className="h-muted">Numbers are found by reading the page text, so check each one. Change the manual with Edit page, and the form limits in HACCP setup. Both still need approval.</p>
   <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>Close</Button></div>
  </Modal>;
 }
