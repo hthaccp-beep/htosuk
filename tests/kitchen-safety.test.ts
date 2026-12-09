@@ -4,7 +4,7 @@ import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders} from '../server/kitchen-reminders.ts';
-import {buildTasks, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {buildTasks, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -323,6 +323,66 @@ test('a weekly task missed on its day is carried onto the next days list (server
   assert.deepEqual(after.tasks.map((t:any)=>t.status),['DONE_LATE']);
   const week = await f.run('manager',{action:'ks-missed',branchId:'b1'});
   assert.deepEqual(week.days.find((d:any)=>d.date==='2026-11-30').missed,[]);
+});
+
+test('stage 2: cooking items per weekday, staff choose days, not made today, missed at closing', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  const week = Array.from({length:7},()=>({closed:false,open:'08:00',close:'22:00'}));
+  const plan = {id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',branchIds:[],departmentId:'dept_kitchen',active:true,version:1,
+    items:[{id:'ch',name:'Chicken katsu',weekdays:[1,3]},{id:'pk',name:'Pork belly',weekdays:[2]}],freeDays:[5],freeMin:3,schedule:emptySchedule(),checks:[]} as unknown as ProcessPlan;
+  const rec = (id:string,d:string,t:string,slot:string,extra:any={}) => ({id,type:'PROCESS',date:d,observedAt:at(d,t),slot,correctsRecordId:'',exception:false,process:{kind:'COOKING',product:'x',reading:80,...extra}}) as unknown as KitchenRecord;
+  // Wednesday 2 Dec: only Chicken katsu, due by closing.
+  const wed = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[],{openingHours:week},[plan]);
+  assert.deepEqual(wed.map(t=>[t.title,t.status,t.period,t.product,t.departmentId]),[['Chicken katsu','DUE','COOKING','Chicken katsu','dept_kitchen']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','22:30'),[],[],[],{openingHours:week},[plan]).map(t=>t.status),['MISSED']);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('r1','2026-12-02','11:00','k:cook:ch')],{openingHours:week},[plan]).map(t=>t.status),['DONE']);
+  const notMade = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('r1','2026-12-02','11:00','k:cook:ch',{reading:null,notMade:'Sold out'})],{openingHours:week},[plan]);
+  assert.deepEqual(notMade.map(t=>[t.status,t.notMade]),[['DONE','Sold out']]);
+  // Friday 4 Dec: staff choose, at least 3.
+  const two = [rec('a','2026-12-04','10:00','k:cook:free'),rec('b','2026-12-04','11:00','k:cook:free')];
+  const fri = buildTasks('2026-12-04',at('2026-12-04','12:00'),[],[],two,{openingHours:week},[plan]);
+  assert.deepEqual(fri.map(t=>[t.title,t.status,t.progress]),[['Cooking: staff choose (at least 3)','DUE',{done:2,need:3}]]);
+  assert.deepEqual(buildTasks('2026-12-04',at('2026-12-04','23:00'),[],[],two,{openingHours:week},[plan]).map(t=>t.status),['MISSED']);
+  const three = [...two,rec('c','2026-12-04','12:00','k:cook:free')];
+  assert.deepEqual(buildTasks('2026-12-04',at('2026-12-04','13:00'),[],[],three,{openingHours:week},[plan]).map(t=>[t.status,t.recordId]),[['DONE','c']]);
+});
+
+test('stage 2: monthly calibration and rice pH AM and PM are due tasks', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  const calib = {id:'th',use:'ROUTINE',name:'Thermometer calibration',kind:'PROBE_CALIBRATION',branchIds:[],active:true,version:1,items:[],freeDays:[],freeMin:3,
+    schedule:{...emptySchedule(),frequency:'MONTHLY',monthDay:1},checks:[{name:'Check',dueFrom:'',dueBy:'23:00'}]} as unknown as ProcessPlan;
+  const rice = {id:'rice',use:'ROUTINE',name:'Rice pH',kind:'RICE_PH',branchIds:[],departmentId:'dept_sushi',active:true,version:1,items:[],freeDays:[],freeMin:3,
+    schedule:{...emptySchedule(),frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]} as unknown as ProcessPlan;
+  const rec = (id:string,d:string,t:string,kind:string,slot='',extra:any={}) => ({id,type:'PROCESS',date:d,observedAt:at(d,t),slot,correctsRecordId:'',exception:false,process:{kind,...extra}}) as unknown as KitchenRecord;
+  // Tuesday 1 Dec: calibration is a monthly task; on Wednesday it is carried over.
+  assert.deepEqual(buildTasks('2026-12-01',at('2026-12-01','09:00'),[],[],[],undefined,[calib]).map(t=>[t.title,t.status,t.period,t.processKind]),[['Thermometer calibration','DUE','MONTHLY','PROBE_CALIBRATION']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[],[],undefined,[calib]).map(t=>[t.status,t.carryDay]),[['OVERDUE',1]]);
+  // A calibration recorded from More routines on Wednesday counts: 1 Dec done late.
+  const late = [rec('p1','2026-12-02','10:00','PROBE_CALIBRATION')];
+  assert.deepEqual(buildTasks('2026-12-01',at('2026-12-02','11:00'),[],[],late,undefined,[calib]).map(t=>t.status),['DONE_LATE']);
+  // Rice pH: AM and PM; an AM reading from More routines (session AM) fills the AM line only.
+  const day = buildTasks('2026-12-02',at('2026-12-02','12:30'),[],[],[rec('x','2026-12-02','11:00','RICE_PH','',{session:'AM'})],undefined,[rice]);
+  assert.deepEqual(day.map(t=>[t.title,t.status,t.period,t.session]).sort(),[['Rice pH · AM','DONE','AM','AM'],['Rice pH · PM','UPCOMING','PM','PM']]);
+});
+
+test('stage 2: managers save cooking methods and routines; staff mark an item not made (server)', async () => {
+  const f = fixture();
+  const plan = {id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',branchIds:['b1'],items:[{id:'ch',name:'Chicken katsu',weekdays:[3,5]}],freeDays:[5],freeMin:3};
+  await assert.rejects(f.run('cook',{action:'ks-plan-save',expectedVersion:0,plan}),/access/);
+  const saved = await f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan});
+  assert.deepEqual(saved.plan.items[0].weekdays,[3], 'a staff choose day is taken off the item days');
+  await assert.rejects(f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan:{...plan,id:'bad',kind:'RICE_PH'}}),/cooking, reheating/);
+  await f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan:{id:'rice',use:'ROUTINE',name:'Rice pH',kind:'RICE_PH',branchIds:['b1'],schedule:{frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]}});
+  const setup = await f.run('cook',{action:'ks-setup',branchId:'b1'});
+  assert.deepEqual(setup.plans.map((p:any)=>p.name),['Cooking','Rice pH']);
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  const katsu = today.tasks.find((t:any)=>t.title==='Chicken katsu');
+  assert.equal(katsu.status,'DUE');
+  await assert.rejects(f.run('cook',{action:'ks-record',requestId:'nm0',record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process:{kind:'COOKING',product:'Chicken katsu',notMade:'Sold out'}}}),/today’s cooking list/);
+  await f.run('cook',{action:'ks-record',requestId:'nm1',record:{type:'PROCESS',branchId:'b1',observedAt:NOW,slot:katsu.slot,process:{kind:'COOKING',product:'Chicken katsu',notMade:'Sold out'}}});
+  const after = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(after.tasks.filter((t:any)=>t.period==='COOKING').map((t:any)=>[t.status,t.notMade]),[['DONE','Sold out']]);
+  assert.deepEqual(after.tasks.filter((t:any)=>t.processKind==='RICE_PH').map((t:any)=>t.title).sort(),['Rice pH · AM','Rice pH · PM']);
 });
 
 test('only the owner or GM can grant Kitchen Safety review or setup', () => {

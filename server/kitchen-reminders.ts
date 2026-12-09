@@ -1,6 +1,6 @@
 import type {Firestore} from 'firebase-admin/firestore';
 import {branchSmtpConfig,type Mail,type SmtpConfig} from './email-service.ts';
-import {AWAITING_HACCP,CARRY_DAYS,addDays,branchDay,buildTasks,londonDate,type ReminderSettings,type Checklist,type CorrectiveAction,type CoolingBatch,type Equipment,type KitchenRecord,type Task} from '../shared/kitchen-safety.ts';
+import {AWAITING_HACCP,CARRY_DAYS,addDays,branchDay,buildTasks,londonDate,type ReminderSettings,type Checklist,type CorrectiveAction,type CoolingBatch,type Equipment,type KitchenRecord,type Task,type ProcessPlan} from '../shared/kitchen-safety.ts';
 
 /** Daily Kitchen Safety email: once per branch per UK day, only to the addresses a manager saved, and only when something needs attention. */
 export interface ReminderDeps {
@@ -44,12 +44,14 @@ export async function reminderSummary(db:Firestore, branchId:string, now:string)
     const checklists = (await tx.get(db.collection('ks_checklists').limit(200))).docs.map(d=>({...d.data(),id:d.id}) as Checklist).filter(c=>!c.branchIds.length||c.branchIds.includes(branchId));
     const equipment = (await tx.get(db.collection('ks_equipment').where('branchId','==',branchId).limit(200))).docs.map(d=>({...d.data(),id:d.id}) as Equipment);
     // The days before today too, when weekly or monthly lists can be carried over onto today.
-    const long = checklists.some(c=>c.active&&(c.schedule.frequency==='WEEKLY'||c.schedule.frequency==='MONTHLY'));
+    const plans = (await tx.get(db.collection('ks_process_plans').limit(300))).docs.map(d=>({...d.data(),id:d.id}) as ProcessPlan).filter(p=>!p.branchIds.length||p.branchIds.includes(branchId));
+    const longSchedule = (s:{frequency:string}) => s.frequency==='WEEKLY'||s.frequency==='MONTHLY';
+    const long = checklists.some(c=>c.active&&longSchedule(c.schedule)) || plans.some(p=>p.active&&p.use==='ROUTINE'&&longSchedule(p.schedule));
     const days = long?Array.from({length:CARRY_DAYS+1},(_,i)=>addDays(date,i-CARRY_DAYS)):[date];
     const records = (await tx.get(db.collection('ks_records').where('branchId','==',branchId).where('date','in',days).limit(2000))).docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord);
     const actions = (await tx.get(db.collection('ks_actions').where('branchId','==',branchId).where('status','==','OPEN').limit(100))).docs.map(d=>({...d.data(),id:d.id}) as CorrectiveAction);
     const cooling = (await tx.get(db.collection('ks_cooling').where('branchId','==',branchId).where('status','==','ACTIVE').limit(50))).docs.map(d=>({...d.data(),id:d.id}) as CoolingBatch);
-    const tasks = buildTasks(date,now,checklists,equipment,records,branchDay(branch));
+    const tasks = buildTasks(date,now,checklists,equipment,records,branchDay(branch),plans);
     return {branchId,branchName:String(branch.name||branchId),date,overdue:tasks.filter(t=>t.status==='OVERDUE'),later:tasks.filter(t=>t.status==='UPCOMING'||t.status==='DUE'),
       late:tasks.filter(t=>t.status==='DONE_LATE').length,actions:actions.sort((a,b)=>a.openedAt.localeCompare(b.openedAt)),cooling};
   });

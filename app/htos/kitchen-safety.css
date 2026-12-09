@@ -331,3 +331,15 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-dept-filter{margin-top:4px}
 .ks-dept-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--forest);background:#e8efe1;border-radius:999px;padding:2px 8px;vertical-align:middle}
 .rt-fridge select{min-height:40px;border:1px solid #cfd8c5;border-radius:10px;padding:0 8px;font:inherit}
+
+/* Stage 2: cooking methods, items per weekday and scheduled routines */
+.ks-sub{font-size:15px;margin:18px 0 6px}
+.ks-plan-item{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:0}
+.ks-plan-item .rt-edit{flex:1 1 200px}
+.ks-days{flex-wrap:wrap}
+.ks-days button{min-width:44px}
+.ks-days button:disabled{opacity:.35;cursor:not-allowed}
+.ks-plan-free{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:16px}
+.ks-plan-free .h-field{width:110px}
+.ks-plan-check{flex:1}
+.ks-open.ks-notmade{background:transparent;border-style:dashed}

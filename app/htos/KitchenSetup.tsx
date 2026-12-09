@@ -3,6 +3,7 @@ import {useAppStore} from '../../store';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,newItemId,numberOrNull,ukDateTime} from './kitchenApi';
 import {CopyChecklist} from './KitchenBranches';
+import {PlansPanel} from './KitchenPlans';
 import {DepartmentFilter,DepartmentPicker,DeptTag,deptOf,newItemDept,useDepartments} from './KitchenDepartments';
 import {useRoleName,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,answerTypes,checklistKinds,emptySchedule,equipmentKinds,frequencies,limitLabel,weekdayNames,
@@ -46,6 +47,7 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
     <td>v{c.version}<small>{ukDateTime(c.updatedAt)} · {c.updatedByName}</small></td>
     <td className="number"><Button variant="quiet" onClick={()=>setHistory(c)}>History</Button>{c.active&&c.branchIds.length>0&&<Button variant="quiet" onClick={()=>setCopying(c)}>Copy</Button>}<Button variant="quiet" onClick={()=>setChecklist(c)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No checklists yet. Add opening and closing checks to start.</p>}
   </Panel>
+  <PlansPanel branchId={branchId} setup={setup} onChanged={onChanged}/>
   <DeliveryLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <ProcessLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>

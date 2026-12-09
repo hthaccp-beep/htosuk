@@ -198,6 +198,8 @@ export function OfflineQueueBanner(){
  </div>;
 }
 
+/** Opened from a Daily tasks line (stage 2): the task's slot, the planned food, the rice session, or the items staff may pick from. */
+type PlanTask = {slot:string;product?:string;session?:Session;choices?:string[]};
 type ProcessMode = {kind:Exclude<ProcessKind,'COOLING'>}|{kind:'COOLING';step:'START'}|{kind:'COOLING';step:'CHECK'|'FINAL';batch:CoolingBatch};
 /** Dial range, starting value and draft limits for each kind of food reading. */
 function dialFor(kind:ProcessKind,L:ProcessLimits){
@@ -213,16 +215,16 @@ function dialFor(kind:ProcessKind,L:ProcessLimits){
   default:return {lo:-5,hi:100,start:20,min:null,max:null,label:'Food temperature',limit:'No draft limit set'};
  }
 }
-export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSaved}:{branchId:string;mode:ProcessMode;probes:Equipment[];limits:ProcessLimits;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
+export function ProcessForm({branchId,mode,probes,limits,correcting,plan,onClose,onSaved}:{branchId:string;mode:ProcessMode;probes:Equipment[];limits:ProcessLimits;correcting?:KitchenRecord;plan?:PlanTask;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const batch=mode.kind==='COOLING'&&mode.step!=='START'?mode.batch:null;
- const [product,setProduct]=useState(correcting?.process?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
+ const [product,setProduct]=useState(correcting?.process?.product||plan?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
  const [probeId,setProbe]=useState(correcting?.process?.probeId||''),[value,setValue]=useState(''),[value2,setValue2]=useState('');
- const [session,setSession]=useState<Session|''>(correcting?.process?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
+ const [session,setSession]=useState<Session|''>(correcting?.process?.session||plan?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
  const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING',phcal=mode.kind==='PH_CALIBRATION',parasite=mode.kind==='PARASITE_FREEZE';
  const [startedAt,setStartedAt]=useState(''),[evidence,setEvidence]=useState('');
  // Cooking, reheating and every cooling reading record the temperature and its time on the same screen (owner, 5 Dec 2026).
- const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING';
+ const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING'||!!plan&&(mode.kind==='HOT_HOLDING'||mode.kind==='COLD_HOLDING');
  const inHouse=parasite&&method==='FROZEN_IN_HOUSE';
  const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
@@ -251,7 +253,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   const process=mode.kind==='COOLING'?{kind:'COOLING',step:mode.step,coolingId:batch?.id,expectedVersion:batch?.version,product,batch:batchNo,method,probeId,reading:n}:rice?{kind:'RICE_PH',batch:batchNo,session,acidifiedAt:acidified?toIso(acidified):'',method,calibrationRef,probeId,reading:n,reading2:n2}
    :probe?{kind:mode.kind,probeId,method,outcome,reading:n,reading2:n2}:phcal?{kind:mode.kind,method,outcome,reading:n,reading2:n2}
    :parasite?{kind:mode.kind,product,batch:batchNo,method,...(inHouse?{startedAt:startedAt?toIso(startedAt):'',reading:n,probeId}:{evidence})}:washing?{kind:mode.kind,product,batch:batchNo,method}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:mode.kind==='SOUS_VIDE'?n2:null};
-  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
+  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,slot:plan?.slot||'',observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
   // Cooling steps depend on the batch's latest state, so they are never queued offline.
   const result=mode.kind==='COOLING'?await ks(body):await ksSave(body,title);
   if(product&&!batch)rememberFood(washing?'produce':'food',product);
@@ -270,7 +272,9 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   <div className="lf-chips" role="radiogroup" aria-label="What happened to the meter?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
  else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
  // Owner, 5 Dec 2026: staff type the food name. The picture lists and options were too many and confusing.
- else if(!rice&&!batch)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+ else if(!rice&&!batch&&!plan?.product)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+  {/* Staff choose days (stage 2): tap one of this method's items, or type another. */}
+  {!!plan?.choices?.length&&<div className="lf-chips" role="radiogroup" aria-label="Items">{plan.choices.map(c=><label key={c} className={product===c?'on':''}><input type="radio" name="item" checked={product===c} onChange={()=>setProduct(c)}/>{c}</label>)}</div>}
   <Field label={washing?'Produce':'Food'}><input autoFocus required maxLength={120} value={product} onChange={e=>setProduct(e.target.value)} placeholder={washing?'e.g. Iceberg lettuce':parasite?'e.g. Salmon':'e.g. Chicken katsu'}/></Field></>});
  // Step 2: the reading.
  if(rice)steps.push({title:'Readings',ready:n!=null&&n2!=null&&!!batchNo.trim()&&!!session&&!!acidified&&!!method.trim()&&(!correcting||!!reason.trim()),hint:'Fill in the batch, session, times and both readings.',body:<>{correction}
@@ -321,7 +325,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  return <StepForm title={title} steps={steps} busy={action.busy} feedback={action.feedback} onClose={onClose} onSubmit={save}
   submitLabel={mode.kind==='COOLING'&&mode.step==='START'?'Begin cooling':mode.kind==='COOLING'&&mode.step==='FINAL'?'Save final reading':'Submit record'}/>;
 }
-export type {ProcessMode};
+export type {ProcessMode,PlanTask};
 
 export interface NewPhoto {mime:string;base64:string;preview:string}
 /** Shrink a phone photo to at most 1600px and about 0.75 JPEG quality so it fits the 700 KB limit and the offline store. */

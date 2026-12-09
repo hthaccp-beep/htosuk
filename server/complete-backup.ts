@@ -16,7 +16,7 @@ export type BackupPage={records:BackupRecord[];cursor:string|null;nextLimit:numb
 const LABELS:Record<string,string>={
  branches:'Branches',suppliers:'Suppliers',categories:'Categories',products:'Products',orders:'Orders',users:'Team profiles',roles:'Roles',settings:'Settings',
  price_history:'Price history',price_change_notices:'Price notices',_audit_logs:'Audit history',
- ks_records:'HACCP records',ks_record_photos:'HACCP photos',ks_checklists:'HACCP checklists',ks_checklist_versions:'HACCP checklist versions',ks_equipment:'HACCP equipment',ks_actions:'HACCP actions',ks_reviews:'HACCP reviews',ks_cooling:'HACCP cooling',ks_documents:'HACCP documents',ks_document_files:'HACCP document files',ks_settings:'HACCP settings',ks_product_storage:'HACCP product storage',
+ ks_records:'HACCP records',ks_record_photos:'HACCP photos',ks_checklists:'HACCP checklists',ks_process_plans:'HACCP cooking items and routines',ks_checklist_versions:'HACCP checklist versions',ks_equipment:'HACCP equipment',ks_actions:'HACCP actions',ks_reviews:'HACCP reviews',ks_cooling:'HACCP cooling',ks_documents:'HACCP documents',ks_document_files:'HACCP document files',ks_settings:'HACCP settings',ks_product_storage:'HACCP product storage',
  ks_manual:'HACCP manual',ks_manual_versions:'HACCP manual versions',ks_manual_reviews:'HACCP manual reviews',ks_manual_reads:'HACCP manual reads',ks_manual_branch:'HACCP manual branch pages',ks_manual_comments:'HACCP manual comments',
  _invoice_cases:'Invoice checks',_invoice_case_documents:'Invoice documents',menu_recipes:'Menu recipes',menu_product_specs:'Product spec sheets',menu_spec_reviews:'Spec reviews',menu_costing_changes:'Menu costing changes',stock_branches:'Stock',
 };

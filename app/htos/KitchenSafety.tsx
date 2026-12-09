@@ -11,6 +11,7 @@ import {ChecklistsPage} from './KitchenChecklists';
 import {DepartmentFilter,DepartmentsProvider,deptName,deptOf,newItemDept,useDepartments} from './KitchenDepartments';
 import {FridgeListEditor,TaskListEditor,newRoutineChecklist,type RoutineId} from './KitchenRoutineEdit';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
+import {NotMadeDialog} from './KitchenPlans';
 import {CARRY_DAYS,checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskPeriodLabels,taskStatusLabels,limitLabel,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
@@ -87,7 +88,7 @@ export default function KitchenSafety(){
    </DepartmentsProvider>}
   {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} progress={recording.progress} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='CHECKLIST'&&<ChecklistForm key={recording.checklist.id} branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
-  {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} plan={recording.plan} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {detail&&setup&&<RecordDetail id={detail} permissions={setup.permissions} onClose={()=>{setDetail('');setVersion(v=>v+1);}} onCorrect={r=>{
    setDetail('');
    if(r.type==='TEMPERATURE'){const e=setup.equipment.find(x=>x.id===r.equipment?.id);if(e)setRecording({kind:'TEMPERATURE',equipment:e,correcting:r});}
@@ -131,7 +132,7 @@ function AlertToggle(){
 }
 
 /** The Daily Task page sections (owner, 9 Dec 2026): AM, PM, then the weekly and monthly tasks at the bottom. */
-const PERIODS:{id:TaskPeriod;label:string;note:string}[]=[{id:'AM',label:'AM',note:'Due before 12 noon'},{id:'PM',label:'PM',note:'Afternoon, evening and closing'},{id:'WEEKLY',label:taskPeriodLabels.WEEKLY,note:'Due today, or carried over'},{id:'MONTHLY',label:taskPeriodLabels.MONTHLY,note:'Due today, or carried over'}];
+const PERIODS:{id:TaskPeriod;label:string;note:string}[]=[{id:'AM',label:'AM',note:'Due before 12 noon'},{id:'PM',label:'PM',note:'Afternoon, evening and closing'},{id:'COOKING',label:taskPeriodLabels.COOKING,note:'Time and temperature, by closing'},{id:'WEEKLY',label:taskPeriodLabels.WEEKLY,note:'Due today, or carried over'},{id:'MONTHLY',label:taskPeriodLabels.MONTHLY,note:'Due today, or carried over'}];
 const dayLabel=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 const DAY_GROUPS=[{id:'opening',label:'Opening',note:'Before service'},{id:'later',label:'Later checks',note:'During the day'},{id:'cleaning',label:'Cleaning',note:'Leave an item blank if it was not due'},{id:'closing',label:'Closing',note:'End of the day'}] as const;
 /** Puts a scheduled check in the KitchenOS day order: opening checks and morning readings first, closing last. */
@@ -213,11 +214,14 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
  const canRecord=setup.permissions.includes('record_kitchen_checks');
  const start=(t:Task)=>{
   if(t.kind==='TEMPERATURE'){const e=setup.equipment.find(x=>x.id===t.equipmentId);if(e)onRecord({kind:'TEMPERATURE',equipment:e,slot:t.slot});}
+  else if(t.kind==='PROCESS'&&t.processKind){const plan=setup.plans?.find(p=>p.id===t.planId);
+   onRecord({kind:'PROCESS',mode:{kind:t.processKind as any},plan:{slot:t.slot,product:t.product,session:t.session,choices:t.progress?plan?.items.map(i=>i.name):undefined}});}
   else{const c=setup.checklists.find(x=>x.id===t.checklistId);if(c)onRecord({kind:'CHECKLIST',checklist:c,slot:t.slot});}
  };
+ const [notMade,setNotMade]=useState<Task|null>(null);
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
- return <Panel title={date===today()?'Today’s tasks':`Tasks for ${date}`} subtitle={`AM and PM checks, then any weekly or monthly task due today.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''} Overdue alerts appear while HTOS is open on this device.`} action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={date===today()?'Today’s tasks':`Tasks for ${date}`} subtitle={`AM and PM checks, today’s cooking, then any weekly or monthly task due today.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''} Overdue alerts appear while HTOS is open on this device.`} action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   <DepartmentFilter className="ks-pad-x"/>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
@@ -230,15 +234,22 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
     :PERIODS.map(p=>{const rows=tasks.filter(t=>t.period===p.id).sort((a,b)=>(a.carriedFrom||'9').localeCompare(b.carriedFrom||'9')||(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy)||a.title.localeCompare(b.title));return rows.length>0&&<RowGroup key={p.id} title={p.label} note={p.note}>{rows.map(t=>{
      const pending=waiting.has(t.slot)&&!t.recordId;
      const dept=depts.list.length>1?deptName(t.departmentId,depts.list):'';
-     const when=t.carriedFrom?`Carried over, day ${t.carryDay} of ${CARRY_DAYS} · set for ${dayLabel(t.carriedFrom)}`:`${t.window} · ${roleName(t.responsibleRole)}`;
-     return <FormRow key={t.slot} title={t.title} detail={[dept,when].filter(Boolean).join(' · ')}
-      status={<>{pending?<Tag tone="amber">Waiting to upload</Tag>:<Tag tone={tone[t.status]}>{taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">Follow-up</Tag>}</>}
-      action={t.recordId&&!cachedAt?'View':'Open form'}
-      onOpen={pending?undefined:t.recordId&&!cachedAt?()=>onOpen(t.recordId):canRecord&&['DUE','OVERDUE','UPCOMING'].includes(t.status)?()=>start(t):undefined}/>;})}</RowGroup>;})}
+     const when=t.carriedFrom?`Carried over, day ${t.carryDay} of ${CARRY_DAYS} · set for ${dayLabel(t.carriedFrom)}`:t.period==='COOKING'?t.window:`${t.window}${t.responsibleRole?` · ${roleName(t.responsibleRole)}`:''}`;
+     const extra=t.notMade?`Not made: ${t.notMade}`:t.progress?`${t.progress.done} of ${t.progress.need} recorded`:'';
+     const open=canRecord&&['DUE','OVERDUE','UPCOMING'].includes(t.status);
+     // Staff choose days: keep recording after the minimum is reached.
+     const more=t.progress&&canRecord&&t.status==='DONE'&&date===today();
+     return <FormRow key={t.slot} title={t.title} detail={[dept,when,extra].filter(Boolean).join(' · ')}
+      status={<>{pending?<Tag tone="amber">Waiting to upload</Tag>:<Tag tone={tone[t.status]}>{t.notMade?'Not made':taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">Follow-up</Tag>}
+       {t.product&&open&&!pending&&<button type="button" className="ks-open ks-notmade" onClick={()=>setNotMade(t)}>Not made</button>}</>}
+      action={more?'Record another':t.recordId&&!cachedAt&&!t.progress?'View':'Open form'}
+      onOpen={pending?undefined:more||t.progress&&open?()=>start(t):t.recordId&&!cachedAt?()=>onOpen(t.recordId):open?()=>start(t):undefined}/>;})}</RowGroup>;})}
+   {notMade&&<NotMadeDialog branchId={branchId} task={notMade} onClose={()=>setNotMade(null)} onSaved={()=>{setNotMade(null);onChanged();}}/>}
    <details className="ks-rules ks-pad"><summary>How due, overdue and missed work</summary><ul>
     <li><b>Upcoming</b>: before the due-from time today.</li><li><b>Due now</b>: inside the due window.</li><li><b>Overdue</b>: after the due-by time today with no record yet. It can still be recorded and will show as done late.</li>
     <li><b>Missed</b>: the branch has closed for the day (or, with no closing time set, midnight UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.</li>
     <li><b>Weekly and monthly tasks</b> show at the bottom on their set day. If one is not done that day it moves to the next day's list, for up to {CARRY_DAYS} days, and shows as done late when finished. After that it is missed.</li>
+    <li><b>Today’s cooking</b>: each item set for today is due by closing. Record the time and temperature, or press Not made with a reason. On days when staff choose, record at least the minimum number of items.</li>
     <li><b>Closed days</b> set in Settings › Branches have no checks.</li><li><b>Done</b>: a record was saved for that check that day.</li></ul></details>
   </>}
  </Panel>;

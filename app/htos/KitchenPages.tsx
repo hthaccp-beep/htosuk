@@ -4,7 +4,7 @@ import {ArrowRight,Search} from 'lucide-react';
 import {useAppStore} from '../../store';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
 import {kitchenQueue,ks,type KitchenSetupData} from './kitchenApi';
-import {AWAITING_HACCP,scorePercent,type Checklist,type DayScore,type Equipment,type KitchenRecord} from '../../shared/kitchen-safety';
+import {AWAITING_HACCP,scorePercent,type Checklist,type DayScore,type Equipment,type KitchenRecord,type Session} from '../../shared/kitchen-safety';
 import {WORKBOOK_TEMPLATES,checklistForTemplate,templateFitsChecklist,templatesNotAdded,type WorkbookTemplate} from '../../shared/kitchen-templates';
 import {DeliveryTemperatureForm,DeliveryTemperatures} from './DeliveryTemperatures';
 import {ChecklistEditor,checklistFromTemplate} from './KitchenSetup';
@@ -13,7 +13,7 @@ import type {Branch} from '../../types';
 
 export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord;
  /** Leafe-style routine walk: the next readings to open after this one is saved. */
- then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord};
+ then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord;plan?:{slot:string;product?:string;session?:Session;choices?:string[]}};
 type Go = (next:Record<string,string>)=>void;
 
 /** One row in a KitchenOS-style list: title, detail, status and an "Open form" arrow. */
