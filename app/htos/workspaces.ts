@@ -27,7 +27,7 @@ export const KITCHEN_GROUPS = {routines:'Routines', intelligence:'Intelligence',
 export const KITCHEN_SECTIONS: KitchenSection[] = [
   // Setup comes first: fridges, checklists, first record, invite your team.
   {id:'start', label:'Getting started', group:'routines', online:true},
-  {id:'today', label:'Opening & closing routines', group:'routines'},
+  {id:'today', label:'Daily tasks', group:'routines'},
   // Leafe keeps Cooking and Cooling as two separate pages (owner, 5 Dec 2026).
   {id:'cooking', label:'Cooking & reheating', group:'routines'},
   {id:'cooling', label:'Cooling', group:'routines', online:true},

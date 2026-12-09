@@ -4,14 +4,16 @@ import {useKitchenBranches,lastBranch} from './KitchenBranches';
 import {Button,Empty,Field,Heading,Modal,Panel,Tag,today,useAction} from './ui';
 import React,{useCallback,useEffect,useState,useSyncExternalStore} from 'react';
 import {isNetworkError,kitchenQueue,ks,setupCache,todayCache,ukDateTime,ukTime,useRoleName,type KitchenSetupData} from './kitchenApi';
-import {ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
+import {PhotoRulesContext,ChecklistForm,OfflineQueueBanner,ProcessForm,RecordDetail,SafetyNote,TemperatureForm,ActionPanel,recordTitle,type ProcessMode} from './KitchenForms';
 import {KitchenSetup} from './KitchenSetup';
 import {SetupGuide} from './KitchenSetupGuide';
 import {ChecklistsPage} from './KitchenChecklists';
+import {DepartmentFilter,DepartmentsProvider,deptName,deptOf,newItemDept,useDepartments} from './KitchenDepartments';
 import {FridgeListEditor,TaskListEditor,newRoutineChecklist,type RoutineId} from './KitchenRoutineEdit';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
-import {checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskStatusLabels,limitLabel,
-  type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskStatus} from '../../shared/kitchen-safety';
+import {NotMadeDialog} from './KitchenPlans';
+import {CARRY_DAYS,checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskPeriodLabels,taskStatusLabels,limitLabel,
+  COOLING_DEFAULT_MINUTES,coolingTimer,type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,FormsLibrary,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
 import {can as canUser} from '../../store';
@@ -61,15 +63,15 @@ export default function KitchenSafety(){
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in to see its checks.</Empty>
    :tab==='waste'?(canUser(user,'view_stock')?<WasteLog branchId={branchId}/>:<Empty title="This section is not part of your access">Ask your administrator if your role needs the waste log.</Empty>)
    :!setup?<>{load.feedback}{!load.error&&<p role="status">Loading HACCP…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
-   :<>
+   :<DepartmentsProvider key={branchId} list={setup.departments||[]}>
     {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
-    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Opening & closing routines, Cooking, Checklists, More routines and HACCP forms work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
+    {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Daily tasks, Cooking, Checklists, More routines and HACCP forms work offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go} onChanged={refresh} startRoutine={params.get('routine')||''} startEdit={params.get('edit')||''}/>}
     {tab==='checklists'&&<ChecklistsPage key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onChanged={refresh}/>}
     {tab==='forms'&&<FormsLibrary key={branchId+version} branchId={branchId} branches={branches} setup={setup} onRecord={setRecording} go={go} onChanged={refresh}/>}
     {tab==='cooking'&&<CookingPage key={branchId+version} branchId={branchId} offline={setup.offline} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
-    {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
+    {tab==='cooling'&&!setup.offline&&<LiveCooling key={branchId+version} branchId={branchId} maxMinutes={setup.processLimits?.coolingMaxMinutes} canRecord={can('record_kitchen_checks')} onRecord={setRecording}/>}
     {tab==='deliveries'&&!setup.offline&&<KitchenDeliveries branchId={branchId}/>}
     {tab==='record'&&<RecordTab key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} go={go}/>}
     {tab==='actions'&&!setup.offline&&<Actions key={branchId+version} branchId={branchId} permissions={setup.permissions} onOpen={setDetail}/>}
@@ -83,10 +85,12 @@ export default function KitchenSafety(){
     {tab==='pack'&&can('review_kitchen_records')&&<InspectionPack branchId={branchId}/>}
     </>}
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh} startWith={params.get('add')||''} onStarted={()=>go({add:''})}/>}
-   </>}
+   </DepartmentsProvider>}
+  <PhotoRulesContext.Provider value={setup?.photoRules?.byRole}>
   {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} progress={recording.progress} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='CHECKLIST'&&<ChecklistForm key={recording.checklist.id} branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
-  {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} plan={recording.plan} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  </PhotoRulesContext.Provider>
   {detail&&setup&&<RecordDetail id={detail} permissions={setup.permissions} onClose={()=>{setDetail('');setVersion(v=>v+1);}} onCorrect={r=>{
    setDetail('');
    if(r.type==='TEMPERATURE'){const e=setup.equipment.find(x=>x.id===r.equipment?.id);if(e)setRecording({kind:'TEMPERATURE',equipment:e,correcting:r});}
@@ -99,7 +103,7 @@ export default function KitchenSafety(){
 const intro:Record<string,string>={
  start:'Set up this branch step by step, in order.',
  overview:'Every branch at a glance. Preview: not yet approved for live HACCP use.',
- today:'Opening, fridge readings, cleaning and closing in one place.',
+ today:'Everything due today, AM then PM, with weekly and monthly tasks at the bottom.',
  checklists:'Daily, weekly and monthly checklists. Tap one to tick it off.',
  forms:'Every H&T workbook form, ready to record.',
  cooking:'Record cooking and reheating: the core temperature and the time it was taken.',
@@ -118,17 +122,54 @@ const ALERT_KEY='htos-kitchen-alerts';
 const alertsOn=()=>{try{return localStorage.getItem(ALERT_KEY)==='on'&&typeof Notification!=='undefined'&&Notification.permission==='granted';}catch{return false;}};
 /** Minutes from now (UK time) until an HH:MM later today, or null if it has passed. */
 function minutesUntil(hhmm:string){const now=londonTime(new Date().toISOString());const [h,m]=hhmm.split(':').map(Number),[nh,nm]=now.split(':').map(Number);const d=h*60+m-(nh*60+nm);return d>0?d:null;}
-function AlertToggle(){
+const b64key=(k:string)=>{const p='='.repeat((4-k.length%4)%4),raw=atob((k+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
+/** This device's push subscription, if the browser can receive alerts while HTOS is closed. Never waits more than 4 seconds. */
+async function pushRegistration(){
+ if(typeof navigator==='undefined'||!('serviceWorker' in navigator)||typeof PushManager==='undefined')return null;
+ return Promise.race([navigator.serviceWorker.ready,new Promise<null>(r=>setTimeout(()=>r(null),4000))]);
+}
+const pushedBranches=new Set<string>();
+/**
+ * Stage 5 (owner, 9 Dec 2026): phone alerts. With push, they arrive even when HTOS is closed: staff at a check's due-by time,
+ * managers when it is still not done 30 minutes later, and cooling readings. Without push (for example an iPhone where HTOS
+ * is not on the Home Screen), alerts still appear while HTOS is open.
+ */
+function AlertToggle({branchId}:{branchId:string}){
  const supported=typeof Notification!=='undefined';
- const [on,setOn]=useState(alertsOn);
+ const [on,setOn]=useState(alertsOn),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
+ const subscribe=async(ask:boolean)=>{
+  const reg=await pushRegistration();
+  if(!reg){if(ask)setNote('Alerts will show while HTOS is open on this device. To get them when it is closed on an iPhone, add HTOS to the Home Screen and turn alerts on there.');return;}
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){if(!ask)return;const {publicKey}=await ks({action:'ks-push-key'});sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64key(publicKey)});}
+  await ks({action:'ks-push-subscribe',branchId,subscription:sub.toJSON()});
+  pushedBranches.add(branchId);
+  if(ask)setNote('Phone alerts are on for this branch, even when HTOS is closed.');
+ };
+ // A phone that already has alerts on picks up each branch it is used at.
+ useEffect(()=>{if(on&&!pushedBranches.has(branchId))void subscribe(false).catch(()=>{});},[branchId,on]);// eslint-disable-line react-hooks/exhaustive-deps
  if(!supported)return null;
- return <Button variant="quiet" onClick={async()=>{
-  if(on){try{localStorage.setItem(ALERT_KEY,'off');}catch{/* ignore */}setOn(false);return;}
-  const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();
-  if(p==='granted'){try{localStorage.setItem(ALERT_KEY,'on');}catch{/* ignore */}setOn(true);}
- }}>{on?'Overdue alerts on':'Turn on overdue alerts'}</Button>;
+ const toggle=async()=>{
+  setBusy(true);setNote('');
+  try{
+   if(on){
+    try{localStorage.setItem(ALERT_KEY,'off');}catch{/* ignore */}setOn(false);
+    const sub=await (await pushRegistration())?.pushManager.getSubscription();
+    if(sub){await ks({action:'ks-push-unsubscribe',endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe();}
+    pushedBranches.clear();setNote('Alerts are off on this device.');return;
+   }
+   const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+   if(p!=='granted'){setNote('Alerts are blocked for HTOS in this browser’s settings.');return;}
+   try{localStorage.setItem(ALERT_KEY,'on');}catch{/* ignore */}setOn(true);
+   await subscribe(true).catch(e=>setNote(`Alerts will show while HTOS is open. Alerts when it is closed could not be turned on: ${e instanceof Error?e.message:String(e)}`));
+  }finally{setBusy(false);}
+ };
+ return <span className="ks-alert-toggle"><Button variant="quiet" busy={busy} onClick={()=>void toggle()}>{on?'🔔 Phone alerts on':'Turn on phone alerts'}</Button>{note&&<small role="status">{note}</small>}</span>;
 }
 
+/** The Daily Task page sections (owner, 9 Dec 2026): AM, PM, then the weekly and monthly tasks at the bottom. */
+const PERIODS:{id:TaskPeriod;label:string;note:string}[]=[{id:'AM',label:'AM',note:'Due before 12 noon'},{id:'PM',label:'PM',note:'Afternoon, evening and closing'},{id:'COOKING',label:taskPeriodLabels.COOKING,note:'Time and temperature, by closing'},{id:'WEEKLY',label:taskPeriodLabels.WEEKLY,note:'Due today, or carried over'},{id:'MONTHLY',label:taskPeriodLabels.MONTHLY,note:'Due today, or carried over'}];
+const dayLabel=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
 const DAY_GROUPS=[{id:'opening',label:'Opening',note:'Before service'},{id:'later',label:'Later checks',note:'During the day'},{id:'cleaning',label:'Cleaning',note:'Leave an item blank if it was not due'},{id:'closing',label:'Closing',note:'End of the day'}] as const;
 /** Puts a scheduled check in the KitchenOS day order: opening checks and morning readings first, closing last. */
 function dayGroup(t:Task,setup:KitchenSetupData):typeof DAY_GROUPS[number]['id']{
@@ -147,12 +188,14 @@ function Routines({branchId,tasks,setup,waiting,canRecord,start,onRecord,onChang
  const [open,setOpen]=useState<RoutineId|null>(first),[editing,setEditing]=useState<{kind:'fridges'}|{kind:'tasks';checklist:Checklist}|null>(first&&startEdit==='fridges'&&setup.permissions.includes('manage_kitchen_safety')?{kind:'fridges'}:null);
  useEffect(()=>{if(first)onStarted();},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const canManage=setup.permissions.includes('manage_kitchen_safety');
+ const depts=useDepartments(),inDept=(id:string|undefined)=>!depts.filter||deptOf(id,depts.list)===depts.filter;
  const doneT=(t:Task)=>!!t.recordId||waiting.has(t.slot);
  // Both tiles always show, like Leafe: an empty routine is set up from inside it.
  const routines=(['opening','closing'] as const).map(id=>{const list=routineTasks(id,tasks,setup);return {id,label:id==='opening'?'Opening routine':'Closing routine',list,done:list.filter(doneT).length};});
  const r=routines.find(x=>x.id===open);
  const temps=r?r.list.filter(t=>t.kind==='TEMPERATURE'):[],lists=r?r.list.filter(t=>t.kind!=='TEMPERATURE'):[];
- const routineList=(id:RoutineId)=>setup.checklists.find(c=>c.active&&c.kind===(id==='opening'?'OPENING':'CLOSING'));
+ const routineList=(id:RoutineId)=>setup.checklists.find(c=>c.active&&c.kind===(id==='opening'?'OPENING':'CLOSING')&&inDept(c.departmentId));
+ const newList=(id:RoutineId)=>({...newRoutineChecklist(id,branchId),departmentId:newItemDept(depts)});
  const walk=()=>{
   const todo=temps.filter(t=>!doneT(t)&&['DUE','OVERDUE','UPCOMING'].includes(t.status));
   const recs:Recording[]=todo.flatMap((t,i)=>{const e=setup.equipment.find(x=>x.id===t.equipmentId);return e?[{kind:'TEMPERATURE' as const,equipment:e,slot:t.slot,progress:`${i+1} of ${todo.length}`}]:[];});
@@ -175,16 +218,17 @@ function Routines({branchId,tasks,setup,waiting,canRecord,start,onRecord,onChang
    <div className="lf-tiles rt-tiles">
     <div className={`lf-tile big ${temps.length&&temps.every(doneT)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||!temps.length||temps.every(doneT)} onClick={walk}><span className="lf-icon" aria-hidden="true">🧊</span><span>Fridge and freezer temperatures<small>{!temps.length?'No fridges in this routine yet':`${temps.filter(doneT).length} of ${temps.length} done${temps.every(doneT)?'':' · one after another'}`}</small></span></button>{cog('Set up fridges and freezers',()=>setEditing({kind:'fridges'}))}</div>
     {lists.map(t=>{const c=setup.checklists.find(x=>x.id===t.checklistId);return <div key={t.slot} className={`lf-tile big ${doneT(t)?'done':''}`}><button type="button" className="lf-tile-main" disabled={!canRecord||doneT(t)} onClick={()=>{setOpen(null);start(t);}}><span className="lf-icon" aria-hidden="true">📋</span><span>{t.title}<small>{doneT(t)?'Done':t.window}</small></span></button>{c&&cog(`Edit ${c.name}`,()=>setEditing({kind:'tasks',checklist:c}))}</div>;})}
-    {!lists.length&&<div className="lf-tile big"><button type="button" className="lf-tile-main" disabled={!canManage} onClick={()=>setEditing({kind:'tasks',checklist:own||newRoutineChecklist(r.id,branchId)})}><span className="lf-icon" aria-hidden="true">📋</span><span>{r.id==='opening'?'Opening checklist':'Closing checklist'}<small>{own?'Not scheduled for today':canManage?'Not set up yet · tap to start from the H&T workbook':'Not set up yet'}</small></span></button>{cog(`Edit the ${r.id} checklist`,()=>setEditing({kind:'tasks',checklist:own||newRoutineChecklist(r.id,branchId)}))}</div>}
+    {!lists.length&&<div className="lf-tile big"><button type="button" className="lf-tile-main" disabled={!canManage} onClick={()=>setEditing({kind:'tasks',checklist:own||newList(r.id)})}><span className="lf-icon" aria-hidden="true">📋</span><span>{r.id==='opening'?'Opening checklist':'Closing checklist'}<small>{own?'Not scheduled for today':canManage?'Not set up yet · tap to start from the H&T workbook':'Not set up yet'}</small></span></button>{cog(`Edit the ${r.id} checklist`,()=>setEditing({kind:'tasks',checklist:own||newList(r.id)}))}</div>}
    </div>
    {canRecord&&r.list.length>0&&r.done<r.list.length&&<div className="h-dialog-foot"><Button onClick={walk}>Start {r.label.toLowerCase()}</Button></div>}
   </Modal>}
-  {r&&editing?.kind==='fridges'&&<FridgeListEditor branchId={branchId} routine={r.id} equipment={setup.equipment} onClose={()=>setEditing(null)} onSaved={saved}/>}
+  {r&&editing?.kind==='fridges'&&<FridgeListEditor branchId={branchId} routine={r.id} equipment={setup.equipment.filter(e=>inDept(e.departmentId))} onClose={()=>setEditing(null)} onSaved={saved}/>}
   {r&&editing?.kind==='tasks'&&<TaskListEditor value={editing.checklist} title={`Edit your ${r.id} checklist`} onClose={()=>setEditing(null)} onSaved={saved}/>}
  </>;
 }
 function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEdit}:{branchId:string;setup:KitchenSetupData;onRecord:(r:Recording)=>void;onOpen:(id:string)=>void;go:(next:Record<string,string>)=>void;onChanged:()=>void;startRoutine:string;startEdit:string}){
- const [date,setDate]=useState(today()),[data,setData]=useState<{tasks:Task[];openActions:number;recordCount:number}|null>(null),load=useAction(),roleName=useRoleName();
+ const [date,setDate]=useState(today()),[data,setData]=useState<{tasks:Task[];openActions:number;recordCount:number;closed?:boolean;closesAt?:string}|null>(null),load=useAction(),roleName=useRoleName();
+ const depts=useDepartments();
  const [lateNow,setLateNow]=useState<string[]>([]),[cachedAt,setCachedAt]=useState('');
  const queue=useSyncExternalStore(kitchenQueue.subscribe,kitchenQueue.get,kitchenQueue.get);
  const waiting=new Set(queue.filter(q=>(q.body.record as any)?.branchId===branchId).map(q=>(q.body.record as any)?.slot).filter(Boolean));
@@ -197,35 +241,52 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged,startRoutine,startEd
   if(!data||date!==today())return;
   const timers=data.tasks.filter(t=>['UPCOMING','DUE'].includes(t.status)&&t.dueBy).map(t=>{const m=minutesUntil(t.dueBy);return m==null?0:window.setTimeout(()=>{
    setLateNow(l=>[...l,t.slot]);
-   if(alertsOn()){try{new Notification('Kitchen check overdue',{body:`${t.title} was due by ${t.dueBy}.`,tag:`ks-${branchId}-${date}-${t.slot}`});}catch{/* some phones only allow notifications from an installed app */}}
+   if(alertsOn()){try{new Notification('Kitchen check overdue',{body:`${t.title} was due by ${t.dueBy}.`,tag:`${branchId}_${date}_${t.slot}_STAFF`.replace(/[^A-Za-z0-9_-]/g,'-')});}catch{/* some phones only allow notifications from an installed app */}}
   },m*60000);});
   return()=>timers.forEach(id=>id&&clearTimeout(id));
  },[data,date,branchId]);
- const tasks=(data?.tasks||[]).map(t=>lateNow.includes(t.slot)&&!t.recordId?{...t,status:'OVERDUE' as TaskStatus}:t);
+ // Department filter (owner, 9 Dec 2026): all departments together, or one of Bar, Kitchen, Sushi.
+ const tasks=(data?.tasks||[]).map(t=>lateNow.includes(t.slot)&&!t.recordId?{...t,status:'OVERDUE' as TaskStatus}:t).filter(t=>!depts.filter||deptOf(t.departmentId,depts.list)===depts.filter);
  const canRecord=setup.permissions.includes('record_kitchen_checks');
  const start=(t:Task)=>{
   if(t.kind==='TEMPERATURE'){const e=setup.equipment.find(x=>x.id===t.equipmentId);if(e)onRecord({kind:'TEMPERATURE',equipment:e,slot:t.slot});}
+  else if(t.kind==='PROCESS'&&t.processKind){const plan=setup.plans?.find(p=>p.id===t.planId);
+   onRecord({kind:'PROCESS',mode:{kind:t.processKind as any},plan:{slot:t.slot,product:t.product,session:t.session,choices:t.progress?plan?.items.map(i=>i.name):undefined}});}
   else{const c=setup.checklists.find(x=>x.id===t.checklistId);if(c)onRecord({kind:'CHECKLIST',checklist:c,slot:t.slot});}
  };
+ const [notMade,setNotMade]=useState<Task|null>(null);
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
- return <Panel title={date===today()?'Today’s checks':`Checks for ${date}`} subtitle="Scheduled from your checklists and equipment. Weekly and monthly forms are in HACCP forms. Overdue alerts appear while HTOS is open on this device." action={<div className="h-actions"><AlertToggle/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={date===today()?'Today’s tasks':`Tasks for ${date}`} subtitle={`AM and PM checks, today’s cooking, then any weekly or monthly task due today.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''} Turn on phone alerts to hear about overdue checks, even when HTOS is closed.`} action={<div className="h-actions"><AlertToggle branchId={branchId}/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+  <DepartmentFilter className="ks-pad-x"/>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
   {date===today()&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
   {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
    <Routines branchId={branchId} tasks={tasks} setup={setup} waiting={waiting} canRecord={canRecord} start={start} onRecord={onRecord} onChanged={onChanged} startRoutine={startRoutine} startEdit={startEdit} onStarted={()=>go({routine:'',edit:''})}/>
    <div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>go({tab:'cooking'})}>Cooking</Button><Button variant="secondary" onClick={()=>go({tab:'cooling'})}>Cooling</Button><Button variant="secondary" onClick={()=>go({tab:'deliveries'})}>Record a delivery</Button><Button variant="secondary" onClick={()=>go({tab:'record'})}>More routines</Button><Button variant="secondary" onClick={()=>go({tab:'forms'})}>All HACCP forms</Button></div>
    <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
-   {!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment check times or a checklist schedule in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
-    :DAY_GROUPS.map(g=>{const rows=tasks.filter(t=>dayGroup(t,setup)===g.id).sort((a,b)=>(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy));return rows.length>0&&<RowGroup key={g.id} title={g.label} note={g.note}>{rows.map(t=>{
+   {data.closed?<Empty title="Closed today">This branch is closed on this day in Settings › Branches, so no checks are due.</Empty>
+    :!tasks.length?<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add fridges and checklists for this department in Branch settings.':'Ask a manager to set up this branch’s checks.'} You can still record any form from HACCP forms.</Empty>
+    :PERIODS.map(p=>{const rows=tasks.filter(t=>t.period===p.id).sort((a,b)=>(a.carriedFrom||'9').localeCompare(b.carriedFrom||'9')||(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy)||a.title.localeCompare(b.title));return rows.length>0&&<RowGroup key={p.id} title={p.label} note={p.note}>{rows.map(t=>{
      const pending=waiting.has(t.slot)&&!t.recordId;
-     return <FormRow key={t.slot} title={t.title} detail={`${t.window} · ${roleName(t.responsibleRole)}`}
-      status={<>{pending?<Tag tone="amber">Waiting to upload</Tag>:<Tag tone={tone[t.status]}>{taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">Follow-up</Tag>}</>}
-      action={t.recordId&&!cachedAt?'View':'Open form'}
-      onOpen={pending?undefined:t.recordId&&!cachedAt?()=>onOpen(t.recordId):canRecord&&['DUE','OVERDUE','UPCOMING'].includes(t.status)?()=>start(t):undefined}/>;})}</RowGroup>;})}
+     const dept=depts.list.length>1?deptName(t.departmentId,depts.list):'';
+     const when=t.carriedFrom?`Carried over, day ${t.carryDay} of ${CARRY_DAYS} · set for ${dayLabel(t.carriedFrom)}`:t.period==='COOKING'?t.window:`${t.window}${t.responsibleRole?` · ${roleName(t.responsibleRole)}`:''}`;
+     const extra=t.notMade?`Not made: ${t.notMade}`:t.progress?`${t.progress.done} of ${t.progress.need} recorded`:'';
+     const open=canRecord&&['DUE','OVERDUE','UPCOMING'].includes(t.status);
+     // Staff choose days: keep recording after the minimum is reached.
+     const more=t.progress&&canRecord&&t.status==='DONE'&&date===today();
+     return <FormRow key={t.slot} title={t.title} detail={[dept,when,extra].filter(Boolean).join(' · ')}
+      status={<>{pending?<Tag tone="amber">Waiting to upload</Tag>:<Tag tone={tone[t.status]}>{t.notMade?'Not made':taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">Follow-up</Tag>}
+       {t.product&&open&&!pending&&<button type="button" className="ks-open ks-notmade" onClick={()=>setNotMade(t)}>Not made</button>}</>}
+      action={more?'Record another':t.recordId&&!cachedAt&&!t.progress?'View':'Open form'}
+      onOpen={pending?undefined:more||t.progress&&open?()=>start(t):t.recordId&&!cachedAt?()=>onOpen(t.recordId):open?()=>start(t):undefined}/>;})}</RowGroup>;})}
+   {notMade&&<NotMadeDialog branchId={branchId} task={notMade} onClose={()=>setNotMade(null)} onSaved={()=>{setNotMade(null);onChanged();}}/>}
    <details className="ks-rules ks-pad"><summary>How due, overdue and missed work</summary><ul>
     <li><b>Upcoming</b>: before the due-from time today.</li><li><b>Due now</b>: inside the due window.</li><li><b>Overdue</b>: after the due-by time today with no record yet. It can still be recorded and will show as done late.</li>
-    <li><b>Missed</b>: the day has ended (UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.</li><li><b>Done</b>: a record was saved for that check that day.</li></ul></details>
+    <li><b>Missed</b>: the branch has closed for the day (or, with no closing time set, midnight UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.</li>
+    <li><b>Weekly and monthly tasks</b> show at the bottom on their set day. If one is not done that day it moves to the next day's list, for up to {CARRY_DAYS} days, and shows as done late when finished. After that it is missed.</li>
+    <li><b>Today’s cooking</b>: each item set for today is due by closing. Record the time and temperature, or press Not made with a reason. On days when staff choose, record at least the minimum number of items.</li>
+    <li><b>Closed days</b> set in Settings › Branches have no checks.</li><li><b>Done</b>: a record was saved for that check that day.</li></ul></details>
   </>}
  </Panel>;
 }
@@ -263,14 +324,14 @@ function RecordTab({setup,onRecord,go}:{branchId:string;setup:KitchenSetupData;o
  </div>;
 }
 
-function LiveCooling({branchId,canRecord,onRecord}:{branchId:string;canRecord:boolean;onRecord:(r:Recording)=>void}){
+function LiveCooling({branchId,maxMinutes,canRecord,onRecord}:{branchId:string;maxMinutes?:number|null;canRecord:boolean;onRecord:(r:Recording)=>void}){
  return <div className="ks-page">
   {/* Cooling has its own page, separate from cooking, like Leafe (owner, 5 Dec 2026). */}
   {canRecord&&<div className="lf-tiles rt-cook">
    <div className="lf-tile big"><button type="button" className="lf-tile-main" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}><span className="lf-icon" aria-hidden="true">❄️</span><span>Begin cooling<small>Start a batch, then add a reading and time at each check</small></span></button></div>
   </div>}
   <CoolingGuide/>
-  <Cooling branchId={branchId} onRecord={onRecord}/>
+  <Cooling branchId={branchId} maxMinutes={maxMinutes} onRecord={onRecord}/>
  </div>;
 }
 
@@ -308,16 +369,31 @@ function CookingPage({branchId,offline,canRecord,onRecord}:{branchId:string;offl
  </div>;
 }
 
-function Cooling({branchId,onRecord}:{branchId:string;onRecord:(r:Recording)=>void}){
+function Cooling({branchId,maxMinutes,onRecord}:{branchId:string;maxMinutes?:number|null;onRecord:(r:Recording)=>void}){
  const [batches,setBatches]=useState<CoolingBatch[]|null>(null),[stopping,setStopping]=useState<CoolingBatch|null>(null),[version,setVersion]=useState(0),load=useAction();
  useEffect(()=>{void load.run(async()=>setBatches((await ks({action:'ks-cooling-active',branchId})).cooling),'');},[branchId,version]);
+ // Stage 4 cooling timer: tick every 20 seconds and, with overdue alerts on, ping once when each reading falls due.
+ const [now,setNow]=useState(()=>new Date());
+ useEffect(()=>{const t=window.setInterval(()=>setNow(new Date()),20000);return()=>window.clearInterval(t);},[]);
+ useEffect(()=>{if(!batches||!alertsOn())return;for(const b of batches){const t=coolingTimer(b,now,maxMinutes);const key=`${b.id}-${t.nextAt}`;if(!t.late||coolPinged.has(key))continue;coolPinged.add(key);
+  try{new Notification(t.final?'Cooling: final reading due':'Cooling: reading due',{body:`${b.product}: ${t.final?'final reading':'next reading'} was due at ${ukTime(t.nextAt)}.`,tag:`${branchId}_cool_${b.id}_${t.nextAt}`.replace(/[^A-Za-z0-9_-]/g,'-')});}catch{/* some phones only allow notifications from an installed app */}}},[batches,now,maxMinutes]);
  const mins=(b:CoolingBatch)=>Math.max(0,Math.round((Date.now()-Date.parse(b.startedAt))/60000));
  return <Panel title={batches?`Currently cooling (${batches.length})`:'Currently cooling'} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">
   {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?<Empty title="Nothing is cooling right now">Press Begin cooling when you take the first reading.</Empty>
-   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}</div>
+   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}<CoolingCountdown batch={b} now={now} maxMinutes={maxMinutes}/></div>
     <div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'CHECK',batch:b}})}>Add reading</Button><Button variant="secondary" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'FINAL',batch:b}})}>Final reading</Button><Button variant="quiet" onClick={()=>setStopping(b)}>Stop</Button></div></li>)}</ul>}
   {stopping&&<StopCooling batch={stopping} onClose={()=>setStopping(null)} onDone={()=>{setStopping(null);setVersion(v=>v+1);}}/>}
  </Panel>;
+}
+const coolPinged=new Set<string>();
+const inMins=(m:number)=>m<=0?'now':m<60?`in ${m} min`:`in ${Math.floor(m/60)} h ${m%60} min`;
+function CoolingCountdown({batch,now,maxMinutes}:{batch:CoolingBatch;now:Date;maxMinutes?:number|null}){
+ const t=coolingTimer(batch,now,maxMinutes),what=t.final?'Final reading':'Next reading';
+ return <p className={`ks-cool-timer ${t.overTime?'is-over':t.late?'is-late':t.minsToNext<=5?'is-soon':''}`} role="status">
+  {t.overTime?<>⏰ Over the {maxMinutes||COOLING_DEFAULT_MINUTES} min limit since {ukTime(t.deadlineAt)}. Take the final reading and decide what to do with the food.</>
+   :t.late?<>⏰ {what} was due at {ukTime(t.nextAt)} ({-t.minsToNext} min late)</>
+   :<>⏱ {what} due at {ukTime(t.nextAt)}, {inMins(t.minsToNext)}{!t.final&&<> · must be cool by {ukTime(t.deadlineAt)}</>}</>}
+ </p>;
 }
 function StopCooling({batch,onClose,onDone}:{batch:CoolingBatch;onClose:()=>void;onDone:()=>void}){
  const [reason,setReason]=useState(''),action=useAction();
@@ -371,7 +447,7 @@ function Records({branchId,onOpen,onMonthly}:{branchId:string;onOpen:(id:string)
  </Panel>;
 }
 function MissedRecords({branchId,onDay}:{branchId:string;onDay:(date:string)=>void}){
- const [days,setDays]=useState<{date:string;missed:{key:string;title:string;status:string;dueBy:string}[];done:number;total:number}[]|null>(null),load=useAction();
+ const [days,setDays]=useState<{date:string;missed:{key:string;title:string;status:string;dueBy:string}[];done:number;total:number;closed?:boolean}[]|null>(null),load=useAction();
  useEffect(()=>{setDays(null);void load.run(async()=>setDays((await ks({action:'ks-missed',branchId})).days),'');},[branchId]);
  if(!days)return <div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Checking the last 7 days…</p>}</div>;
  const label=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'});
@@ -379,7 +455,7 @@ function MissedRecords({branchId,onDay}:{branchId:string;onDay:(date:string)=>vo
  return <div className="ks-pad ks-missed">
   <p className="h-muted">{totalMissed?`${totalMissed} scheduled ${totalMissed===1?'check was':'checks were'} not recorded in the last 7 days.`:'Every scheduled check in the last 7 days was recorded.'} Based on the checklists and equipment set up now.</p>
   {[...days].reverse().map(d=><div key={d.date} className="ks-card">
-   <div className="ks-missed-head"><strong>{label(d.date)}</strong>{d.total===0?<Tag>Nothing scheduled</Tag>:d.missed.length?<Tag tone={d.missed.some(m=>m.status==='MISSED')?'red':'amber'}>{d.missed.length} not done</Tag>:<Tag tone="green">All {d.done} done</Tag>}
+   <div className="ks-missed-head"><strong>{label(d.date)}</strong>{d.closed?<Tag>Closed</Tag>:d.total===0?<Tag>Nothing scheduled</Tag>:d.missed.length?<Tag tone={d.missed.some(m=>m.status==='MISSED')?'red':'amber'}>{d.missed.length} not done</Tag>:<Tag tone="green">All {d.done} done</Tag>}
     <Button variant="quiet" onClick={()=>onDay(d.date)}>View records</Button></div>
    {d.missed.length>0&&<ul className="ks-list">{d.missed.map(m=><li key={m.key}><div><strong>{m.title}</strong><small>{m.status==='OVERDUE'?'Overdue today':'Missed'}{m.dueBy?` · due by ${m.dueBy}`:''}</small></div></li>)}</ul>}
   </div>)}

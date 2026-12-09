@@ -326,3 +326,40 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-share-banner p{margin:0;flex:1 1 320px}
 .ks-branch-share{margin-top:16px}
 .lf-foot .ks-copy-btn{padding:0 18px;white-space:nowrap}
+
+/* Departments (owner, 9 Dec 2026) */
+.ks-dept-filter{margin-top:4px}
+.ks-dept-tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--forest);background:#e8efe1;border-radius:999px;padding:2px 8px;vertical-align:middle}
+.rt-fridge select{min-height:40px;border:1px solid #cfd8c5;border-radius:10px;padding:0 8px;font:inherit}
+
+/* Stage 2: cooking methods, items per weekday and scheduled routines */
+.ks-sub{font-size:15px;margin:18px 0 6px}
+.ks-plan-item{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:0}
+.ks-plan-item .rt-edit{flex:1 1 200px}
+.ks-days{flex-wrap:wrap}
+.ks-days button{min-width:44px}
+.ks-days button:disabled{opacity:.35;cursor:not-allowed}
+.ks-plan-free{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:16px}
+.ks-plan-free .h-field{width:110px}
+.ks-plan-check{flex:1}
+.ks-open.ks-notmade{background:transparent;border-style:dashed}
+
+/* Stage 3: remarks, delivery condition, photo rules */
+.lf-remark-add{background:none;border:0;color:var(--h-muted,#5b6555);font-size:13px;padding:6px 16px;cursor:pointer;flex-basis:100%;text-align:left}
+.lf-remark{flex-basis:100%;margin-top:6px;font-size:14px}
+.lf-task{flex-wrap:wrap}
+.ks-remark{display:block;color:#5b6555;margin-top:2px}
+.ks-condition{margin:4px 0 10px}
+.lf-chips label.on.bad{background:#fbe9e6;border-color:#c0473a;color:#8a2f22}
+.ks-photo-rules td select{min-width:220px}
+.ks-plan-add{display:flex;flex-wrap:wrap;gap:8px}
+.ks-menu-pick{max-height:52vh;overflow:auto;display:grid;gap:12px;margin:8px 0 12px}
+.ks-menu-pick fieldset{border:1px solid var(--line,#ddd);border-radius:10px;padding:8px 12px;display:grid;gap:6px}
+.ks-menu-pick legend{font-weight:600;padding:0 4px}
+.ks-group>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ks-group>header .ks-group-actions{margin-left:auto;display:flex;gap:4px}
+.ks-cool-timer{margin:6px 0 0;font-size:13px;font-weight:600;color:#2f4a24}
+.ks-cool-timer.is-soon{color:#8a5a00}
+.ks-cool-timer.is-late,.ks-cool-timer.is-over{color:#b3261e}
+.ks-alert-toggle{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:320px}
+.ks-alert-toggle small{font-size:12px;color:var(--muted);text-align:right}

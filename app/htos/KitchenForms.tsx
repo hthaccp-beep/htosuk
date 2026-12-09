@@ -1,12 +1,19 @@
-import React,{useEffect,useState,useSyncExternalStore} from 'react';
+import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
 import {Button,Field,Modal,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
 import {ChoiceTiles,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
-import {answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
+import {photoNeed,deliveryConditions,answerException,limitLabel,outsideDraft,recordTypes,storageLabels,equipmentKinds,processKinds,coolingSteps,AWAITING_HACCP,readingTypes,sessions,probeOutcomes,packagingLabels,thawingLabels,receiptDecisions,actionStage,actionStages,washMethods,parasiteMethods,parasiteFreezeOk,PH_BUFFERS,
   type ReadingType,type Session,type ProbeOutcome,type ActionStage,
   type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type ProcessKind,type ProcessLimits,type Review} from '../../shared/kitchen-safety';
 
+/** Photo rule per role (stage 3), set in Branch settings. Outside HACCP (Orders deliveries) the form passes its own copy. */
+export const PhotoRulesContext=createContext<Record<string,string>|undefined>(undefined);
+export function usePhotoNeed(exception:boolean,rules?:Record<string,string>){
+ const fromSetup=useContext(PhotoRulesContext),role=useAppStore(s=>s.currentUser?.role);
+ return photoNeed(rules||fromSetup,role,exception);
+}
+export const photoMissing='Add a photo before saving. A photo is required for your role.';
 export function SafetyNote(){return <p className="ks-safety" role="note">{SAFETY_NOTE}</p>;}
 
 function ExceptionFields({exception,concern,setConcern,immediate,setImmediate,reasons}:{exception:boolean;concern:boolean;setConcern:(v:boolean)=>void;immediate:string;setImmediate:(v:string)=>void;reasons:string[]}){
@@ -26,14 +33,16 @@ function CorrectionField({correcting,reason,setReason}:{correcting?:KitchenRecor
 
 /** Last step of every quick form: optional comment, the follow-up box when something is wrong, and the extra details. */
 function FinishStep({notes,setNotes,observed,setObserved,exception,concern,setConcern,immediate,setImmediate,reasons,photos,setPhotos,summary,extra}:{notes:string;setNotes:(v:string)=>void;observed:string;setObserved:(v:string)=>void;exception:boolean;concern:boolean;setConcern:(v:boolean)=>void;immediate:string;setImmediate:(v:string)=>void;reasons:string[];photos:NewPhoto[];setPhotos:(p:NewPhoto[])=>void;summary:React.ReactNode;extra?:React.ReactNode}){
+ const need=usePhotoNeed(exception||concern);
  return <>
   <div className={`lf-summary ${exception?'bad':''}`}>{summary}</div>
   <Field label="Add a comment (optional)"><textarea rows={3} maxLength={1000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Anything a manager should know"/></Field>
   <ExceptionFields exception={exception} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} reasons={reasons}/>
-  <details className="lf-more"><summary>More details: time, photos{extra?' and more':''}</summary>
+  {need==='REQUIRED'&&<PhotoPicker photos={photos} setPhotos={setPhotos} required/>}
+  <details className="lf-more"><summary>More details: time{need==='OPTIONAL'?', photos':''}{extra?' and more':''}</summary>
    <Field label="Time the check was made" hint="Change this if you are entering a check made earlier."><input type="datetime-local" required value={observed} onChange={e=>setObserved(e.target.value)}/></Field>
    {extra}
-   <PhotoPicker photos={photos} setPhotos={setPhotos}/>
+   {need==='OPTIONAL'&&<PhotoPicker photos={photos} setPhotos={setPhotos}/>}
   </details>
   <SafetyNote/>
  </>;
@@ -46,8 +55,10 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
  const value=reading.trim()===''?null:Number(reading);
  const outside=value!=null&&Number.isFinite(value)&&outsideDraft(value,equipment.draftMin,equipment.draftMax);
  const frozen=equipment.kind==='FREEZER',hot=equipment.kind==='HOT_HOLD'||equipment.kind==='DISHWASHER';
+ const need=usePhotoNeed(outside||concern);
  const save=()=>{void action.run(async()=>{
   if((outside||concern)&&immediate.trim().length<3)throw new Error(needsAction);
+  if(need==='REQUIRED'&&!photos.length&&!correcting)throw new Error(photoMissing);
   const result=await ksSave({action:'ks-record',requestId,record:{type:'TEMPERATURE',branchId,equipmentId:equipment.id,slot,observedAt:toIso(observed),reading:value,readingType,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},`${equipment.name}: ${value}°C`);
   onSaved(result.record);
  },'Temperature saved.');};
@@ -67,14 +78,21 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
  const action=useAction(),[requestId]=useState(newRequestId);
  const [answers,setAnswers]=useState<Record<string,string>>({}),[observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const flagged=checklist.items.filter(i=>answerException(i,answers[i.id]||''));
+ // A remark on any line (stage 3): tap "Remark" under the task to add one.
+ const [remarks,setRemarks]=useState<Record<string,string>>({}),[remarking,setRemarking]=useState<string[]>([]);
+ const need=usePhotoNeed(flagged.length>0||concern);
+ const remarkBox=(id:string,label:string)=>remarking.includes(id)||remarks[id]?<input className="lf-remark" aria-label={`Remark on ${label}`} maxLength={300} placeholder="Remark" value={remarks[id]||''} autoFocus={!remarks[id]} onChange={e=>setRemarks(r=>({...r,[id]:e.target.value}))}/>
+  :<button type="button" className="lf-remark-add" onClick={()=>setRemarking(l=>[...l,id])}>+ Remark</button>;
  const sections=[...new Set(checklist.items.map(i=>i.section||''))];
  const set=(id:string,value:string)=>setAnswers(a=>({...a,[id]:value}));
  const yesNo=checklist.items.filter(i=>i.answer==='YES_NO');
  const missing=checklist.items.filter(i=>i.required&&!answers[i.id]);
  const save=()=>{void action.run(async()=>{
   if((flagged.length>0||concern)&&immediate.trim().length<3)throw new Error(needsAction);
+  if(need==='REQUIRED'&&!photos.length&&!correcting)throw new Error(photoMissing);
+  const ids=[...new Set([...Object.keys(answers),...Object.keys(remarks).filter(k=>remarks[k].trim())])];
   const result=await ksSave({action:'ks-record',requestId,record:{type:'CHECKLIST',branchId,checklistId:checklist.id,checklistVersion:checklist.version,slot,observedAt:toIso(observed),
-   answers:Object.entries(answers).map(([itemId,value])=>({itemId,value})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},checklist.name);
+   answers:ids.map(itemId=>({itemId,value:answers[itemId]||'',...(remarks[itemId]?.trim()?{remark:remarks[itemId].trim()}:{})})),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}},checklist.name);
   onSaved(result.record);
  },'Checklist saved.');};
  const done=checklist.items.filter(i=>answers[i.id]).length;
@@ -90,9 +108,10 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
        <span className="lf-tick" aria-hidden="true">{v?(bad?'✕':'✓'):''}</span><span>{item.label}{item.supplement&&<Tag tone="amber">Supplement</Tag>}{!item.required&&<small> Optional</small>}</span>
       </button>
       <button type="button" className={`lf-task-no ${v&&v!==item.expected?'on':''}`} onClick={()=>set(item.id,item.expected==='YES'?'NO':'YES')}>{item.expected==='YES'?'No':'Yes'}</button>
+      {remarkBox(item.id,item.label)}
      </div>;
      return <div key={item.id} className={`lf-task lf-task-input ${bad?'bad':v?'ok':''}`}><span>{item.label}{!item.required&&<small> Optional</small>}{(item.answer==='NUMBER'||item.answer==='TEMPERATURE')&&<small className="h-muted lf-limit">{limitLabel(item.draftMin,item.draftMax,item.answer==='TEMPERATURE'?'°C':'')}</small>}</span>
-      {item.answer==='TEXT'?<input aria-label={item.label} maxLength={500} value={v} onChange={e=>set(item.id,e.target.value)}/>:<input aria-label={item.label} type="number" inputMode="decimal" step="0.1" value={v} onChange={e=>set(item.id,e.target.value)}/>}</div>;})}
+      {item.answer==='TEXT'?<input aria-label={item.label} maxLength={500} value={v} onChange={e=>set(item.id,e.target.value)}/>:<input aria-label={item.label} type="number" inputMode="decimal" step="0.1" value={v} onChange={e=>set(item.id,e.target.value)}/>}{remarkBox(item.id,item.label)}</div>;})}
    </fieldset>)}
   </>},
   {title:'Comment and submit',body:<FinishStep notes={notes} setNotes={setNotes} observed={observed} setObserved={setObserved} exception={flagged.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} photos={photos} setPhotos={setPhotos}
@@ -107,9 +126,9 @@ export function RecordBody({record}:{record:KitchenRecord}){
   <div className="h-review-meta"><div><small>TYPE</small><strong>{recordTypes[record.type]}</strong></div><div><small>CHECK MADE</small><strong>{ukDateTime(record.observedAt)}</strong></div><div><small>SAVED</small><strong>{ukDateTime(record.savedAt)} by {record.recordedByName}</strong></div><div><small>PROCEDURE</small><strong>Awaiting HACCP approval</strong></div></div>
   {record.correctsRecordId&&<p className="h-notice">Correction of an earlier record. Reason: {record.correctionReason}</p>}
   {record.type==='TEMPERATURE'&&<p><strong>{record.equipment?.name}</strong>: {record.reading}°C{record.readingType?` (${readingTypes[record.readingType].toLowerCase()})`:''} · {limitLabel(record.equipment?.draftMin??null,record.equipment?.draftMax??null)} (as saved)</p>}
-  {record.type==='CHECKLIST'&&<table className="h-table"><thead><tr><th>Check (version {record.checklist?.version})</th><th>Answer</th></tr></thead><tbody>{record.answers?.map(a=><tr key={a.itemId}><td>{a.section&&<small>{a.section}</small>}{a.label}</td><td>{a.answer==='YES_NO'?(a.value==='YES'?'Yes':a.value==='NO'?'No':'—'):a.value||'—'} {a.exception&&<Tag tone="red">Follow-up</Tag>}</td></tr>)}</tbody></table>}
+  {record.type==='CHECKLIST'&&<table className="h-table"><thead><tr><th>Check (version {record.checklist?.version})</th><th>Answer</th></tr></thead><tbody>{record.answers?.map(a=><tr key={a.itemId}><td>{a.section&&<small>{a.section}</small>}{a.label}</td><td>{a.answer==='YES_NO'?(a.value==='YES'?'Yes':a.value==='NO'?'No':'—'):a.value||'—'} {a.exception&&<Tag tone="red">Follow-up</Tag>}{a.remark&&<small className="ks-remark">Remark: {a.remark}</small>}</td></tr>)}</tbody></table>}
   {record.type==='DELIVERY_TEMPERATURE'&&<><p>{record.delivery?.unplanned?'Not ordered in HTOS':`Order ${record.delivery?.orderId}`} · {record.delivery?.supplierName}{record.delivery?.probeName?` · Probe: ${record.delivery.probeName}`:''}</p>
-   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Item</th><th>Storage</th><th className="number">Reading</th><th>Batch</th><th>Use-by</th><th>Packaging</th><th>Thawing</th><th>Decision</th></tr></thead><tbody>{record.delivery?.lines.map(l=><tr key={l.lineId}><td>{l.name}{l.exception&&<> <Tag tone="red">Follow-up</Tag></>}</td><td>{storageLabels[l.storage]}</td><td className="number">{l.reading}°C</td><td>{l.batch||'—'}</td><td>{l.useBy||'—'}</td><td>{l.packaging?packagingLabels[l.packaging]:'—'}</td><td>{l.thawing?thawingLabels[l.thawing]:'—'}</td><td>{l.decision?receiptDecisions[l.decision]:'—'}</td></tr>)}</tbody></table></div></>}
+   <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Item</th><th>Storage</th><th className="number">Reading</th><th>Condition</th><th>Batch</th><th>Use-by</th><th>Packaging</th><th>Thawing</th><th>Decision</th></tr></thead><tbody>{record.delivery?.lines.map(l=><tr key={l.lineId}><td>{l.name}{l.exception&&<> <Tag tone="red">Follow-up</Tag></>}</td><td>{storageLabels[l.storage]}</td><td className="number">{l.reading}°C</td><td>{l.condition?.length?l.condition.map(c=>deliveryConditions[c]).join(', '):'—'}{l.remark&&<small className="ks-remark">{l.remark}</small>}</td><td>{l.batch||'—'}</td><td>{l.useBy||'—'}</td><td>{l.packaging?packagingLabels[l.packaging]:'—'}</td><td>{l.thawing?thawingLabels[l.thawing]:'—'}</td><td>{l.decision?receiptDecisions[l.decision]:'—'}</td></tr>)}</tbody></table></div></>}
   {record.type==='PROCESS'&&record.process&&<table className="h-table"><tbody>
    <tr><th>Process</th><td>{processKinds[record.process.kind]}{record.process.step?` · ${coolingSteps[record.process.step]}`:''}</td></tr>
    {record.process.product&&<tr><th>Food</th><td>{record.process.product}{record.process.batch?` · batch ${record.process.batch}`:''}{record.process.method?` · ${record.process.method}`:''}</td></tr>}
@@ -198,6 +217,8 @@ export function OfflineQueueBanner(){
  </div>;
 }
 
+/** Opened from a Daily tasks line (stage 2): the task's slot, the planned food, the rice session, or the items staff may pick from. */
+type PlanTask = {slot:string;product?:string;session?:Session;choices?:string[]};
 type ProcessMode = {kind:Exclude<ProcessKind,'COOLING'>}|{kind:'COOLING';step:'START'}|{kind:'COOLING';step:'CHECK'|'FINAL';batch:CoolingBatch};
 /** Dial range, starting value and draft limits for each kind of food reading. */
 function dialFor(kind:ProcessKind,L:ProcessLimits){
@@ -213,16 +234,16 @@ function dialFor(kind:ProcessKind,L:ProcessLimits){
   default:return {lo:-5,hi:100,start:20,min:null,max:null,label:'Food temperature',limit:'No draft limit set'};
  }
 }
-export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSaved}:{branchId:string;mode:ProcessMode;probes:Equipment[];limits:ProcessLimits;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
+export function ProcessForm({branchId,mode,probes,limits,correcting,plan,onClose,onSaved}:{branchId:string;mode:ProcessMode;probes:Equipment[];limits:ProcessLimits;correcting?:KitchenRecord;plan?:PlanTask;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void}){
  const action=useAction(),[requestId]=useState(newRequestId);
  const batch=mode.kind==='COOLING'&&mode.step!=='START'?mode.batch:null;
- const [product,setProduct]=useState(correcting?.process?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
+ const [product,setProduct]=useState(correcting?.process?.product||plan?.product||''),[batchNo,setBatchNo]=useState(correcting?.process?.batch||''),[method,setMethod]=useState('');
  const [probeId,setProbe]=useState(correcting?.process?.probeId||''),[value,setValue]=useState(''),[value2,setValue2]=useState('');
- const [session,setSession]=useState<Session|''>(correcting?.process?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
+ const [session,setSession]=useState<Session|''>(correcting?.process?.session||plan?.session||''),[acidified,setAcidified]=useState(''),[calibrationRef,setCalibrationRef]=useState(''),[outcome,setOutcome]=useState<ProbeOutcome|''>('');
  const rice=mode.kind==='RICE_PH',probe=mode.kind==='PROBE_CALIBRATION',washing=mode.kind==='FOOD_WASHING',phcal=mode.kind==='PH_CALIBRATION',parasite=mode.kind==='PARASITE_FREEZE';
  const [startedAt,setStartedAt]=useState(''),[evidence,setEvidence]=useState('');
  // Cooking, reheating and every cooling reading record the temperature and its time on the same screen (owner, 5 Dec 2026).
- const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING';
+ const cooked=mode.kind==='COOKING'||mode.kind==='REHEATING'||mode.kind==='COOLING'||!!plan&&(mode.kind==='HOT_HOLDING'||mode.kind==='COLD_HOLDING');
  const inHouse=parasite&&method==='FROZEN_IN_HOUSE';
  const [observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const n=value===''?null:Number(value),n2=value2===''?null:Number(value2);
@@ -245,13 +266,15 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  }
  if(phcal&&outcome==='HELD')reasons.push('pH meter held for a manager to check.');
  if(phcal&&outcome==='REMOVED')reasons.push('pH meter removed from use.');
+ const need=usePhotoNeed(reasons.length>0||concern);
  const title=mode.kind==='COOLING'?(mode.step==='START'?'Begin cooling':`${coolingSteps[mode.step]} reading · ${batch!.product}`):`${correcting?'Correct ':''}${processKinds[mode.kind]}`;
  const save=()=>{void action.run(async()=>{
   if((reasons.length||concern)&&immediate.trim().length<3)throw new Error(needsAction);
+  if(need==='REQUIRED'&&!photos.length&&!correcting)throw new Error(photoMissing);
   const process=mode.kind==='COOLING'?{kind:'COOLING',step:mode.step,coolingId:batch?.id,expectedVersion:batch?.version,product,batch:batchNo,method,probeId,reading:n}:rice?{kind:'RICE_PH',batch:batchNo,session,acidifiedAt:acidified?toIso(acidified):'',method,calibrationRef,probeId,reading:n,reading2:n2}
    :probe?{kind:mode.kind,probeId,method,outcome,reading:n,reading2:n2}:phcal?{kind:mode.kind,method,outcome,reading:n,reading2:n2}
    :parasite?{kind:mode.kind,product,batch:batchNo,method,...(inHouse?{startedAt:startedAt?toIso(startedAt):'',reading:n,probeId}:{evidence})}:washing?{kind:mode.kind,product,batch:batchNo,method}:{kind:mode.kind,product,batch:batchNo,probeId,reading:n,reading2:mode.kind==='SOUS_VIDE'?n2:null};
-  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
+  const body={action:'ks-record',requestId,record:{type:'PROCESS',branchId,slot:plan?.slot||'',observedAt:toIso(observed),process,notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos)}};
   // Cooling steps depend on the batch's latest state, so they are never queued offline.
   const result=mode.kind==='COOLING'?await ks(body):await ksSave(body,title);
   if(product&&!batch)rememberFood(washing?'produce':'food',product);
@@ -270,7 +293,9 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
   <div className="lf-chips" role="radiogroup" aria-label="What happened to the meter?">{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
  else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
  // Owner, 5 Dec 2026: staff type the food name. The picture lists and options were too many and confusing.
- else if(!rice&&!batch)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+ else if(!rice&&!batch&&!plan?.product)steps.push({title:washing?'Type the produce':'Type the food',ready:!!product.trim(),hint:'Type the name of the food.',body:<>{correction}
+  {/* Staff choose days (stage 2): tap one of this method's items, or type another. */}
+  {!!plan?.choices?.length&&<div className="lf-chips" role="radiogroup" aria-label="Items">{plan.choices.map(c=><label key={c} className={product===c?'on':''}><input type="radio" name="item" checked={product===c} onChange={()=>setProduct(c)}/>{c}</label>)}</div>}
   <Field label={washing?'Produce':'Food'}><input autoFocus required maxLength={120} value={product} onChange={e=>setProduct(e.target.value)} placeholder={washing?'e.g. Iceberg lettuce':parasite?'e.g. Salmon':'e.g. Chicken katsu'}/></Field></>});
  // Step 2: the reading.
  if(rice)steps.push({title:'Readings',ready:n!=null&&n2!=null&&!!batchNo.trim()&&!!session&&!!acidified&&!!method.trim()&&(!correcting||!!reason.trim()),hint:'Fill in the batch, session, times and both readings.',body:<>{correction}
@@ -321,7 +346,7 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,onClose,onSa
  return <StepForm title={title} steps={steps} busy={action.busy} feedback={action.feedback} onClose={onClose} onSubmit={save}
   submitLabel={mode.kind==='COOLING'&&mode.step==='START'?'Begin cooling':mode.kind==='COOLING'&&mode.step==='FINAL'?'Save final reading':'Submit record'}/>;
 }
-export type {ProcessMode};
+export type {ProcessMode,PlanTask};
 
 export interface NewPhoto {mime:string;base64:string;preview:string}
 /** Shrink a phone photo to at most 1600px and about 0.75 JPEG quality so it fits the 700 KB limit and the offline store. */
@@ -340,12 +365,12 @@ async function shrink(file:File):Promise<NewPhoto> {
  }finally{URL.revokeObjectURL(url);}
 }
 export const photoBody=(photos:NewPhoto[])=>photos.length?photos.map(p=>({mime:p.mime,base64:p.base64})):undefined;
-export function PhotoPicker({photos,setPhotos}:{photos:NewPhoto[];setPhotos:(p:NewPhoto[])=>void}){
+export function PhotoPicker({photos,setPhotos,required=false}:{photos:NewPhoto[];setPhotos:(p:NewPhoto[])=>void;required?:boolean}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const add=async(files:FileList|null)=>{if(!files?.length)return;setError('');setBusy(true);
   try{const next=[...photos];for(const f of Array.from(files).slice(0,3-photos.length))next.push(await shrink(f));setPhotos(next);}
   catch(e){setError(e instanceof Error?e.message:'Could not add the photo.');}finally{setBusy(false);}};
- return <div className="ks-photos-field"><span className="ks-photos-label">Photos (optional, up to 3)</span>
+ return <div className="ks-photos-field"><span className="ks-photos-label">{required?'Photo required (up to 3)':'Photos (optional, up to 3)'}</span>
   <div className="ks-photos">{photos.map((p,i)=><figure key={i}><img src={p.preview} alt={`Photo ${i+1}`}/><button type="button" className="h-text-button" onClick={()=>setPhotos(photos.filter((_,j)=>j!==i))}>Remove</button></figure>)}
    {photos.length<3&&<label className="ks-photo-add">{busy?'Adding…':'Add photo'}<input type="file" accept="image/jpeg,image/png" capture="environment" multiple onChange={e=>{void add(e.target.files);e.target.value='';}}/></label>}</div>
   <small className="h-muted">Photos are saved with the record and cannot be changed later.</small>

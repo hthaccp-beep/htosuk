@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
-import {runKitchenReminders} from '../server/kitchen-reminders.ts';
-import {buildTasks, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord} from '../shared/kitchen-safety.ts';
+import {runKitchenReminders,renderReminder} from '../server/kitchen-reminders.ts';
+import {runKitchenAlerts} from '../server/kitchen-push.ts';
+import {kitchenAlerts,deptMatches} from '../shared/kitchen-alerts.ts';
+import {verifyGithubToken} from '../server/kitchen-alerts-cron.ts';
+import {generateKeyPairSync,sign as rsaSign} from 'node:crypto';
+import {buildTasks, coolingTimer, COOLING_CHECK_MINUTES, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -30,17 +34,19 @@ function fixture() {
     where(key:string,op:string,value:unknown){const q=this.copy();q.filters=[...this.filters,[key,value,op]];return q;}
     orderBy(){return this.copy();}
     limit(count:number){const q=this.copy();q.count=count;return q;}
+    get(){return db.runTransaction((tx:any)=>tx.get(this));}
   }
-  const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
+  const docRef = (path:string) => ({path,get:async()=>snapshot(path),set:async(v:any)=>{data.set(path,structuredClone(v));},delete:async()=>{data.delete(path);}});
+  const db:any = {doc:docRef,collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
     const writes:Array<{path:string;value:any;create:boolean}>=[];
     const result = await fn({get:async(ref:any)=>{
       assert.equal(writes.length,0,'Transactions must finish all reads before writes.');
       if (!(ref instanceof Query)) return snapshot(ref.path);
-      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
+      const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
       return {docs:paths.map(snapshot),size:paths.length};
-    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false})});
+    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false}),delete:(ref:any)=>writes.push({path:ref.path,value:undefined,create:false})});
     for (const w of writes) if (w.create && data.has(w.path)) throw new Error('Duplicate document');
-    for (const w of writes) data.set(w.path,structuredClone(w.value));
+    for (const w of writes) if (w.value===undefined) data.delete(w.path); else data.set(w.path,structuredClone(w.value));
     return result;
   }};
   let n = 0;
@@ -226,6 +232,52 @@ test('schedules: explicit due, overdue, missed and late rules', () => {
   assert.deepEqual(tasks.map(t=>[t.title,t.status]),[['Opening','OVERDUE'],['Fridge · PM','UPCOMING'],['Fridge · AM','DONE']]);
 });
 
+test('daily task: AM and PM, closed days, missed at closing (owner, 9 Dec 2026)', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`; // December: UK time equals UTC
+  const fridge = {id:'f',name:'Fridge',kind:'FRIDGE',active:true,departmentId:'dept_bar',checks:[{name:'AM',dueFrom:'08:00',dueBy:'11:00'},{name:'PM',dueFrom:'14:00',dueBy:'17:00'}]} as unknown as Equipment;
+  const tasks = buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[]);
+  assert.deepEqual(tasks.map(t=>[t.title,t.period,t.departmentId]).sort(),[['Fridge · AM','AM','dept_bar'],['Fridge · PM','PM','dept_bar']]);
+  // Wednesday 2 Dec closed every week, or closed on that date only: nothing is due.
+  const week = Array.from({length:7},()=>({closed:false,open:'08:00',close:'22:00'}));
+  assert.equal(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[],{openingHours:week.map((h,i)=>i===3?{...h,closed:true}:h)}).length,0);
+  assert.equal(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[fridge],[],{closedDates:['2026-12-02']}).length,0);
+  assert.equal(branchClosed({openingHours:week},'2026-12-02'),false);
+  // After closing (22:00) an unrecorded check is missed, not overdue.
+  assert.equal(closingTime({openingHours:week},'2026-12-02'),'22:00');
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','22:30'),[],[fridge],[],{openingHours:week}).map(t=>t.status),['MISSED','MISSED']);
+  assert.equal(taskStatus('2026-12-02',{dueFrom:'',dueBy:'23:30'},at('2026-12-02','22:30'),undefined,'22:00'),'DUE', 'closing checks due after closing keep their own time');
+  assert.equal(taskStatus('2026-12-02',{dueFrom:'',dueBy:'21:00'},at('2026-12-02','21:30'),undefined,'22:00'),'OVERDUE');
+});
+
+test('weekly task carries over for up to 3 days, then is missed', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  // Deep clean set for Monday 30 Nov 2026 (weekday 1), due by 23:00.
+  const clean = {id:'w',name:'Bar deep clean',kind:'CLEANING',branchIds:[],items:[],active:true,version:1,departmentId:'dept_bar',
+    schedule:{...emptySchedule(),frequency:'WEEKLY',weekdays:[1],dueBy:'23:00'}} as unknown as Checklist;
+  const rec = (d:string) => ({id:'r'+d,type:'CHECKLIST',date:d,observedAt:at(d,'10:00'),slot:'',correctsRecordId:'',exception:false,checklist:{id:'w'}}) as unknown as KitchenRecord;
+  // Tuesday: Monday's task is still open on its own day, and shows on Tuesday as carried over, day 1 of 3.
+  const monday = buildTasks('2026-11-30',at('2026-12-01','09:00'),[clean],[],[]);
+  assert.deepEqual(monday.map(t=>[t.status,t.period]),[['OVERDUE','WEEKLY']]);
+  const tuesday = buildTasks('2026-12-01',at('2026-12-01','09:00'),[clean],[],[]);
+  assert.deepEqual(tuesday.map(t=>[t.title,t.status,t.carriedFrom,t.carryDay,t.departmentId]),[['Bar deep clean','OVERDUE','2026-11-30',1,'dept_bar']]);
+  assert.equal(dayScore('2026-12-01',tuesday).scheduled,0, 'a carried task is not counted twice');
+  // Done on Wednesday: done late on Monday, shown done on Wednesday, gone from Thursday.
+  const done = [rec('2026-12-02')];
+  assert.deepEqual(buildTasks('2026-11-30',at('2026-12-03','09:00'),[clean],[],done).map(t=>[t.status,t.recordId]),[['DONE_LATE','r2026-12-02']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','12:00'),[clean],[],done).map(t=>[t.status,t.carryDay]),[['DONE_LATE',2]]);
+  assert.equal(buildTasks('2026-12-03',at('2026-12-03','12:00'),[clean],[],done).length,0);
+  // Never done: on Friday (4 days later) Monday is missed and nothing is carried any more.
+  assert.deepEqual(buildTasks('2026-11-30',at('2026-12-04','09:00'),[clean],[],[]).map(t=>t.status),['MISSED']);
+  assert.equal(buildTasks('2026-12-04',at('2026-12-04','09:00'),[clean],[],[]).length,0);
+  assert.equal(carryEnd(clean,'2026-11-30'),'2026-12-03');
+  // A task set for Monday and Wednesday only carries until Tuesday.
+  const twice = {...clean,schedule:{...clean.schedule,weekdays:[1,3]}} as Checklist;
+  assert.equal(carryEnd(twice,'2026-11-30'),'2026-12-01');
+  // Monthly works the same way.
+  const monthly = {...clean,id:'m',name:'Thermometer calibration',schedule:{...emptySchedule(),frequency:'MONTHLY',monthDay:1,dueBy:'23:00'}} as unknown as Checklist;
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','09:00'),[monthly],[],[]).map(t=>[t.period,t.carryDay]),[['MONTHLY',1]]);
+});
+
 test('today board lists the branch tasks from the server', async () => {
   const f = fixture();
   await f.fridge();
@@ -233,6 +285,144 @@ test('today board lists the branch tasks from the server', async () => {
   await f.temp('cook',3,{slot:'e:eq1:Morning'});
   const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
   assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.status]),[['Opening checks','OVERDUE'],['Test fridge · Morning','DONE']]);
+});
+
+test('departments and opening days come from the branch (owner, 9 Dec 2026)', async () => {
+  const f = fixture();
+  f.data.set('departments/dept_bar',{name:'Bar',displayOrder:1});
+  f.data.set('departments/dept_kitchen',{name:'Kitchen',displayOrder:2});
+  f.data.set('departments/dept_sushi',{name:'Sushi',displayOrder:3});
+  f.data.set('departments/dept_old',{name:'Old',archived:true});
+  // All active departments until the branch lists its own; a takeaway without a Bar lists Kitchen and Sushi.
+  assert.deepEqual((await f.run('manager',{action:'ks-setup',branchId:'b1'})).departments.map((d:any)=>d.name),['Bar','Kitchen','Sushi']);
+  f.data.set('branches/b1',{name:'Test branch one',active:true,haccpDepartmentIds:['dept_kitchen','dept_sushi'],closedDates:['2026-12-25']});
+  const setup = await f.run('manager',{action:'ks-setup',branchId:'b1'});
+  assert.deepEqual(setup.departments.map((d:any)=>d.name),['Kitchen','Sushi']);
+  assert.deepEqual(setup.hours.closedDates,['2026-12-25']);
+  // Fridges and checklists keep their department; an unknown or archived one is refused.
+  await f.fridge({departmentId:'dept_sushi'});
+  assert.equal((await f.run('manager',{action:'ks-setup',branchId:'b1'})).equipment[0].departmentId,'dept_sushi');
+  await assert.rejects(f.run('manager',{action:'ks-equipment-save',expectedVersion:1,equipment:{id:'eq1',branchId:'b1',name:'Test fridge',kind:'FRIDGE',checks:[],departmentId:'dept_old'}}),/department that is in use/);
+  await f.checklist({departmentId:'dept_kitchen'});
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.departmentId,t.period]).sort(),[['Opening checks','dept_kitchen','AM'],['Test fridge · Morning','dept_sushi','AM']]);
+  // Closed every Wednesday: nothing is due on Wednesday 2 Dec.
+  const hours = Array.from({length:7},(_,i)=>({closed:i===3,open:'08:00',close:'22:00'}));
+  f.data.set('branches/b1',{name:'Test branch one',active:true,openingHours:hours});
+  const closed = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.equal(closed.closed,true);
+  assert.equal(closed.tasks.length,0);
+});
+
+test('a weekly task missed on its day is carried onto the next days list (server)', async () => {
+  const f = fixture();
+  // Deep clean set for Monday 30 Nov; today is Wednesday 2 Dec, 10:00.
+  await f.run('manager',{action:'ks-checklist-save',expectedVersion:0,checklist:{id:'wk',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],
+    items:[{id:'i1',section:'',label:'Degrease extraction',answer:'YES_NO'}],schedule:{frequency:'WEEKLY',weekdays:[1],dueBy:'23:00'}}});
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(today.tasks.map((t:any)=>[t.title,t.status,t.carriedFrom,t.carryDay,t.period]),[['Weekly deep clean','OVERDUE','2026-11-30',2,'WEEKLY']]);
+  const missed = await f.run('manager',{action:'ks-missed',branchId:'b1'});
+  assert.deepEqual(missed.days.find((d:any)=>d.date==='2026-11-30').missed.map((m:any)=>m.status),['OVERDUE']);
+  // Done today: Monday becomes done late and today's carried line shows done.
+  await f.run('cook',{action:'ks-record',requestId:'wk1',record:{type:'CHECKLIST',branchId:'b1',checklistId:'wk',checklistVersion:1,slot:today.tasks[0].slot,observedAt:NOW,answers:[{itemId:'i1',value:'YES'}]}});
+  const after = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(after.tasks.map((t:any)=>t.status),['DONE_LATE']);
+  const week = await f.run('manager',{action:'ks-missed',branchId:'b1'});
+  assert.deepEqual(week.days.find((d:any)=>d.date==='2026-11-30').missed,[]);
+});
+
+test('stage 2: cooking items per weekday, staff choose days, not made today, missed at closing', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  const week = Array.from({length:7},()=>({closed:false,open:'08:00',close:'22:00'}));
+  const plan = {id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',branchIds:[],departmentId:'dept_kitchen',active:true,version:1,
+    items:[{id:'ch',name:'Chicken katsu',weekdays:[1,3]},{id:'pk',name:'Pork belly',weekdays:[2]}],freeDays:[5],freeMin:3,schedule:emptySchedule(),checks:[]} as unknown as ProcessPlan;
+  const rec = (id:string,d:string,t:string,slot:string,extra:any={}) => ({id,type:'PROCESS',date:d,observedAt:at(d,t),slot,correctsRecordId:'',exception:false,process:{kind:'COOKING',product:'x',reading:80,...extra}}) as unknown as KitchenRecord;
+  // Wednesday 2 Dec: only Chicken katsu, due by closing.
+  const wed = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[],{openingHours:week},[plan]);
+  assert.deepEqual(wed.map(t=>[t.title,t.status,t.period,t.product,t.departmentId]),[['Chicken katsu','DUE','COOKING','Chicken katsu','dept_kitchen']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','22:30'),[],[],[],{openingHours:week},[plan]).map(t=>t.status),['MISSED']);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('r1','2026-12-02','11:00','k:cook:ch')],{openingHours:week},[plan]).map(t=>t.status),['DONE']);
+  const notMade = buildTasks('2026-12-02',at('2026-12-02','12:00'),[],[],[rec('r1','2026-12-02','11:00','k:cook:ch',{reading:null,notMade:'Sold out'})],{openingHours:week},[plan]);
+  assert.deepEqual(notMade.map(t=>[t.status,t.notMade]),[['DONE','Sold out']]);
+  // Friday 4 Dec: staff choose, at least 3.
+  const two = [rec('a','2026-12-04','10:00','k:cook:free'),rec('b','2026-12-04','11:00','k:cook:free')];
+  const fri = buildTasks('2026-12-04',at('2026-12-04','12:00'),[],[],two,{openingHours:week},[plan]);
+  assert.deepEqual(fri.map(t=>[t.title,t.status,t.progress]),[['Cooking: staff choose (at least 3)','DUE',{done:2,need:3}]]);
+  assert.deepEqual(buildTasks('2026-12-04',at('2026-12-04','23:00'),[],[],two,{openingHours:week},[plan]).map(t=>t.status),['MISSED']);
+  const three = [...two,rec('c','2026-12-04','12:00','k:cook:free')];
+  assert.deepEqual(buildTasks('2026-12-04',at('2026-12-04','13:00'),[],[],three,{openingHours:week},[plan]).map(t=>[t.status,t.recordId]),[['DONE','c']]);
+});
+
+test('stage 2: monthly calibration and rice pH AM and PM are due tasks', () => {
+  const at = (d:string,t:string) => `${d}T${t}:00.000Z`;
+  const calib = {id:'th',use:'ROUTINE',name:'Thermometer calibration',kind:'PROBE_CALIBRATION',branchIds:[],active:true,version:1,items:[],freeDays:[],freeMin:3,
+    schedule:{...emptySchedule(),frequency:'MONTHLY',monthDay:1},checks:[{name:'Check',dueFrom:'',dueBy:'23:00'}]} as unknown as ProcessPlan;
+  const rice = {id:'rice',use:'ROUTINE',name:'Rice pH',kind:'RICE_PH',branchIds:[],departmentId:'dept_sushi',active:true,version:1,items:[],freeDays:[],freeMin:3,
+    schedule:{...emptySchedule(),frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]} as unknown as ProcessPlan;
+  const rec = (id:string,d:string,t:string,kind:string,slot='',extra:any={}) => ({id,type:'PROCESS',date:d,observedAt:at(d,t),slot,correctsRecordId:'',exception:false,process:{kind,...extra}}) as unknown as KitchenRecord;
+  // Tuesday 1 Dec: calibration is a monthly task; on Wednesday it is carried over.
+  assert.deepEqual(buildTasks('2026-12-01',at('2026-12-01','09:00'),[],[],[],undefined,[calib]).map(t=>[t.title,t.status,t.period,t.processKind]),[['Thermometer calibration','DUE','MONTHLY','PROBE_CALIBRATION']]);
+  assert.deepEqual(buildTasks('2026-12-02',at('2026-12-02','09:00'),[],[],[],undefined,[calib]).map(t=>[t.status,t.carryDay]),[['OVERDUE',1]]);
+  // A calibration recorded from More routines on Wednesday counts: 1 Dec done late.
+  const late = [rec('p1','2026-12-02','10:00','PROBE_CALIBRATION')];
+  assert.deepEqual(buildTasks('2026-12-01',at('2026-12-02','11:00'),[],[],late,undefined,[calib]).map(t=>t.status),['DONE_LATE']);
+  // Rice pH: AM and PM; an AM reading from More routines (session AM) fills the AM line only.
+  const day = buildTasks('2026-12-02',at('2026-12-02','12:30'),[],[],[rec('x','2026-12-02','11:00','RICE_PH','',{session:'AM'})],undefined,[rice]);
+  assert.deepEqual(day.map(t=>[t.title,t.status,t.period,t.session]).sort(),[['Rice pH · AM','DONE','AM','AM'],['Rice pH · PM','UPCOMING','PM','PM']]);
+});
+
+test('stage 2: managers save cooking methods and routines; staff mark an item not made (server)', async () => {
+  const f = fixture();
+  const plan = {id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',branchIds:['b1'],items:[{id:'ch',name:'Chicken katsu',weekdays:[3,5]}],freeDays:[5],freeMin:3};
+  await assert.rejects(f.run('cook',{action:'ks-plan-save',expectedVersion:0,plan}),/access/);
+  const saved = await f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan});
+  assert.deepEqual(saved.plan.items[0].weekdays,[3], 'a staff choose day is taken off the item days');
+  await assert.rejects(f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan:{...plan,id:'bad',kind:'RICE_PH'}}),/cooking, reheating/);
+  await f.run('manager',{action:'ks-plan-save',expectedVersion:0,plan:{id:'rice',use:'ROUTINE',name:'Rice pH',kind:'RICE_PH',branchIds:['b1'],schedule:{frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]}});
+  const setup = await f.run('cook',{action:'ks-setup',branchId:'b1'});
+  assert.deepEqual(setup.plans.map((p:any)=>p.name),['Cooking','Rice pH']);
+  const today = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  const katsu = today.tasks.find((t:any)=>t.title==='Chicken katsu');
+  assert.equal(katsu.status,'DUE');
+  await assert.rejects(f.run('cook',{action:'ks-record',requestId:'nm0',record:{type:'PROCESS',branchId:'b1',observedAt:NOW,process:{kind:'COOKING',product:'Chicken katsu',notMade:'Sold out'}}}),/today’s cooking list/);
+  await f.run('cook',{action:'ks-record',requestId:'nm1',record:{type:'PROCESS',branchId:'b1',observedAt:NOW,slot:katsu.slot,process:{kind:'COOKING',product:'Chicken katsu',notMade:'Sold out'}}});
+  const after = await f.run('cook',{action:'ks-today',branchId:'b1',date:'2026-12-02'});
+  assert.deepEqual(after.tasks.filter((t:any)=>t.period==='COOKING').map((t:any)=>[t.status,t.notMade]),[['DONE','Sold out']]);
+  assert.deepEqual(after.tasks.filter((t:any)=>t.processKind==='RICE_PH').map((t:any)=>t.title).sort(),['Rice pH · AM','Rice pH · PM']);
+});
+
+test('stage 3: remarks on checklist lines, delivery conditions and photo rules by role', async () => {
+  const f = fixture();
+  await f.fridge(); await f.checklist();
+  // A remark on a line is kept with the answer.
+  const saved = await f.run('cook',{action:'ks-record',requestId:'rm1',record:{type:'CHECKLIST',branchId:'b1',checklistId:'cl1',checklistVersion:1,observedAt:NOW,
+    answers:[{itemId:'i1',value:'YES',remark:'Refilled at 9'},{itemId:'i2',value:'YES'}]}});
+  assert.equal(saved.record.answers[0].remark,'Refilled at 9');
+  assert.equal(saved.record.answers[1].remark,undefined);
+  // Delivery: anything but Good needs follow-up; Good cannot be mixed with a problem.
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'dc0',orderId:'o1',observedAt:NOW,lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['GOOD','THAWED']}]}),/cannot be Good/);
+  await assert.rejects(f.run('cook',{action:'ks-delivery-record',requestId:'dc1',orderId:'o1',observedAt:NOW,lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['THAWED']}]}),/Describe what you did/);
+  const d = await f.run('cook',{action:'ks-delivery-record',requestId:'dc2',orderId:'o1',observedAt:NOW,immediateAction:'Refused it',lines:[{lineId:'p1',storage:'CHILLED',reading:3,condition:['THAWED'],remark:'Soft to touch'}]});
+  assert.deepEqual([d.record.exception,d.record.delivery.lines[0].condition,d.record.delivery.lines[0].remark],[true,['THAWED'],'Soft to touch']);
+  // Photo rules: only the owner or an all-branches manager sets them.
+  await assert.rejects(f.run('manager',{action:'ks-photo-rules-save',expectedVersion:0,byRole:{STAFF:'ON_FAIL'}}),{status:403});
+  await f.run('owner',{action:'ks-photo-rules-save',expectedVersion:0,byRole:{STAFF:'ON_FAIL'}});
+  assert.equal((await f.run('cook',{action:'ks-setup',branchId:'b1'})).photoRules.byRole.STAFF,'ON_FAIL');
+  await f.temp('cook',3); // in range: no photo needed
+  await assert.rejects(f.temp('cook',9,{immediateAction:'Moved stock'}),/photo of the problem/);
+  const photo = {mime:'image/jpeg',base64:'/9j/'+'A'.repeat(200)};
+  const ok = await f.temp('cook',9,{immediateAction:'Moved stock',photos:[photo]});
+  assert.equal(ok.record.photos.length,1);
+  await f.run('owner',{action:'ks-photo-rules-save',expectedVersion:1,byRole:{STAFF:'OFF'}});
+  assert.equal((await f.temp('cook',3,{photos:[photo]})).record.photos,undefined, 'photos are not kept when the role has them off');
+});
+
+test('stage 3: the evening email groups tasks by department', () => {
+  const t = (title:string,departmentId:string) => ({slot:title,kind:'CHECKLIST',title,window:'by 23:00',dueFrom:'',dueBy:'11:00',responsibleRole:'',status:'OVERDUE',recordId:'',exception:false,departmentId,period:'AM'}) as any;
+  const base = {branchId:'b1',branchName:'Test',date:'2026-12-02',later:[],late:0,actions:[],cooling:[]};
+  const {html} = renderReminder({...base,overdue:[t('Bar opening','d_bar'),t('Old fridge',''),t('Rice pH','d_sushi')],departments:[{id:'d_bar',name:'Bar'},{id:'d_kit',name:'Kitchen'},{id:'d_sushi',name:'Sushi'}]});
+  assert.ok(html.indexOf('>Bar</h4>')<html.indexOf('Bar opening') && html.indexOf('>Kitchen</h4>')<html.indexOf('Old fridge') && html.indexOf('>Sushi</h4>')<html.indexOf('Rice pH'));
+  assert.ok(!renderReminder({...base,overdue:[t('A','')],departments:[{id:'d_kit',name:'Kitchen'}]}).html.includes('</h4>'), 'one department: a plain list');
 });
 
 test('only the owner or GM can grant Kitchen Safety review or setup', () => {
@@ -889,4 +1079,102 @@ test('documents: owner shares branch documents with every branch, all versions t
   // The owner can upload straight to every branch.
   const group = await f.run('owner',{action:'ks-doc-upload',requestId:'s4',title:'Cleaning policy',category:'Food safety policy',fileName:'c.pdf',mime:'application/pdf',base64:pdf,branchIds:[]});
   assert.deepEqual(group.document.branchIds,[]);
+});
+
+test('stage 4: a checklist added from a HACCP forms section keeps that section; unknown sections are ignored', async () => {
+  const f = fixture();
+  await f.checklist({formGroup:'Cleaning schedules'});
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,'Cleaning schedules');
+  await f.checklist({formGroup:'Made up',changeNote:'x'},1);
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,'Cleaning schedules');
+  await f.checklist({formGroup:'',changeNote:'back to other'},2);
+  assert.equal(f.data.get('ks_checklists/cl1').formGroup,undefined);
+});
+
+test('stage 4: cooling timer gives the next reading every 30 minutes and the final one at the time limit', () => {
+  const start = '2026-12-02T12:00:00.000Z';
+  let t = coolingTimer({startedAt:start,steps:[]}, '2026-12-02T12:10:00.000Z', 90);
+  assert.equal(COOLING_CHECK_MINUTES,30);
+  assert.deepEqual([t.nextAt,t.minsToNext,t.final,t.late],['2026-12-02T12:30:00.000Z',20,false,false]);
+  t = coolingTimer({startedAt:start,steps:[{recordId:'r',step:'CHECK',at:'2026-12-02T12:25:00.000Z',reading:40,byName:'A',exception:false}]}, '2026-12-02T13:00:00.000Z', 90);
+  assert.deepEqual([t.nextAt,t.late,t.minsToNext],['2026-12-02T12:55:00.000Z',true,-5]);
+  t = coolingTimer({startedAt:start,steps:[{recordId:'r',step:'CHECK',at:'2026-12-02T13:15:00.000Z',reading:20,byName:'A',exception:false}]}, '2026-12-02T13:20:00.000Z', 90);
+  assert.deepEqual([t.nextAt,t.final,t.overTime],['2026-12-02T13:30:00.000Z',true,false]);
+  t = coolingTimer({startedAt:start,steps:[]}, '2026-12-02T13:45:00.000Z', null);
+  assert.deepEqual([t.deadlineAt,t.overTime],['2026-12-02T13:30:00.000Z',true]);
+});
+
+test('stage 5: alert rules - staff at due-by, manager 30 minutes later, nothing stale or carried over', () => {
+  const task = (extra:any={}) => ({slot:'c:cl1:x',title:'Test opening checks',status:'OVERDUE',dueBy:'09:00',period:'AM',kind:'CHECKLIST',...extra}) as any;
+  const at = (hhmm:string) => `2026-12-02T${hhmm}:00.000Z`;
+  const run = (tasks:any[], hhmm:string) => kitchenAlerts({branchId:'b1',branchName:'Test branch',date:'2026-12-02',tasks,cooling:[]},at(hhmm)).map(a=>a.audience);
+  assert.deepEqual(run([task()],'09:05'),['STAFF']);
+  assert.deepEqual(run([task()],'09:35'),['STAFF','MANAGER']);
+  assert.deepEqual(run([task({carriedFrom:'2026-11-30'})],'09:35'),[]);
+  assert.deepEqual(run([task({status:'DONE_LATE'})],'09:35'),[]);
+  assert.deepEqual(run([task()],'11:15'),['MANAGER']);
+  assert.deepEqual(run([task()],'14:00'),[]);
+  const cool = kitchenAlerts({branchId:'b1',branchName:'Test branch',date:'2026-12-02',tasks:[],cooling:[{id:'k1',product:'Test rice',startedAt:at('09:00'),steps:[]} as any]},at('09:40'));
+  assert.equal(cool.length,1); assert.match(cool[0].title,/reading due for Test rice/);
+  assert.equal(deptMatches({},undefined,'k'),true);
+  assert.equal(deptMatches({allDepartments:false,departmentIds:['bar']},undefined,'k'),false);
+  assert.equal(deptMatches({allDepartments:false,departmentIds:['k']},undefined,'k'),true);
+});
+
+test('stage 5: phone alerts are sent once to the right people, done checks stop alerts, gone phones are removed', async () => {
+  const f = fixture();
+  await f.checklist();
+  await assert.rejects(f.run('viewer',{action:'ks-push-key'}),{status:403});
+  const {publicKey} = await f.run('cook',{action:'ks-push-key'});
+  assert.equal((await f.run('manager',{action:'ks-push-key'})).publicKey,publicKey);
+  assert.equal(f.data.get('ks_push_keys/vapid').publicKey,publicKey);
+  const sub = (n:string) => ({endpoint:`https://push.example.test/send/${n}-0123456789`,keys:{p256dh:'A'.repeat(40),auth:'B'.repeat(16)}});
+  await assert.rejects(f.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:{endpoint:'http://x',keys:{}}}),{status:400});
+  await assert.rejects(f.run('cook',{action:'ks-push-subscribe',branchId:'b2',subscription:sub('cook')}),{status:403});
+  await f.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('cook')});
+  await f.run('manager',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('manager')});
+  const sent:{who:string;title:string}[] = [];
+  let goneFor = '';
+  const run = (hhmm:string) => runKitchenAlerts({db:f.db,generate:()=>{throw new Error('keys exist');},now:()=>`2026-12-02T${hhmm}:00.000Z`,
+    send:async(s,payload)=>{if(s.uid===goneFor)return 'gone';sent.push({who:s.uid,title:JSON.parse(payload).title});return 'sent';}});
+  await run('08:50');
+  assert.equal(sent.length,0);
+  await run('09:05');
+  assert.deepEqual(sent.map(s=>s.who).sort(),['cook','manager']);
+  assert.match(sent[0].title,/Check overdue: Opening checks/);
+  await run('09:15');
+  assert.equal(sent.length,2,'each alert goes once');
+  await run('09:35');
+  assert.deepEqual(sent.slice(2).map(s=>s.who),['manager'],'only managers hear 30 minutes later');
+  assert.match(sent[2].title,/Still not done/);
+  // A done check stops further alerts; a phone the push service reports gone is removed.
+  const g = fixture(); await g.checklist();
+  await g.run('cook',{action:'ks-push-key'});
+  await g.run('cook',{action:'ks-push-subscribe',branchId:'b1',subscription:sub('cook')});
+  goneFor = 'cook';
+  await runKitchenAlerts({db:g.db,generate:()=>{throw new Error('keys exist');},now:()=>'2026-12-02T09:05:00.000Z',send:async()=>'gone'});
+  assert.equal([...g.data.keys()].some(k=>k.startsWith('ks_push_subs/')),false);
+  // Turning alerts off removes only your own phone.
+  await f.run('manager',{action:'ks-push-unsubscribe',endpoint:sub('cook').endpoint});
+  assert.equal([...f.data.keys()].filter(k=>k.startsWith('ks_push_subs/')).length,2);
+  await f.run('cook',{action:'ks-push-unsubscribe',endpoint:sub('cook').endpoint});
+  assert.equal([...f.data.keys()].filter(k=>k.startsWith('ks_push_subs/')).length,1);
+});
+
+test('stage 5: the alert job only accepts a GitHub token for this repository, audience and main branch', async () => {
+  const {privateKey,publicKey} = generateKeyPairSync('rsa',{modulusLength:2048});
+  const jwks = {keys:[{...publicKey.export({format:'jwk'}),kid:'k1',alg:'RS256'}]};
+  const enc = (o:any) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Date.parse('2026-12-02T10:00:00Z'), exp = now/1000+300;
+  const token = (claims:any, kid='k1') => { const head = enc({alg:'RS256',kid}), body = enc(claims);
+    return `${head}.${body}.${rsaSign('RSA-SHA256',Buffer.from(`${head}.${body}`),privateKey).toString('base64url')}`; };
+  const good = {iss:'https://token.actions.githubusercontent.com',aud:'htos-kitchen-alerts',repository:'hthaccp-beep/htosuk',ref:'refs/heads/main',exp};
+  assert.equal(await verifyGithubToken(token(good),{now,jwks}),true);
+  assert.equal(await verifyGithubToken(token({...good,repository:'someone/else'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,aud:'other'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,ref:'refs/heads/feature'}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token({...good,exp:now/1000-10}),{now,jwks}),false);
+  assert.equal(await verifyGithubToken(token(good,'k2'),{now,jwks}),false);
+  const t = token(good); assert.equal(await verifyGithubToken(t.slice(0,-4)+'AAAA',{now,jwks}),false);
+  assert.equal(await verifyGithubToken('not.a.token',{now,jwks}),false);
 });

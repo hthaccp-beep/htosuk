@@ -7,6 +7,7 @@ import { Plus, Edit, Trash2, Mail, User as UserIcon, GripVertical } from 'lucide
 import { ConfirmModal } from '../ConfirmModal';
 import { Modal } from '../Modal';
 import { BranchEmailSettingsModal } from './BranchEmailSettingsModal';
+import { BranchDays } from './BranchDays';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { getUserAuthorizedBranches } from '../../utils/accessControl';
 
@@ -153,6 +154,8 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
     try {
       const value={...editingBranch,name:editingBranch.name.trim()};
       if(!value.name||!value.code.trim()) throw new Error('Branch name and code are required.');
+      const badDay=(value.openingHours||[]).findIndex(h=>!h.closed&&h.open&&h.close&&h.close<=h.open);
+      if(badDay>=0) throw new Error(`${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][badDay]}: the closing time must be after the opening time.`);
       if(branches.some(b=>b.id!==value.id&&b.code?.trim().toLowerCase()===value.code.trim().toLowerCase()))throw new Error('This branch code is already in use.');
       await (branches.some(r=>r.id===value.id)?updateBranch:addBranch)(value);
       setEditingBranch(null);
@@ -250,6 +253,8 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch Email</label><input aria-label="Branch Email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Contact Email (Internal)</label><input aria-label="Contact Email (Internal)" type="email" value={editingBranch.contactEmail || ''} onChange={e => setEditingBranch({...editingBranch, contactEmail: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  
+                 <BranchDays branch={editingBranch} onChange={setEditingBranch} />
+
                  <div className="bg-purple-50 p-4 rounded-xl border border-purple-100 flex items-start gap-3">
                     <input type="checkbox" id="actsAsSupplier" checked={editingBranch.actsAsSupplier || false} onChange={e => setEditingBranch({...editingBranch, actsAsSupplier: e.target.checked})} className="w-5 h-5 mt-0.5 text-purple-600 rounded focus:ring-purple-500" />
                     <div>

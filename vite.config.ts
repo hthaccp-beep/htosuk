@@ -45,7 +45,7 @@ export default defineConfig({
         // after a deployment removes the previous release's hashed files.
         navigateFallback: '/index.html', // CRITICAL for SPA: Serve index.html for all navigation requests
         navigateFallbackDenylist: [/^\/api\//, /^\/assets\//, /^\/app-version\.json$/],
-        importScripts: [`/htos-release-${release.version}.js`, '/htos-update-guard.js'],
+        importScripts: [`/htos-release-${release.version}.js`, '/htos-update-guard.js', '/htos-push.js'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: false,

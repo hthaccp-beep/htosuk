@@ -4,16 +4,18 @@ import {ArrowRight,Search} from 'lucide-react';
 import {useAppStore} from '../../store';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
 import {kitchenQueue,ks,type KitchenSetupData} from './kitchenApi';
-import {AWAITING_HACCP,scorePercent,type Checklist,type DayScore,type Equipment,type KitchenRecord} from '../../shared/kitchen-safety';
+import {AWAITING_HACCP,FORM_GROUPS,OTHER_FORMS,scorePercent,type FormGroup,type Checklist,type DayScore,type Equipment,type KitchenRecord,type Session} from '../../shared/kitchen-safety';
 import {WORKBOOK_TEMPLATES,checklistForTemplate,templateFitsChecklist,templatesNotAdded,type WorkbookTemplate} from '../../shared/kitchen-templates';
 import {DeliveryTemperatureForm,DeliveryTemperatures} from './DeliveryTemperatures';
 import {ChecklistEditor,checklistFromTemplate} from './KitchenSetup';
+import {NewChecklist,UploadForm} from './KitchenChecklists';
+import {TaskListEditor,type SourceFile} from './KitchenRoutineEdit';
 import type {ProcessMode} from './KitchenForms';
 import type {Branch} from '../../types';
 
 export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord;
  /** Leafe-style routine walk: the next readings to open after this one is saved. */
- then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord};
+ then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord;plan?:{slot:string;product?:string;session?:Session;choices?:string[]}};
 type Go = (next:Record<string,string>)=>void;
 
 /** One row in a KitchenOS-style list: title, detail, status and an "Open form" arrow. */
@@ -23,8 +25,8 @@ export function FormRow({title,detail,status,action,onOpen,disabled}:{title:stri
   <div className="ks-frow-side">{status}{onOpen&&<button type="button" className="ks-open" disabled={disabled} onClick={onOpen}>{action||'Open form'} <ArrowRight size={16} aria-hidden="true"/></button>}</div>
  </li>;
 }
-export function RowGroup({title,note,children}:{title:string;note?:string;children:React.ReactNode}){
- return <section className="ks-group"><header><h3>{title}</h3>{note&&<span>{note}</span>}</header><ul className="ks-rows">{children}</ul></section>;
+export function RowGroup({title,note,actions,children}:{title:string;note?:string;actions?:React.ReactNode;children:React.ReactNode}){
+ return <section className="ks-group"><header><h3>{title}</h3>{note&&<span>{note}</span>}{actions&&<span className="ks-group-actions">{actions}</span>}</header><ul className="ks-rows">{children}</ul></section>;
 }
 
 // ---------- Overview ----------
@@ -74,12 +76,15 @@ export function KitchenOverview({branchId,go,canRecord}:{branchId:string;go:Go;c
 
 // ---------- HACCP forms library ----------
 type Freq='Daily'|'Weekly'|'Monthly'|'Other';
+const order=(g:string)=>{const i=(FORM_GROUPS as readonly string[]).indexOf(g);return i<0?99:i;};
 const FREQ_TABS:('All'|Freq)[]=['All','Daily','Weekly','Monthly','Other'];
 const freqOfChecklist=(c:Checklist):Freq=>c.schedule.frequency==='DAILY'?'Daily':c.schedule.frequency==='WEEKLY'?'Weekly':c.schedule.frequency==='MONTHLY'?'Monthly':c.kind==='OPENING'||c.kind==='CLOSING'?'Daily':'Other';
 const freqOfTemplate=(t:WorkbookTemplate):Freq=>/daily|every (opening|closing)/i.test(t.frequency)?'Daily':/weekly/i.test(t.frequency)?'Weekly':/monthly/i.test(t.frequency)?'Monthly':'Other';
 type LibraryRow = {key:string;title:string;detail:string;group:string;count:number;freq:Freq;open?:()=>void;action?:string;disabled?:boolean;status?:React.ReactNode;notAdded?:boolean};
 export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{branchId:string;branches:Branch[];setup:KitchenSetupData;onRecord:(r:Recording)=>void;go:Go;onChanged:()=>void}){
  const [records,setRecords]=useState<KitchenRecord[]|null>(null),[find,setFind]=useState(''),[freq,setFreq]=useState<'All'|Freq>('All'),[editing,setEditing]=useState<Checklist|null>(null),[pickHot,setPickHot]=useState(false),[linking,setLinking]=useState<{template?:WorkbookTemplate;checklist?:Checklist}|null>(null),load=useAction();
+ // Stage 4: "+ New" and "Upload a form" in each section; the new checklist is listed in that section.
+ const [adding,setAdding]=useState<{group?:FormGroup;upload:boolean}|null>(null),[drafting,setDrafting]=useState<{value:Checklist;title:string;sourceFile?:SourceFile}|null>(null);
  const user=useAppStore(s=>s.currentUser);
  useEffect(()=>{if(setup.offline){setRecords([]);return;}void load.run(async()=>setRecords((await ks({action:'ks-records',branchId,date:today()})).records),'');},[branchId,setup.offline]);
  const canRecord=setup.permissions.includes('record_kitchen_checks'),canManage=setup.permissions.includes('manage_kitchen_safety');
@@ -111,17 +116,19 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
   {key:'parasite',freq:'Daily',title:'Raw fish parasite freezing',detail:'Each batch of fish served raw · frozen here, or supplier evidence',group:'Production and rice',count:countProcess('PARASITE_FREEZE'),open:()=>onRecord({kind:'PROCESS',mode:{kind:'PARASITE_FREEZE'}}),disabled:!canRecord},
   {key:'cooling',freq:'Daily',title:'Food cooling record',detail:'Each cooling batch · start, readings and final temperature',group:'Production and rice',count:countProcess('COOLING'),open:()=>go({tab:'cooling'}),action:'Open live cooling',disabled:setup.offline},
   ...WORKBOOK_TEMPLATES.filter(t=>t.kind==='CLEANING').map(t=>workbookRow(t,'Cleaning schedules')),
-  ...ownUnlinked.map(c=>({key:c.id,freq:freqOfChecklist(c),title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · added by your managers`,group:'Your other checklists',count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord,
+  ...ownUnlinked.map(c=>({key:c.id,freq:freqOfChecklist(c),title:c.name,detail:`${c.items.length} check${c.items.length===1?'':'s'} · ${c.sourceDocId?'uploaded form':'added by your managers'}`,group:c.formGroup&&(FORM_GROUPS as readonly string[]).includes(c.formGroup)?c.formGroup:OTHER_FORMS,count:recs.filter(r=>r.checklist?.id===c.id).length,open:()=>onRecord({kind:'CHECKLIST',checklist:c}),disabled:!canRecord,
    status:canLink&&notAdded.some(t=>templateFitsChecklist(t,c))?<button type="button" className="ks-link-btn" onClick={()=>setLinking({checklist:c})}>Replaces an H&amp;T form?</button>:undefined})),
  ];
  const q=find.trim().toLowerCase();
  const shown=rows.filter(r=>(freq==='All'||r.freq===freq)&&(!q||(r.title+' '+r.detail+' '+r.group).toLowerCase().includes(q)));
- const groups=[...new Set(shown.map(r=>r.group))];
+ const groups=[...new Set(shown.map(r=>r.group))].sort((a,b)=>order(a)-order(b));
+ const canAdd=canManage&&!setup.offline;
+ const sectionActions=(g:string)=>canAdd?<><Button variant="quiet" onClick={()=>setAdding({group:FORM_GROUPS.find(x=>x===g),upload:false})}>+ New</Button><Button variant="quiet" onClick={()=>setAdding({group:FORM_GROUPS.find(x=>x===g),upload:true})}>Upload a form</Button></>:undefined;
  return <div className="ks-page">
   <Panel title="Your HACCP form library" subtitle={`Forms follow the H&T HACCP workbook (HACCP Form2016.xlsx) and stay “${AWAITING_HACCP}”. Counts show what was saved at this branch today.`} action={<label className="ks-find"><Search size={16} aria-hidden="true"/><input type="search" aria-label="Find a form" placeholder="Find a form" value={find} onChange={e=>setFind(e.target.value)}/></label>}>
    <div className="lf-tabs ks-pad-x" role="tablist" aria-label="How often">{FREQ_TABS.map(f=><button key={f} type="button" role="tab" aria-selected={freq===f} className={freq===f?'on':''} onClick={()=>setFreq(f)}>{f} <small>{f==='All'?rows.length:rows.filter(r=>r.freq===f).length}</small></button>)}</div>
    {!records&&!setup.offline&&<div className="ks-pad">{load.feedback}</div>}
-   {!shown.length?<p className="ks-pad h-muted">{q?`No form matches “${find}”.`:`No ${freq.toLowerCase()} forms.`}</p>:groups.map(g=><RowGroup key={g} title={g}>{shown.filter(r=>r.group===g).map(r=>
+   {!shown.length?<p className="ks-pad h-muted">{q?`No form matches “${find}”.`:`No ${freq.toLowerCase()} forms.`}</p>:groups.map(g=><RowGroup key={g} title={g} actions={sectionActions(g)}>{shown.filter(r=>r.group===g).map(r=>
     <FormRow key={r.key} title={r.title} detail={r.detail} action={r.action} onOpen={r.open} disabled={r.disabled}
      status={<>{r.status}{records&&!r.notAdded&&<span className="ks-count">{r.count} today</span>}</>}/>)}</RowGroup>)}
    {!canManage&&<p className="ks-pad h-muted">A form marked “Not added for this branch” needs a manager to check its wording and add it.</p>}
@@ -134,6 +141,9 @@ export function FormsLibrary({branchId,branches,setup,onRecord,go,onChanged}:{br
   </Modal>}
   {linking&&<LinkToForm template={linking.template} checklist={linking.checklist} own={ownUnlinked} forms={notAdded}
    onStartFresh={t=>{setLinking(null);setEditing(checklistFromTemplate(t,branchId));}} onClose={()=>setLinking(null)} onSaved={()=>{setLinking(null);onChanged();}}/>}
+  {adding&&!adding.upload&&<NewChecklist branchId={branchId} initial="DAILY" group={adding.group} onClose={()=>setAdding(null)} onNext={(value,title)=>{setAdding(null);setDrafting({value,title});}}/>}
+  {adding?.upload&&<UploadForm branchId={branchId} group={adding.group} onClose={()=>setAdding(null)} onNext={(value,sourceFile)=>{setAdding(null);setDrafting({value,title:`Check the tasks: ${value.name}`,sourceFile});}}/>}
+  {drafting&&<TaskListEditor value={drafting.value} title={drafting.title} sourceFile={drafting.sourceFile} onClose={()=>setDrafting(null)} onSaved={()=>{setDrafting(null);onChanged();}}/>}
   {editing&&<ChecklistEditor value={editing} branches={branches} global={global} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);onChanged();}}/>}
  </div>;
 }

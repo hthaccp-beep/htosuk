@@ -20,9 +20,12 @@ const NOW = new URLSearchParams(location.search).get('now') || '2026-12-02T12:30
 const data = new Map<string,any>(Object.entries({
   'users/owner':{role:'CREATOR',active:true,displayName:'Preview owner'},
   'settings/role_permissions':{map:{}},
-  'branches/b1':{name:'Test branch',active:true},
+  'branches/b1':{name:'Test branch',active:true,openingHours:Array.from({length:7},()=>({closed:false,open:'08:00',close:'23:45'})),closedDates:['2026-12-25']},
+  'departments/dept_bar':{name:'Bar',displayOrder:1},'departments/dept_kitchen':{name:'Kitchen',displayOrder:2},'departments/dept_sushi':{name:'Sushi',displayOrder:3},
   'branches/b2':{name:'Second test branch',active:true},
   'branches/b3':{name:'New test branch',active:true},
+  'ks_cooling/cool1':{branchId:'b1',branchName:'Test branch',product:'Test rice batch',batch:'R1',method:'Tray',status:'ACTIVE',startedAt:'2026-12-02T11:45:00.000Z',startReading:72,steps:[{recordId:'x1',step:'START',at:'2026-12-02T11:45:00.000Z',reading:72,byName:'Preview owner',exception:false},{recordId:'x2',step:'CHECK',at:'2026-12-02T12:05:00.000Z',reading:41,byName:'Preview owner',exception:false}],finishedAt:'',stopReason:'',version:2},
+  'ks_cooling/cool2':{branchId:'b1',branchName:'Test branch',product:'Test curry sauce',batch:'',method:'Ice bath',status:'ACTIVE',startedAt:'2026-12-02T11:20:00.000Z',startReading:80,steps:[{recordId:'x3',step:'START',at:'2026-12-02T11:20:00.000Z',reading:80,byName:'Preview owner',exception:false},{recordId:'x4',step:'CHECK',at:'2026-12-02T11:50:00.000Z',reading:52,byName:'Preview owner',exception:false}],finishedAt:'',stopReason:'',version:2},
   'menu_recipes/m1':{kind:'dish',name:'Test chicken katsu curry',code:'T01',category:'Mains',status:'approved',allergenStatus:'reviewed',allergenReviewedByName:'Preview owner',allergenReviewedAt:'2026-11-28T10:00:00.000Z',
     allergens:{'Cereals containing gluten':'CONTAINS',Eggs:'CONTAINS',Soya:'CONTAINS',Milk:'MAY_CONTAIN',Celery:'FREE',Crustaceans:'FREE',Fish:'FREE',Lupin:'FREE',Molluscs:'FREE',Mustard:'FREE','Tree nuts':'FREE',Peanuts:'FREE',Sesame:'MAY_CONTAIN',Sulphites:'FREE'}},
   'menu_recipes/m2':{kind:'dish',name:'Test salmon nigiri',code:'T02',category:'Sushi',status:'draft',allergenStatus:'not_reviewed',allergens:{Fish:'CONTAINS'}},
@@ -37,7 +40,7 @@ class Query { filters:Array<[string,unknown,string?]>=[];count=1000; constructor
 const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(path),runTransaction:async(fn:any)=>{
   const writes:any[]=[];
   const result = await fn({get:async(ref:any)=>{ if(!(ref instanceof Query))return snapshot(ref.path);
-    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
+    const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
     return {docs:paths.map(snapshot),size:paths.length}; },
     create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value})});
   for (const w of writes) if (w.create&&data.has(w.path)) throw new Error('Duplicate document');
@@ -55,11 +58,11 @@ kitchenTransport.call = async body => { await new Promise(r=>setTimeout(r,120));
 
 async function seed(){
   const at = (t:string) => `2026-12-02T${t}:00.000Z`;
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'walkin',branchId:'b1',name:'Walk-in fridge',kind:'FRIDGE',location:'Back kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'},{name:'Afternoon',dueFrom:'14:00',dueBy:'17:00'}]}});
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
-  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'walkin',departmentId:'dept_kitchen',branchId:'b1',name:'Walk-in fridge',kind:'FRIDGE',location:'Back kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'},{name:'Afternoon',dueFrom:'14:00',dueBy:'17:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',departmentId:'dept_kitchen',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',departmentId:'dept_sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'probe1',branchId:'b1',name:'Probe 1',kind:'PROBE',location:'Pass'}});
-  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',departmentId:'dept_kitchen',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
     {id:'o1',section:'Kitchen',label:'Hand wash basins stocked with soap and paper towels',answer:'YES_NO'},
     {id:'o2',section:'Kitchen',label:'Work surfaces clean and sanitised',answer:'YES_NO'},
     {id:'o3',section:'Kitchen',label:'Drainage system running freely',answer:'YES_NO',supplement:true},
@@ -67,9 +70,24 @@ async function seed(){
     {id:'o5',section:'Pests',label:'Any sign of pests?',answer:'YES_NO',expected:'NO'}]}});
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'closing',name:'Closing checks',kind:'CLOSING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'21:00',dueBy:'23:30',responsibleRole:'MANAGER'},items:[
     {id:'c1',section:'',label:'All food covered, labelled and dated',answer:'YES_NO'},{id:'c2',section:'',label:'Bins emptied',answer:'YES_NO'}]}});
-  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',name:'Weekly deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',departmentId:'dept_kitchen',name:'Kitchen deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'dish1',branchId:'b1',name:'Dishwasher',kind:'DISHWASHER',location:'Wash-up',draftMin:82,draftMax:null,responsibleRole:'STAFF',checks:[{name:'Lunch',dueFrom:'11:00',dueBy:'13:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'b2fridge',branchId:'b2',name:'Prep fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'10:00'}]}});
+  // Departments (owner, 9 Dec 2026): a Bar fridge and lists, and weekly and monthly tasks, one missed on its day.
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'barfridge',departmentId:'dept_bar',branchId:'b1',name:'Bar bottle fridge',kind:'FRIDGE',location:'Bar',draftMin:0,draftMax:8,responsibleRole:'STAFF',checks:[{name:'AM',dueFrom:'10:00',dueBy:'11:30'},{name:'PM',dueFrom:'18:00',dueBy:'19:00'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'baropen',departmentId:'dept_bar',name:'Bar opening checks',kind:'OPENING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'10:00',dueBy:'11:00',responsibleRole:''},items:[
+    {id:'bo1',section:'',label:'Ice machine clean and full',answer:'YES_NO'},{id:'bo2',section:'',label:'Glass washer at temperature',answer:'YES_NO'}]}});
+  await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'barclean',departmentId:'dept_bar',name:'Bar deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[1],dueFrom:'',dueBy:'23:00',responsibleRole:''},items:[
+    {id:'bc1',section:'',label:'Beer lines cleaned',answer:'YES_NO'},{id:'bc2',section:'',label:'Back bar shelves cleaned',answer:'YES_NO'}]}});
+  // Stage 2 (owner, 9 Dec 2026): cooking methods with items per weekday, and scheduled routines.
+  const all=[0,1,2,3,4,6];
+  await call({action:'ks-plan-save',expectedVersion:0,plan:{id:'cook',use:'COOKING',name:'Cooking',kind:'COOKING',departmentId:'dept_kitchen',branchIds:['b1'],freeDays:[5],freeMin:3,
+    items:[{id:'katsu',name:'Chicken katsu',weekdays:all},{id:'pork',name:'Pork belly',weekdays:[3,6]},{id:'curry',name:'Beef curry',weekdays:[2,4]},{id:'gyoza',name:'Pork gyoza',weekdays:all}]}});
+  await call({action:'ks-plan-save',expectedVersion:0,plan:{id:'reheat',use:'COOKING',name:'Reheat',kind:'REHEATING',departmentId:'dept_kitchen',branchIds:['b1'],freeDays:[],freeMin:3,
+    items:[{id:'sauce',name:'Katsu curry sauce',weekdays:[0,1,2,3,4,5,6]}]}});
+  await call({action:'ks-plan-save',expectedVersion:0,plan:{id:'thermo',use:'ROUTINE',name:'Thermometer calibration',kind:'PROBE_CALIBRATION',departmentId:'dept_kitchen',branchIds:['b1'],schedule:{frequency:'MONTHLY',monthDay:2},checks:[{name:'Check',dueFrom:'',dueBy:'23:00'}]}});
+  await call({action:'ks-plan-save',expectedVersion:0,plan:{id:'phmeter',use:'ROUTINE',name:'pH meter calibration',kind:'PH_CALIBRATION',departmentId:'dept_sushi',branchIds:['b1'],schedule:{frequency:'MONTHLY',monthDay:1},checks:[{name:'Check',dueFrom:'',dueBy:'23:00'}]}});
+  await call({action:'ks-plan-save',expectedVersion:0,plan:{id:'rice',use:'ROUTINE',name:'Rice pH',kind:'RICE_PH',departmentId:'dept_sushi',branchIds:['b1'],schedule:{frequency:'DAILY'},checks:[{name:'AM',dueFrom:'10:00',dueBy:'12:00'},{name:'PM',dueFrom:'17:00',dueBy:'19:00'}]}});
   await call({action:'ks-process-limits-save',expectedVersion:0,cookingMin:75,reheatingMin:75,hotHoldMin:63,riceMaxPh:4.3,coolingTargetMax:8,coolingMaxMinutes:90,probeTolerance:1,phTolerance:0.1});
   for (const [i,d] of ['2026-11-26','2026-11-27','2026-11-28','2026-11-29','2026-11-30','2026-12-01'].entries()) {
     clock=`${d}T23:59:00.000Z`;
@@ -77,6 +95,7 @@ async function seed(){
     await call({action:'ks-record',requestId:`h${i}b`,record:{type:'CHECKLIST',branchId:'b1',checklistId:'opening',checklistVersion:1,slot:'c:opening',observedAt:`${d}T08:40:00.000Z`,answers:[{itemId:'o1',value:'YES'},{itemId:'o2',value:'YES'},{itemId:'o3',value:'YES'},{itemId:'o4',value:''},{itemId:'o5',value:'NO'}]}});
     if (i>3) await call({action:'ks-record',requestId:`h${i}c`,record:{type:'TEMPERATURE',branchId:'b2',equipmentId:'b2fridge',slot:'e:b2fridge:Morning',observedAt:`${d}T08:50:00.000Z`,reading:4}});
   }
+  clock = '2026-12-01T20:00:00.000Z';
   clock = at('11:30');
   const display = () => { const c=document.createElement('canvas');c.width=480;c.height=320;const g=c.getContext('2d')!;g.fillStyle='#2d3a2a';g.fillRect(0,0,480,320);g.fillStyle='#111';g.fillRect(90,90,300,140);
     g.fillStyle='#7CFC9A';g.font='bold 84px monospace';g.fillText('3.4°C',110,190);g.fillStyle='#ccc';g.font='20px sans-serif';g.fillText('Synthetic preview photo',130,280);return c.toDataURL('image/jpeg',0.8).split(',')[1]; };
@@ -86,10 +105,11 @@ async function seed(){
   await call({action:'ks-record',requestId:'s3',record:{type:'CHECKLIST',branchId:'b1',checklistId:'opening',checklistVersion:1,slot:'c:opening',observedAt:at('09:20'),
     answers:[{itemId:'o1',value:'NO'},{itemId:'o2',value:'YES'},{itemId:'o3',value:'YES'},{itemId:'o4',value:''},{itemId:'o5',value:'NO'}],immediateAction:'Refilled paper towels at basin 2.'}});
   clock = NOW;
-  await call({action:'ks-record',requestId:'p1',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:10'),process:{kind:'COOKING',product:'Test chicken katsu',batch:'A1',probeId:'probe1',reading:79.5}}});
+  await call({action:'ks-record',requestId:'p1',record:{type:'PROCESS',branchId:'b1',slot:'k:cook:katsu',observedAt:at('11:10'),process:{kind:'COOKING',product:'Chicken katsu',batch:'A1',probeId:'probe1',reading:79.5}}});
   await call({action:'ks-record',requestId:'p2',record:{type:'PROCESS',branchId:'b1',observedAt:at('08:15'),process:{kind:'PROBE_CALIBRATION',probeId:'probe1',reading:0.2,reading2:99.6,outcome:'IN_USE',method:'Iced and boiling water'}}});
   await call({action:'ks-record',requestId:'p5',record:{type:'PROCESS',branchId:'b1',observedAt:at('10:05'),process:{kind:'RICE_PH',batch:'Rice 1',session:'AM',acidifiedAt:at('09:40'),method:'pH meter 1',calibrationRef:'Buffer check 1 Dec',reading:4.1,reading2:24}}});
   await call({action:'ks-record',requestId:'p6',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:20'),process:{kind:'RICE_PH',batch:'Rice 2',session:'AM',acidifiedAt:at('11:00'),method:'pH strips',reading:4.6,reading2:26},immediateAction:'Held the batch and added more vinegar mix. Manager told.'}});
+  await call({action:'ks-record',requestId:'p11',record:{type:'PROCESS',branchId:'b1',slot:'k:cook:pork',observedAt:at('11:30'),process:{kind:'COOKING',product:'Pork belly',notMade:'Not enough pork delivered'}}});
   await call({action:'ks-record',requestId:'p7',record:{type:'PROCESS',branchId:'b1',observedAt:at('12:00'),process:{kind:'HOT_HOLDING',product:'Test katsu curry sauce',probeId:'probe1',reading:68}}});
   await call({action:'ks-action-note',id:'a_r_s2',expectedVersion:1,stage:'AWAITING_REVIEW',text:'Freezer back to -19°C after 30 minutes. Stock checked, still frozen.'});
   await call({action:'ks-record',requestId:'p3',record:{type:'PROCESS',branchId:'b1',observedAt:at('11:00'),process:{kind:'COOLING',step:'START',product:'Test curry sauce',batch:'CS-12',method:'Shallow trays in the walk-in',probeId:'probe1',reading:68}}});

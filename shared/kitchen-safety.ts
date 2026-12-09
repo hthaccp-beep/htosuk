@@ -64,24 +64,73 @@ export interface Schedule {frequency:Frequency;weekdays:number[];monthDay:number
 export interface Equipment {
   id:string;branchId:string;name:string;kind:EquipmentKind;location:string;active:boolean;
   draftMin:number|null;draftMax:number|null;checks:DueWindow[];responsibleRole:string;
+  /** Department (Bar, Kitchen, Sushi...) from Settings > Departments. Blank on older units: shown under Kitchen. */
+  departmentId?:string;
   version:number;updatedAt:string;updatedBy:string;updatedByName:string;
 }
 export interface ChecklistItem {
   id:string;section:string;label:string;answer:AnswerType;required:boolean;
   expected:'YES'|'NO';draftMin:number|null;draftMax:number|null;supplement:boolean;
 }
+/** Sections of the HACCP forms library, in order. */
+export const FORM_GROUPS = ['Temperature and receiving','People and equipment','Daily checks and audit','Production and rice','Cleaning schedules'] as const;
+export type FormGroup = typeof FORM_GROUPS[number];
+export const OTHER_FORMS = 'Your other checklists';
 export interface Checklist {
   id:string;name:string;kind:ChecklistKind;branchIds:string[];items:ChecklistItem[];schedule:Schedule;active:boolean;
   /** The H&T workbook form this checklist was started from, so the HACCP forms library can find it. */
   templateKey?:string;
   /** The uploaded original form (a HACCP document) this checklist was read from, if any. */
   sourceDocId?:string;
+  /** Department this list belongs to. Blank on older lists: shown under Kitchen. */
+  departmentId?:string;
+  /** Stage 4: the HACCP forms section it was added from ("+ New" or "Upload a form" in that section). Blank: "Your other checklists". */
+  formGroup?:FormGroup;
   version:number;procedureStatus:typeof PROCEDURE_STATUS;changeNote:string;updatedAt:string;updatedBy:string;updatedByName:string;
 }
-export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean}
+/**
+ * Stage 2 (owner, 9 Dec 2026). A process plan is either:
+ * - COOKING: a cooking method the manager names (Cooking, Reheat, Hot holding...) with its items. Each item is set
+ *   for chosen weekdays; on "free" days staff choose what they cook instead (at least freeMin items).
+ *   Every item is due by closing: staff record the time and temperature, or say it was not made today.
+ * - ROUTINE: a scheduled process check, such as monthly thermometer or pH meter calibration, or rice pH AM and PM.
+ */
+export type PlanUse = 'COOKING'|'ROUTINE';
+export const COOK_KINDS:ProcessKind[] = ['COOKING','REHEATING','HOT_HOLDING','COLD_HOLDING'];
+export const ROUTINE_KINDS:ProcessKind[] = ['PROBE_CALIBRATION','PH_CALIBRATION','RICE_PH'];
+export interface PlanItem {id:string;name:string;weekdays:number[]}
+export interface ProcessPlan {
+  id:string;use:PlanUse;name:string;kind:ProcessKind;branchIds:string[];departmentId?:string;active:boolean;
+  /** COOKING only. */
+  items:PlanItem[];freeDays:number[];freeMin:number;
+  /** ROUTINE only: how often, and the check times on each day it applies (one for weekly or monthly). */
+  schedule:Schedule;checks:DueWindow[];
+  version:number;updatedAt:string;updatedBy:string;updatedByName:string;
+}
+export const FREE_MIN_DEFAULT = 3;
+export const cookSlot = (planId:string, itemId:string) => `k:${planId}:${itemId}`;
+export const freeSlot = (planId:string) => `k:${planId}:free`;
+export const routineSlot = (planId:string, check:string) => `p:${planId}:${check}`;
+export interface Answer {itemId:string;section:string;label:string;answer:AnswerType;value:string;exception:boolean;
+  /** A remark staff add on this line (stage 3, owner 9 Dec 2026). */
+  remark?:string}
+/** How a delivered item looked (stage 3): quick choices staff tap, any but Good needs follow-up. */
+export type DeliveryCondition = 'GOOD'|'THAWED'|'MELTED'|'DAMAGED'|'TOO_WARM';
+export const deliveryConditions: Record<DeliveryCondition,string> = {GOOD:'Good',THAWED:'Thawed',MELTED:'Melted',DAMAGED:'Damaged',TOO_WARM:'Too warm'};
+/** Photo rule per role (stage 3): OFF hides photos, ON_FAIL needs one only when something needs follow-up. Not set = optional. */
+export type PhotoRule = 'OFF'|'OPTIONAL'|'ON_FAIL'|'REQUIRED';
+export const photoRuleLabels: Record<PhotoRule,string> = {OFF:'No photos',OPTIONAL:'Optional',ON_FAIL:'Required when something fails',REQUIRED:'Always required'};
+export function photoNeed(rules:Record<string,string>|undefined, role:string|undefined, exception:boolean):'OFF'|'OPTIONAL'|'REQUIRED' {
+  const rule = rules?.[role||''];
+  if (rule==='OFF') return 'OFF';
+  if (rule==='REQUIRED' || rule==='ON_FAIL'&&exception) return 'REQUIRED';
+  return 'OPTIONAL';
+}
 export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading:number;exception:boolean;
   /** Receipt details from the workbook's receipt forms. Optional: older records have none. */
-  batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[]}
+  batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[];
+  /** Stage 3: how it looked when it arrived, and a remark on the line. */
+  condition?:DeliveryCondition[];remark?:string}
 export interface ProcessDetail {
   kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;
   /** Null only for food washing, which has no temperature. */
@@ -92,6 +141,8 @@ export interface ProcessDetail {
   outcome?:ProbeOutcome;
   /** Parasite freezing: when the fish went into the freezer, and the supplier evidence when not frozen here. */
   startedAt?:string;evidence?:string;
+  /** A planned cooking item that was not made today, with the reason. It has no reading. */
+  notMade?:string;
 }
 export interface CoolingBatch {
   id:string;branchId:string;branchName:string;product:string;batch:string;method:string;status:'ACTIVE'|'FINISHED'|'STOPPED';
@@ -186,54 +237,195 @@ export function scheduleApplies(schedule:Schedule, date:string):boolean {
 }
 
 /**
+ * Branch opening days and hours for HACCP (owner, 9 Dec 2026). Kept on the branch in Settings > Branches,
+ * so Orders, HACCP and Menu share them. Weekday index 0 = Sunday, as Date.getUTCDay().
+ */
+export interface DayHours {closed:boolean;open:string;close:string}
+export interface BranchDay {
+  /** Departments this branch has. Missing or empty = every active department. */
+  haccpDepartmentIds?:string[];
+  openingHours?:DayHours[];
+  /** One-off closures, YYYY-MM-DD (for example Christmas Day). */
+  closedDates?:string[];
+}
+/** Opening days, closing times and departments kept on the branch (Settings > Branches). */
+export function branchDay(branch:Record<string,any>|undefined):BranchDay {
+  const hours = Array.isArray(branch?.openingHours)&&branch!.openingHours.length===7 ? branch!.openingHours.map((h:any)=>({closed:h?.closed===true,open:validTime(h?.open)?h.open:'',close:validTime(h?.close)?h.close:''})) : undefined;
+  const ids = Array.isArray(branch?.haccpDepartmentIds) ? branch!.haccpDepartmentIds.filter((x:unknown)=>typeof x==='string'&&x) : undefined;
+  const closed = Array.isArray(branch?.closedDates) ? branch!.closedDates.filter((x:unknown)=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x as string)) : undefined;
+  return {...(ids?{haccpDepartmentIds:ids}:{}),...(hours?{openingHours:hours}:{}),...(closed?{closedDates:closed}:{})};
+}
+/** No checks are due on a day the branch is closed. */
+export function branchClosed(b:BranchDay|undefined, date:string):boolean {
+  if (!b) return false;
+  if (b.closedDates?.includes(date)) return true;
+  return b.openingHours?.[weekdayOfDate(date)]?.closed===true;
+}
+/** The branch's closing time that day (HH:MM), or '' when not set. Unrecorded checks are missed after it. */
+export function closingTime(b:BranchDay|undefined, date:string):string {
+  const h = b?.openingHours?.[weekdayOfDate(date)];
+  return h && !h.closed && validTime(h.close) ? h.close : '';
+}
+/** A missed weekly or monthly task can still be done on the next few days (owner, 9 Dec 2026). */
+export const CARRY_DAYS = 3;
+/** Morning checks are those due to start (or be done) before this time. */
+export const AM_UNTIL = '12:00';
+
+/**
  * Task status rules (explicit so managers can rely on them):
  * - DONE: a record for this slot exists on this date (DONE_LATE when it was observed after the due-by time).
  * - UPCOMING: today, before the due-from time.
  * - DUE: today, between due-from and due-by.
  * - OVERDUE: today, after the due-by time, no record yet.
- * - MISSED: the day has ended (UK time) and no record exists. A later record cannot change a missed task.
+ * - MISSED: the day has ended (UK time), or the branch has closed for the day, and no record exists.
+ *   A later record cannot change a missed task. Weekly and monthly tasks are the exception: see buildTasks.
  * - FUTURE: a date after today.
  */
 export type TaskStatus = 'DONE'|'DONE_LATE'|'UPCOMING'|'DUE'|'OVERDUE'|'MISSED'|'FUTURE';
 export const taskStatusLabels: Record<TaskStatus,string> = {DONE:'Done',DONE_LATE:'Done late',UPCOMING:'Upcoming',DUE:'Due now',OVERDUE:'Overdue',MISSED:'Missed',FUTURE:'Scheduled'};
-export function taskStatus(date:string, window:{dueFrom:string;dueBy:string}, nowIso:string, doneAt?:string):TaskStatus {
+export function taskStatus(date:string, window:{dueFrom:string;dueBy:string}, nowIso:string, doneAt?:string, closeAt=''):TaskStatus {
   if (doneAt) return window.dueBy && londonDate(doneAt)===date && londonTime(doneAt)>window.dueBy ? 'DONE_LATE' : 'DONE';
   const today = londonDate(nowIso);
   if (date>today) return 'FUTURE';
   if (date<today) return 'MISSED';
   const now = londonTime(nowIso);
+  // Missed at closing (owner, 9 Dec 2026). A check due after closing (late closing checks) keeps its own due-by time.
+  if (closeAt && now>closeAt && (!window.dueBy || now>window.dueBy)) return 'MISSED';
   if (window.dueFrom && now<window.dueFrom) return 'UPCOMING';
   if (window.dueBy && now>window.dueBy) return 'OVERDUE';
   return 'DUE';
 }
+export type TaskPeriod = 'AM'|'PM'|'COOKING'|'WEEKLY'|'MONTHLY';
+export const taskPeriodLabels: Record<TaskPeriod,string> = {AM:'AM',PM:'PM',COOKING:'Today’s cooking',WEEKLY:'Weekly task',MONTHLY:'Monthly task'};
 export interface Task {
-  slot:string;kind:'CHECKLIST'|'TEMPERATURE';title:string;window:string;dueFrom:string;dueBy:string;responsibleRole:string;
+  slot:string;kind:'CHECKLIST'|'TEMPERATURE'|'PROCESS';title:string;window:string;dueFrom:string;dueBy:string;responsibleRole:string;
   status:TaskStatus;recordId:string;exception:boolean;checklistId?:string;equipmentId?:string;
+  /** Blank = not set (older items): the app shows these under Kitchen. */
+  departmentId:string;
+  period:TaskPeriod;
+  /** A weekly or monthly task missed on its day and carried onto this day (day 1 to CARRY_DAYS). Not counted again in scores. */
+  carriedFrom?:string;carryDay?:number;
+  /** Process plans (stage 2): the plan, its process kind, the food for a cooking item, and the AM/PM session for rice pH. */
+  planId?:string;processKind?:ProcessKind;product?:string;session?:Session;
+  /** A cooking item recorded as not made today, with the reason. */
+  notMade?:string;
+  /** A free-choice cooking day: items recorded so far, and the minimum. */
+  progress?:{done:number;need:number};
 }
 export const checklistSlot = (id:string) => `c:${id}`;
 export const equipmentSlot = (id:string, check:string) => `e:${id}:${check}`;
 const windowText = (from:string, by:string) => from&&by?`${from}–${by}`:by?`by ${by}`:from?`from ${from}`:'Any time';
+const periodOf = (from:string, by:string):TaskPeriod => (from||by) && (from||by)<AM_UNTIL ? 'AM' : 'PM';
+const isLongSchedule = (s:Schedule) => s.frequency==='WEEKLY'||s.frequency==='MONTHLY';
+/** The last day a weekly or monthly task set for `from` can still be done: up to CARRY_DAYS later, and never on or after its next set day. */
+export function carryEnd(c:{schedule:Schedule}, from:string):string {
+  let end = from;
+  for (let k=1;k<=CARRY_DAYS;k++) { const d = addDays(from,k); if (scheduleApplies(c.schedule,d)) break; end = d; }
+  return end;
+}
+export const weekdayOfDate = (date:string) => new Date(date+'T12:00:00Z').getUTCDay();
 
-/** The day's scheduled tasks for one branch, matched against that day's records. */
-export function buildTasks(date:string, nowIso:string, checklists:Checklist[], equipment:Equipment[], records:KitchenRecord[]):Task[] {
-  const current = records.filter(r=>r.date===date && !r.correctsRecordId);
+/** One scheduled thing (a checklist, or a routine plan's check time) that becomes a task on the days it applies. */
+interface Unit {
+  title:string;schedule:Schedule;slot:string;carrySlot:(from:string)=>string;departmentId:string;
+  base:Partial<Task>&{kind:Task['kind']};
+  /** Records that belong to this unit on any day. */
+  owns:(r:KitchenRecord)=>boolean;
+  /** An older record saved without this unit's slot that still counts for it on its own day. */
+  legacy:(r:KitchenRecord)=>boolean;
+}
+
+/**
+ * The day's scheduled tasks for one branch, matched against that day's records.
+ * `records` may also hold other days' records: weekly and monthly tasks use the days around this one
+ * (the 3 days before for carried-over tasks, the 3 days after to see whether a missed one was done late).
+ * `branch` gives closed days and the closing time; without it, the day ends at midnight as before.
+ * `plans` adds today's cooking items and scheduled routines such as calibration and rice pH (stage 2).
+ */
+export function buildTasks(date:string, nowIso:string, checklists:Checklist[], equipment:Equipment[], records:KitchenRecord[], branch?:BranchDay, plans:ProcessPlan[]=[]):Task[] {
+  if (branchClosed(branch,date)) return [];
+  const today = londonDate(nowIso), closeAt = closingTime(branch,date);
+  const live = records.filter(r=>!r.correctsRecordId);
+  const current = live.filter(r=>r.date===date);
   const tasks:Task[] = [];
-  for (const c of checklists.filter(c=>c.active && scheduleApplies(c.schedule,date))) {
+  const used = new Set<string>();
+  const units:Unit[] = [];
+  for (const c of checklists.filter(c=>c.active)) {
     const slot = checklistSlot(c.id);
-    const done = current.filter(r=>r.type==='CHECKLIST' && (r.slot===slot || !r.slot && r.checklist?.id===c.id)).sort((a,b)=>a.observedAt.localeCompare(b.observedAt))[0];
-    tasks.push({slot,kind:'CHECKLIST',title:c.name,window:windowText(c.schedule.dueFrom,c.schedule.dueBy),dueFrom:c.schedule.dueFrom,dueBy:c.schedule.dueBy,responsibleRole:c.schedule.responsibleRole,
-      status:taskStatus(date,c.schedule,nowIso,done?.observedAt),recordId:done?.id||'',exception:!!done?.exception,checklistId:c.id});
+    units.push({title:c.name,schedule:c.schedule,slot,carrySlot:from=>`${slot}:${from}`,departmentId:c.departmentId||'',base:{kind:'CHECKLIST',checklistId:c.id},
+      owns:r=>r.type==='CHECKLIST'&&r.checklist?.id===c.id,legacy:r=>!r.slot});
+  }
+  for (const p of plans.filter(p=>p.active && p.use==='ROUTINE' && p.checks.length)) {
+    const long = isLongSchedule(p.schedule);
+    const prefix = `p:${p.id}`;
+    const owns = (r:KitchenRecord) => r.type==='PROCESS' && r.process?.kind===p.kind && ((r.slot||'').startsWith(prefix+':')||(r.slot||'').startsWith(prefix+'@')||!(r.slot||'').startsWith('p:'));
+    for (const check of long?p.checks.slice(0,1):p.checks) {
+      const session = p.kind==='RICE_PH' && (check.name==='AM'||check.name==='PM') ? check.name as Session : undefined;
+      const inWindow = (r:KitchenRecord) => { const t=londonTime(r.observedAt); return (!check.dueFrom||t>=check.dueFrom)&&(!check.dueBy||t<=check.dueBy); };
+      units.push({title:long?p.name:`${p.name} · ${check.name}`,schedule:{...p.schedule,dueFrom:check.dueFrom,dueBy:check.dueBy},slot:routineSlot(p.id,check.name),
+        carrySlot:from=>`${prefix}@${from}`,departmentId:p.departmentId||'',base:{kind:'PROCESS',planId:p.id,processKind:p.kind,...(session?{session}:{})},
+        // Recorded from More routines without opening the task: counts if it is the same kind (and session or time window for daily checks).
+        owns,legacy:r=>!(r.slot||'').startsWith('p:') && (long || (session?r.process?.session===session:inWindow(r)))});
+    }
+  }
+  for (const u of units.filter(u=>scheduleApplies(u.schedule,date))) {
+    const long = isLongSchedule(u.schedule);
+    const done = current.filter(r=>!used.has(r.id) && u.owns(r) && (r.slot===u.slot || u.legacy(r))).sort((a,b)=>a.observedAt.localeCompare(b.observedAt))[0];
+    let status = taskStatus(date,u.schedule,nowIso,done?.observedAt,closeAt), recordId = done?.id||'', exception = !!done?.exception;
+    if (done) used.add(done.id);
+    if (!done && long) {
+      // Weekly and monthly (owner, 9 Dec 2026): done on one of the next days counts as done late; not missed until those days pass.
+      const end = carryEnd(u,date);
+      const later = live.filter(u.owns).sort((a,b)=>a.observedAt.localeCompare(b.observedAt)).find(r=>r.date>date && r.date<=end);
+      if (later) { status = 'DONE_LATE'; recordId = later.id; exception = !!later.exception; }
+      else if (status==='MISSED' && today<=end) status = 'OVERDUE';
+    }
+    tasks.push({responsibleRole:u.schedule.responsibleRole,...u.base,slot:u.slot,title:u.title,window:windowText(u.schedule.dueFrom,u.schedule.dueBy),dueFrom:u.schedule.dueFrom,dueBy:u.schedule.dueBy,
+      status,recordId,exception,departmentId:u.departmentId,period:long?u.schedule.frequency as TaskPeriod:periodOf(u.schedule.dueFrom,u.schedule.dueBy)});
+  }
+  // Weekly and monthly tasks not done on their day come onto the next days' lists, up to CARRY_DAYS.
+  for (let k=1;k<=CARRY_DAYS;k++) {
+    const from = addDays(date,-k);
+    if (branchClosed(branch,from)) continue;
+    for (const u of units.filter(u=>isLongSchedule(u.schedule) && scheduleApplies(u.schedule,from) && carryEnd(u,from)>=date)) {
+      const mine = live.filter(u.owns).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+      if (mine.some(r=>r.date>=from && r.date<date)) continue;
+      const slot = u.carrySlot(from);
+      const done = mine.find(r=>r.date===date && r.slot===slot) || mine.find(r=>r.date===date && !used.has(r.id));
+      if (done) used.add(done.id);
+      const status:TaskStatus = done?'DONE_LATE':date<today?'MISSED':date>today?'FUTURE':'OVERDUE';
+      tasks.push({responsibleRole:u.schedule.responsibleRole,...u.base,slot,title:u.title,window:`Set for ${from}`,dueFrom:'',dueBy:'',
+        status,recordId:done?.id||'',exception:!!done?.exception,departmentId:u.departmentId,period:u.schedule.frequency as TaskPeriod,carriedFrom:from,carryDay:k});
+    }
   }
   for (const e of equipment.filter(e=>e.active && e.kind!=='PROBE')) {
-    const used = new Set<string>();
+    const taken = new Set<string>();
     for (const check of e.checks) {
       const slot = equipmentSlot(e.id,check.name);
       const inWindow = (r:KitchenRecord) => { const t=londonTime(r.observedAt); return (!check.dueFrom||t>=check.dueFrom)&&(!check.dueBy||t<=check.dueBy); };
-      const mine = current.filter(r=>r.type==='TEMPERATURE' && r.equipment?.id===e.id && !used.has(r.id));
+      const mine = current.filter(r=>r.type==='TEMPERATURE' && r.equipment?.id===e.id && !taken.has(r.id));
       const done = mine.find(r=>r.slot===slot) || mine.find(r=>!r.slot && inWindow(r));
-      if (done) used.add(done.id);
+      if (done) taken.add(done.id);
       tasks.push({slot,kind:'TEMPERATURE',title:`${e.name} · ${check.name}`,window:windowText(check.dueFrom,check.dueBy),dueFrom:check.dueFrom,dueBy:check.dueBy,responsibleRole:e.responsibleRole,
-        status:taskStatus(date,check,nowIso,done?.observedAt),recordId:done?.id||'',exception:!!done?.exception,equipmentId:e.id});
+        status:taskStatus(date,check,nowIso,done?.observedAt,closeAt),recordId:done?.id||'',exception:!!done?.exception,equipmentId:e.id,departmentId:e.departmentId||'',period:periodOf(check.dueFrom,check.dueBy)});
+    }
+  }
+  // Today's cooking (owner, 9 Dec 2026): every planned item is due by closing; not recorded by then = missed.
+  const wd = weekdayOfDate(date), byClose = {dueFrom:'',dueBy:''};
+  for (const p of plans.filter(p=>p.active && p.use==='COOKING')) {
+    const mine = current.filter(r=>r.type==='PROCESS' && (r.slot||'').startsWith(`k:${p.id}:`)).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+    const base = {kind:'PROCESS' as const,planId:p.id,processKind:p.kind,window:closeAt?`By closing (${closeAt})`:'By the end of the day',dueFrom:'',dueBy:'',responsibleRole:'',departmentId:p.departmentId||'',period:'COOKING' as TaskPeriod};
+    if (p.freeDays.includes(wd)) {
+      const slot = freeSlot(p.id), recs = mine.filter(r=>r.slot===slot&&!r.process?.notMade), need = Math.max(1,p.freeMin||FREE_MIN_DEFAULT);
+      const enough = recs.length>=need ? recs[need-1] : undefined;
+      tasks.push({...base,slot,title:`${p.name}: staff choose (at least ${need})`,status:taskStatus(date,byClose,nowIso,enough?.observedAt,closeAt),
+        recordId:enough?.id||'',exception:recs.some(r=>r.exception),progress:{done:recs.length,need}});
+      continue;
+    }
+    for (const item of p.items.filter(i=>i.weekdays.includes(wd))) {
+      const slot = cookSlot(p.id,item.id), done = mine.find(r=>r.slot===slot);
+      tasks.push({...base,slot,title:item.name,window:`${p.name} · ${base.window}`,product:item.name,status:taskStatus(date,byClose,nowIso,done?.observedAt,closeAt),
+        recordId:done?.id||'',exception:!!done?.exception,...(done?.process?.notMade?{notMade:done.process.notMade}:{})});
     }
   }
   const order:TaskStatus[] = ['OVERDUE','DUE','UPCOMING','FUTURE','MISSED','DONE_LATE','DONE'];
@@ -243,9 +435,29 @@ export function buildTasks(date:string, nowIso:string, checklists:Checklist[], e
 /** Completion of scheduled checks for one day. This is a measure of record-keeping, not of food safety or compliance. */
 /** open = not yet due or still inside its window. Overdue checks can no longer be on time, so they count against the score. */
 export interface DayScore {date:string;scheduled:number;onTime:number;late:number;missed:number;overdue:number;open:number}
-export function dayScore(date:string, tasks:Task[]):DayScore {
+export function dayScore(date:string, all:Task[]):DayScore {
+  // A carried-over weekly or monthly task is counted on its own day, not again on the days it was carried to.
+  const tasks = all.filter(t=>!t.carriedFrom);
   const c = (s:TaskStatus[]) => tasks.filter(t=>s.includes(t.status)).length;
   return {date,scheduled:tasks.length,onTime:c(['DONE']),late:c(['DONE_LATE']),missed:c(['MISSED']),overdue:c(['OVERDUE']),open:c(['UPCOMING','DUE','FUTURE'])};
 }
 export const scorePercent = (scores:DayScore[]) => { const due = scores.reduce((n,s)=>n+s.scheduled-s.open,0); return due?Math.round(100*scores.reduce((n,s)=>n+s.onTime,0)/due):null; };
 export function addDays(date:string, days:number):string { const d = new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
+
+/**
+ * Stage 4 cooling timer (owner, 9 Dec 2026). A reading is due every COOLING_CHECK_MINUTES after the last one,
+ * and never later than the time limit (limits.coolingMaxMinutes, or COOLING_DEFAULT_MINUTES when not set),
+ * when the final reading is due. Times are ISO strings; minutes are whole minutes, negative once late.
+ */
+export const COOLING_CHECK_MINUTES = 30;
+export const COOLING_DEFAULT_MINUTES = 90;
+export interface CoolingTimer {nextAt:string;deadlineAt:string;final:boolean;minsToNext:number;minsToDeadline:number;late:boolean;overTime:boolean}
+export function coolingTimer(batch:Pick<CoolingBatch,'startedAt'|'steps'>, now:Date|string, maxMinutes:number|null|undefined):CoolingTimer {
+  const start = Date.parse(batch.startedAt), at = typeof now==='string'?Date.parse(now):now.getTime();
+  const last = Math.max(start, ...batch.steps.map(s=>Date.parse(s.at)).filter(Number.isFinite));
+  const deadline = start + (maxMinutes && maxMinutes>0 ? maxMinutes : COOLING_DEFAULT_MINUTES)*60000;
+  const next = Math.min(last + COOLING_CHECK_MINUTES*60000, deadline);
+  const mins = (t:number)=>Math.floor((t-at)/60000);
+  return {nextAt:new Date(next).toISOString(),deadlineAt:new Date(deadline).toISOString(),final:next===deadline,
+    minsToNext:mins(next),minsToDeadline:mins(deadline),late:at>next,overTime:at>deadline};
+}

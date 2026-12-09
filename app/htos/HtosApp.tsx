@@ -131,7 +131,7 @@ export function Workspace() {
     :current==='orders'?availableNavigation.map(n=>({to:n.path,label:n.path==='/stock'&&wasteInHaccp(user)?'Stock':n.label,icon:n.icon,active:at(n.path)}))
     :workspaces.map(id=>({to:WORKSPACES[id].home,label:WORKSPACES[id].name,icon:workspaceIcons[id],active:false}));
   const menuItems:MenuItem[]=[...workspaceMenu,...(can(user,'admin_access')&&!phone?[{to:'/settings',label:'Settings',icon:Settings2,active:at('/settings')}]:[])];
-  const bottomItems:MenuItem[]=current==='orders'?workspaceMenu.filter(n=>phoneBottomPaths.includes(n.to)).map(n=>({...n,short:n.to==='/overview'?'Overview':n.to==='/new-order'?'Place order':n.to==='/orders'?'Order history':n.to==='/checks'?'Checks':'Incoming'})):current==='kitchen'?workspaceMenu.filter(n=>['Opening & closing routines','Cooking & reheating','More routines','HACCP forms'].includes(n.label)):current==='menu'?workspaceMenu:[];
+  const bottomItems:MenuItem[]=current==='orders'?workspaceMenu.filter(n=>phoneBottomPaths.includes(n.to)).map(n=>({...n,short:n.to==='/overview'?'Overview':n.to==='/new-order'?'Place order':n.to==='/orders'?'Order history':n.to==='/checks'?'Checks':'Incoming'})):current==='kitchen'?workspaceMenu.filter(n=>['Daily tasks','Cooking & reheating','More routines','HACCP forms'].includes(n.label)):current==='menu'?workspaceMenu:[];
   const homeRedirect=homeFor(workspaces);
   const mobileRedirect=phone&&!phonePaths.includes(location.pathname);
   // Keep this device's order pack fresh while online, so ordering still works if the internet drops.

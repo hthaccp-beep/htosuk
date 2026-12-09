@@ -3,6 +3,8 @@ import {useAppStore} from '../../store';
 import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
 import {ks,newItemId,numberOrNull,ukDateTime} from './kitchenApi';
 import {CopyChecklist} from './KitchenBranches';
+import {PhotoRulesPanel,PlansPanel} from './KitchenPlans';
+import {DepartmentFilter,DepartmentPicker,DeptTag,deptOf,newItemDept,useDepartments} from './KitchenDepartments';
 import {useRoleName,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,answerTypes,checklistKinds,emptySchedule,equipmentKinds,frequencies,limitLabel,weekdayNames,
   type AnswerType,type Checklist,type ChecklistItem,type ChecklistKind,type DueWindow,type Equipment,type EquipmentKind,type Frequency,type Schedule} from '../../shared/kitchen-safety';
@@ -25,25 +27,30 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
  const global=user?.role==='CREATOR'||user?.role==='GM'||user?.allBranches===true;
  useEffect(()=>{if(startWith)onStarted?.();},[]);// eslint-disable-line react-hooks/exhaustive-deps
  const done=()=>{setEquipment(null);setChecklist(null);onChanged();};
+ const depts=useDepartments(),inDept=(id:string|undefined)=>!depts.filter||deptOf(id,depts.list)===depts.filter;
  const newEquipment=()=>blankEquipment(branchId);
  const newChecklist=():Checklist=>blankChecklist(branchId);
  return <div className="ks-setup">
+  <DepartmentsPanel setup={setup}/>
+  <DepartmentFilter/>
   <Panel title="Equipment" subtitle="Fridges, freezers, hot holding and probes at this branch, with their daily check times." action={<Button onClick={()=>setEquipment(newEquipment())}>Add equipment</Button>}>
-   {setup.equipment.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Name</th><th>Type</th><th>Draft limit</th><th>Daily checks</th><th/></tr></thead><tbody>{setup.equipment.map(e=><tr key={e.id}>
-    <td><strong>{e.name}</strong><small>{e.location}</small>{!e.active&&<Tag>Not in use</Tag>}</td><td>{equipmentKinds[e.kind]}</td><td>{e.kind==='PROBE'?'—':limitLabel(e.draftMin,e.draftMax)}</td>
+   {setup.equipment.filter(e=>inDept(e.departmentId)).length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Name</th><th>Type</th><th>Draft limit</th><th>Daily checks</th><th/></tr></thead><tbody>{setup.equipment.filter(e=>inDept(e.departmentId)).map(e=><tr key={e.id}>
+    <td><strong>{e.name}</strong> <DeptTag id={e.departmentId}/><small>{e.location}</small>{!e.active&&<Tag>Not in use</Tag>}</td><td>{equipmentKinds[e.kind]}</td><td>{e.kind==='PROBE'?'—':limitLabel(e.draftMin,e.draftMax)}</td>
     <td>{e.checks.length?e.checks.map(c=>`${c.name} ${c.dueFrom?c.dueFrom+'–':'by '}${c.dueBy}`).join(', '):'Not scheduled'}{e.checks.length>0&&<small>{roleName(e.responsibleRole)}</small>}</td>
     <td className="number"><Button variant="quiet" onClick={()=>setEquipment(e)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No equipment yet.</p>}
   </Panel>
   <Panel title="Checklists and routines" subtitle="Each save creates a new version. Records keep the version they were made with." action={<div className="h-actions"><Button variant="secondary" onClick={()=>setPicking(true)}>Start from the H&amp;T workbook</Button><Button onClick={()=>setChecklist(newChecklist())}>Add checklist</Button></div>}>
-   {setup.checklists.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Checklist</th><th>Schedule</th><th>Branches</th><th>Version</th><th/></tr></thead><tbody>{setup.checklists.map(c=><tr key={c.id}>
-    <td><strong>{c.name}</strong><small>{checklistKinds[c.kind]} · {c.items.length} checks</small>{!c.active&&<Tag>Not in use</Tag>}</td>
+   {setup.checklists.filter(c=>inDept(c.departmentId)).length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Checklist</th><th>Schedule</th><th>Branches</th><th>Version</th><th/></tr></thead><tbody>{setup.checklists.filter(c=>inDept(c.departmentId)).map(c=><tr key={c.id}>
+    <td><strong>{c.name}</strong> <DeptTag id={c.departmentId}/><small>{checklistKinds[c.kind]} · {c.items.length} checks</small>{!c.active&&<Tag>Not in use</Tag>}</td>
     <td>{scheduleText(c.schedule)}{c.schedule.frequency!=='NONE'&&<small>{roleName(c.schedule.responsibleRole)}</small>}</td>
     <td>{c.branchIds.length?c.branchIds.map(id=>branches.find(b=>b.id===id)?.name||id).join(', '):'All branches'}</td>
     <td>v{c.version}<small>{ukDateTime(c.updatedAt)} · {c.updatedByName}</small></td>
     <td className="number"><Button variant="quiet" onClick={()=>setHistory(c)}>History</Button>{c.active&&c.branchIds.length>0&&<Button variant="quiet" onClick={()=>setCopying(c)}>Copy</Button>}<Button variant="quiet" onClick={()=>setChecklist(c)}>Edit</Button></td></tr>)}</tbody></table></div>:<p className="ks-pad h-muted">No checklists yet. Add opening and closing checks to start.</p>}
   </Panel>
+  <PlansPanel branchId={branchId} setup={setup} onChanged={onChanged}/>
   <DeliveryLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
   <ProcessLimitsPanel setup={setup} global={global} onChanged={onChanged}/>
+  <PhotoRulesPanel setup={setup} global={global} onChanged={onChanged}/>
   <RemindersPanel branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} onChanged={onChanged}/>
   {equipment&&<EquipmentEditor value={equipment} onClose={()=>setEquipment(null)} onSaved={done}/>}
   {checklist&&<ChecklistEditor value={checklist} branches={branches} global={global} onClose={()=>setChecklist(null)} onSaved={done}/>}
@@ -51,6 +58,18 @@ export function KitchenSetup({branchId,branches,setup,onChanged,startWith='',onS
   {history&&<VersionHistory checklist={history} onClose={()=>setHistory(null)}/>}
   {copying&&<CopyChecklist checklist={copying} onClose={()=>setCopying(null)} onCopied={onChanged}/>}
  </div>;
+}
+/** Departments, opening days and closing time for this branch: set once in Settings › Branches, shared with Orders and Menu. */
+function DepartmentsPanel({setup}:{setup:KitchenSetupData}){
+ const h=setup.hours,list=setup.departments||[];
+ const days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+ const hours=h?.openingHours?.length===7?days.map((d,i)=>{const x=h.openingHours![i];return x.closed?`${d} closed`:x.close?`${d} ${x.open||'?'}–${x.close}`:`${d} open`;}).join(' · '):'Not set: checks are missed at midnight';
+ return <Panel title="Departments and opening hours" subtitle="Set in Settings › Branches, so Orders, HACCP and Menu use the same. Fridges and checklists belong to one department.">
+  <div className="ks-pad"><p><strong>Departments:</strong> {list.length?list.map(d=>d.name).join(', '):'None set up yet'}</p>
+   <p><strong>Opening hours:</strong> {hours}</p>
+   {!!h?.closedDates?.length&&<p><strong>Closed on:</strong> {h.closedDates.join(', ')}</p>}
+   <p className="h-muted">Fridges and checklists saved before departments were added show under {list.find(d=>/kitchen/i.test(d.name))?.name||list[0]?.name||'the first department'} until you move them.</p></div>
+ </Panel>;
 }
 export const blankEquipment=(branchId:string):Equipment=>({id:newItemId(),branchId,name:'',kind:'FRIDGE',location:'',active:true,draftMin:null,draftMax:null,checks:[],responsibleRole:'',version:0,updatedAt:'',updatedBy:'',updatedByName:''});
 export const blankChecklist=(branchId:string):Checklist=>({id:newItemId(),name:'',kind:'OPENING',branchIds:[branchId],items:[],schedule:emptySchedule(),active:true,version:0,procedureStatus:'AWAITING_HACCP_APPROVAL',changeNote:'',updatedAt:'',updatedBy:'',updatedByName:''});
@@ -74,11 +93,12 @@ function WindowsEditor({value,onChange}:{value:DueWindow[];onChange:(v:DueWindow
 }
 
 export function EquipmentEditor({value,onClose,onSaved}:{value:Equipment;onClose:()=>void;onSaved:()=>void}){
- const action=useAction(),[e,setE]=useState(value),[min,setMin]=useState(draft(value.draftMin)),[max,setMax]=useState(draft(value.draftMax));
+ const depts=useDepartments(),action=useAction(),[e,setE]=useState(()=>({...value,departmentId:value.departmentId||(value.version?'':newItemDept(depts))})),[min,setMin]=useState(draft(value.draftMin)),[max,setMax]=useState(draft(value.draftMax));
  const set=(patch:Partial<Equipment>)=>setE(x=>({...x,...patch}));
  const save=(ev:React.FormEvent)=>{ev.preventDefault();void action.run(async()=>{await ks({action:'ks-equipment-save',expectedVersion:value.version,equipment:{...e,draftMin:numberOrNull(min),draftMax:numberOrNull(max)}});onSaved();},'Equipment saved.');};
  return <Modal title={value.version?`Edit ${value.name}`:'Add equipment'} wide onClose={onClose}><form onSubmit={save}>
   <div className="h-form-grid"><Field label="Name"><input required maxLength={80} value={e.name} onChange={x=>set({name:x.target.value})} placeholder="e.g. Walk-in fridge"/></Field>
+   <DepartmentPicker value={e.departmentId} onChange={id=>set({departmentId:id})}/>
    <Field label="Type"><select value={e.kind} onChange={x=>set({kind:x.target.value as EquipmentKind})}>{Object.entries(equipmentKinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
    <Field label="Location (optional)"><input maxLength={80} value={e.location} onChange={x=>set({location:x.target.value})}/></Field>
    {e.kind!=='PROBE'&&<Field label="Responsible role"><RolePicker value={e.responsibleRole} onChange={v=>set({responsibleRole:v})}/></Field>}</div>
@@ -89,7 +109,7 @@ export function EquipmentEditor({value,onClose,onSaved}:{value:Equipment;onClose
 }
 
 export function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:Checklist;branches:Branch[];global:boolean;onClose:()=>void;onSaved:()=>void}){
- const action=useAction(),[c,setC]=useState<Checklist>(()=>({...value,changeNote:''})),[limits,setLimits]=useState<Record<string,{min:string;max:string}>>(()=>Object.fromEntries(value.items.map(i=>[i.id,{min:draft(i.draftMin),max:draft(i.draftMax)}])));
+ const depts=useDepartments(),action=useAction(),[c,setC]=useState<Checklist>(()=>({...value,changeNote:'',departmentId:value.departmentId||(value.version?'':newItemDept(depts))})),[limits,setLimits]=useState<Record<string,{min:string;max:string}>>(()=>Object.fromEntries(value.items.map(i=>[i.id,{min:draft(i.draftMin),max:draft(i.draftMax)}])));
  const set=(patch:Partial<Checklist>)=>setC(x=>({...x,...patch}));
  const setItem=(id:string,patch:Partial<ChecklistItem>)=>set({items:c.items.map(i=>i.id===id?{...i,...patch}:i)});
  const setSchedule=(patch:Partial<Schedule>)=>set({schedule:{...c.schedule,...patch}});
@@ -101,6 +121,7 @@ export function ChecklistEditor({value,branches,global,onClose,onSaved}:{value:C
  const toggleBranch=(id:string,on:boolean)=>set({branchIds:on?[...c.branchIds,id]:c.branchIds.filter(b=>b!==id)});
  return <Modal title={value.version?`Edit ${value.name} (new version ${value.version+1})`:'Add checklist'} wide onClose={onClose}><form onSubmit={save}>
   <div className="h-form-grid"><Field label="Checklist name"><input required maxLength={80} value={c.name} onChange={e=>set({name:e.target.value})} placeholder="e.g. Opening checks"/></Field>
+   <DepartmentPicker value={c.departmentId} onChange={id=>set({departmentId:id})}/>
    <Field label="Type"><select value={c.kind} onChange={e=>set({kind:e.target.value as ChecklistKind})}>{Object.entries(checklistKinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field></div>
   <fieldset className="ks-section"><legend>Branches</legend>
    {global&&<label className="h-check"><input type="checkbox" checked={!c.branchIds.length} onChange={e=>set({branchIds:e.target.checked?[]:[branches[0]?.id].filter(Boolean)})}/>All branches</label>}
