@@ -5,6 +5,7 @@ import {useLocation} from 'react-router-dom';
 import {useAppStore} from '../../store';
 import {pendingWorkCount} from '../../shared/pending-work';
 import {updateBlockerCount, updateHold} from '../../shared/update-safety';
+import {setForcedReload} from '../../shared/force-reload';
 import {startSafeUpdates, type UpdateState} from './safe-updates';
 import './safe-updates.css';
 import release from '../../app-version.json';
@@ -36,6 +37,7 @@ export function SafeUpdates({ready}: {ready: boolean}) {
       });
     };
     controller.current = startSafeUpdates({loadedVersion: release.version, hold, signedIn: () => !!useAppStore.getState().currentUser,
+      pending: pendingWorkCount, forceReload: setForcedReload,
       changed: next => { setState(next); if (next.available || next.applying) setDismissed(false); },
       freeze: active => { if (root) root.inert = active; },
     });
@@ -46,11 +48,11 @@ export function SafeUpdates({ready}: {ready: boolean}) {
   const busy = !!(state.preparing || state.applying || state.checking);
   const progressLabel = state.reloading ? 'Reloading…' : state.applying ? 'Updating…' : 'Checking…';
   const notice = !dismissed && !state.deferred && (state.available || state.message) ? <aside className="h-safe-update" aria-label="App updates" data-update-ui>
-      <div role="status" aria-live={state.blocked ? 'assertive' : 'polite'}><strong>{state.applying ? 'Updating HTOS' : state.preparing ? 'Checking your update' : state.blocked ? 'Update paused — your work is protected' : state.available ? 'A new HTOS update is ready' : 'HTOS updates'}</strong>
+      <div role="status" aria-live={state.blocked ? 'assertive' : 'polite'}><strong>{state.applying ? 'Updating HTOS' : state.forced ? 'HTOS is updating' : state.preparing ? 'Checking your update' : state.blocked ? 'Update paused — your work is protected' : state.available ? 'A new HTOS update is ready' : 'HTOS updates'}</strong>
         <p>{state.message || 'HTOS updates automatically when this screen is safe and idle. Save unfinished work and close open forms first. You do not need to send an order.'}</p></div>
       <div className="h-safe-update-actions">
-        {state.available || state.applying ? <><button type="button" aria-busy={busy} disabled={busy} onClick={() => void controller.current?.apply()}>{busy&&<Loader2 className="h-update-spinner" size={18} aria-hidden="true"/>}{busy ? progressLabel : 'Update now'}</button>
-          <button type="button" disabled={!!(state.applying || state.preparing)} title="Hide this notice for 15 minutes" onClick={() => { controller.current?.later(); document.querySelector<HTMLButtonElement>('.h-update-check')?.focus(); }}>Later</button></> :
+        {state.available || state.applying || state.forced ? <><button type="button" aria-busy={busy} disabled={busy} onClick={() => void controller.current?.apply()}>{busy&&<Loader2 className="h-update-spinner" size={18} aria-hidden="true"/>}{busy ? progressLabel : 'Update now'}</button>
+          {!state.forced&&<button type="button" disabled={!!(state.applying || state.preparing)} title="Hide this notice for 15 minutes" onClick={() => { controller.current?.later(); document.querySelector<HTMLButtonElement>('.h-update-check')?.focus(); }}>Later</button>}</> :
           <button type="button" disabled={busy} onClick={() => setDismissed(true)}>Close</button>}
       </div>
     </aside> : null;

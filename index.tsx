@@ -1,9 +1,12 @@
 import './utils/patchJsonCircular';
+import { cleanReloadMarker, installForceReloadBypass } from './shared/force-reload';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { configurationError } from './firebase-config';
 import { AppRecovery } from './components/AppRecovery';
 
+installForceReloadBypass(window);
+cleanReloadMarker(window.location, window.history);
 const App = lazy(() => import('./app/htos/HtosApp'));
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Could not find app root.');

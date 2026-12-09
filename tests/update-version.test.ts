@@ -37,7 +37,7 @@ test('version-aware update controller with isolated browser services', async t =
     Object.defineProperty(globalThis, 'fetch', {configurable: true, value: async () => {reads++; return {ok: true, json: async () => ({version: serverVersion})};}});
     let state: UpdateState | undefined;
     const controller = startSafeUpdates({loadedVersion: '8.60', hold: () => hold, signedIn: () => true,
-      changed: next => {state = next;}, freeze: value => {frozen = value;}, reload: () => {reloads++;if(reloadFails)throw new Error('reload failed');}});
+      channel: () => null, changed: next => {state = next;}, freeze: value => {frozen = value;}, reload: () => {reloads++;if(reloadFails)throw new Error('reload failed');}});
     try {
       await run({controller, registration, sw, worker, state: () => state, reloads: () => reloads,
         setVersion:(v:string)=>{serverVersion=v;}, reads:()=>reads, doc, win, storage,
@@ -93,11 +93,12 @@ test('version-aware update controller with isolated browser services', async t =
       await e.controller.apply();assert.equal(e.state().preparing,false);assert.equal(e.state().applying,false);assert.equal(e.state().message,'Save unfinished work first.');assert.equal(e.frozen(),false);assert.equal(e.activations(),0);
     });
   });
-  await t.test('other-tab holds replace progress with the reason and permit a later retry',async()=>{
+  await t.test('a worker hold quietly releases progress and permits a later retry',async()=>{
     await fixture(async e=>{
       await until(()=>!e.state().checking);await e.controller.apply();
+      assert.equal(e.activation().force,true);assert.equal(e.activation().expected,1);
       const event=Object.assign(new Event('message'),{source:e.worker,data:{type:'HTOS_UPDATE_HELD',token:e.activation().token}});e.sw.dispatchEvent(event);
-      assert.equal(e.state().applying,false);assert.equal(e.state().preparing,false);assert.equal(e.frozen(),false);assert.match(e.state().message,/other HTOS tabs/);assert.equal(e.reloads(),0);
+      assert.equal(e.state().applying,false);assert.equal(e.state().preparing,false);assert.equal(e.frozen(),false);assert.equal(e.state().message,'');assert.equal(e.reloads(),0);
       await e.controller.apply();assert.equal(e.activations(),2);
     });
   });
