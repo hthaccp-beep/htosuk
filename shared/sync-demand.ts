@@ -1,6 +1,6 @@
 export function syncDemand(location:string){
  const [path,search='']=location.split('?'),tab=new URLSearchParams(search).get('tab')||'users';
- const all=path==='*',settings=path==='/settings',approvals=path==='/catalogue-prices'||settings&&tab==='approvals';
+ const all=path==='*',overview=path==='/overview',settings=path==='/settings',approvals=path==='/catalogue-prices'||settings&&tab==='approvals';
  const catalogue=settings&&['products','categories','suppliers','approvals','system','import'].includes(tab);
  return {
   users:all||settings&&['users','system','import'].includes(tab),
@@ -11,14 +11,15 @@ export function syncDemand(location:string){
   // Supplier deletion requests its complete integrity check on demand.
   // Order pages load one supplier's products only when an order is opened (useOrderDataRequest).
   products:all||settings&&tab==='categories'||approvals,
-  productExists:path==='/',
+  // The Overview lives at /overview. The home page (/) is only the workspace picker and needs none of this.
+  productExists:overview,
   categories:all||catalogue||approvals||['/new-order','/checklists'].includes(path),
   email:all||settings&&['email','services'].includes(tab),
   priceSettings:all||approvals||settings&&tab==='prices'||path==='/checks'||path==='/orders',
-  priceNotices:all||approvals||path==='/',
-  priceNoticesPendingOnly:!all&&!approvals&&path==='/',
+  priceNotices:all||approvals||overview,
+  priceNoticesPendingOnly:!all&&!approvals&&overview,
   priceHistory:all||approvals,
   newItems:all||approvals,
-  orders:all||['/','/orders','/deliveries','/checks','/reports'].includes(path),
+  orders:all||['/overview','/orders','/deliveries','/checks','/reports'].includes(path),
  };
 }

@@ -5,12 +5,12 @@ const KEY = /[^a-z0-9_-]+/g;
 const counts = new Map<string, number>();
 
 export const cleanPart = (part: string) => (part || 'none').toLowerCase().replace(KEY, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'none';
-/** Screen the person is on, from the app's hash route: "#/orders?x" -> "orders", "#/" -> "overview". */
+/** Screen the person is on, from the app's hash route: "#/orders?x" -> "orders", "#/" -> "home" (the workspace picker). */
 export function currentScreen(): string {
   if (typeof window === 'undefined') return 'server';
   const path = (window.location.hash || '').replace(/^#\/?/, '').split(/[?/]/)[0];
   const tab = new URLSearchParams((window.location.hash.split('?')[1]) || '').get('tab');
-  return cleanPart(path ? (tab ? `${path}-${tab}` : path) : 'overview');
+  return cleanPart(path ? (tab ? `${path}-${tab}` : path) : 'home');
 }
 export function tally(what: string, reads: number, screen = currentScreen()) {
   if (!(reads > 0) || !Number.isFinite(reads)) return;

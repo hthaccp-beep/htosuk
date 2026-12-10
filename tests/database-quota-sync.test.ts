@@ -76,14 +76,14 @@ test('quota stop does not reconnect on navigation, scope change and logout dispo
  h.status.quotaMessage='Quota exceeded';h.render(user,'/orders');const count=h.records.length;assert.equal(h.active().length,0);h.render(user,'/settings?tab=products');assert.equal(h.records.length,count);h.render(null,'/new-order');assert.equal(h.active().length,0);
 });
 test('dashboard checks catalogue existence with one document, not all products',()=>{
- const h=syncHarness();h.render({...user,role:'CREATOR'},'/');assert.equal(h.active().find(r=>r.ref==='products').constraints[0].limit,1);h.stop();
+ const h=syncHarness();h.render({...user,role:'CREATOR'},'/overview');assert.equal(h.active().find(r=>r.ref==='products').constraints[0].limit,1);h.stop();
 });
 
 test('partial product reads and quota navigation preserve products loaded from other suppliers',()=>{
  const h=syncHarness(),products=[{id:'a',supplierId:'one'},{id:'b',supplierId:'two'}];
  const snapshot=(items:any[])=>({docs:items.map(product=>({id:product.id,data:()=>product}))});
  h.render(user,'/settings?tab=categories');h.active().find(r=>r.ref==='products').next(snapshot(products));
- h.render(user,'/');h.active().find(r=>r.ref==='products').next(snapshot([products[0]]));assert.equal(h.state.products.length,2);
+ h.render(user,'/overview');h.active().find(r=>r.ref==='products').next(snapshot([products[0]]));assert.equal(h.state.products.length,2);
  h.requests.requests={composer:{supplierId:'one',sourceOrderId:''}};h.render(user,'/new-order');
  h.active().find(r=>r.ref==='products').next(snapshot([{...products[0],name:'Updated'}]));assert.equal(h.state.products.length,2);
  h.status.quotaMessage='Quota exceeded';h.render(user,'/settings?tab=products');assert.equal(h.state.products.length,2);assert.equal(h.active().length,0);
