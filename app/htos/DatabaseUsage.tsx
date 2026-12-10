@@ -1,11 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {api} from './ui';
 import {useAppStore} from '../../store';
+import {auth} from '../../firebase-config';
 import {FLUSH_MS,pendingCount,putBack,takeCounts} from '../../shared/read-tally';
 
 // Owner-only view of today's database use against Firestore's free daily allowance.
 // Checked when the app opens and every 30 minutes while the tab is visible.
 export const USAGE_CHECK_MS=30*60*1000;
+// Firebase sign-in tokens last an hour; refresh the kept copy well before that.
+export const TOKEN_REFRESH_MS=20*60*1000;
 type Areas={rows:{screen:string;data:string;reads:number}[];total:number};
 export type Usage={areas?:Areas}&({available:true;resetsAt:string;checkedAt:string;totals:{reads:number;writes:number;deletes:number};free:{reads:number;writes:number;deletes:number};hourlyReads:{hour:string;reads:number}[];warning:''|'near'|'over'}|{available:false;reason:'permission'|'unavailable';checkedAt:string});
 
@@ -21,9 +24,19 @@ export function useReadLogFlush(active:boolean){
  useEffect(()=>{
   if(!active)return;
   const flush=()=>{if(!pendingCount())return;const counts=takeCounts();api('/api/admin/workspace',{action:'read-log',counts},{notifyChange:false}).catch(()=>putBack(counts));};
-  const hidden=()=>{if(document.visibilityState==='hidden')flush();};
-  const timer=setInterval(flush,FLUSH_MS);document.addEventListener('visibilitychange',hidden);
-  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',hidden);flush();};
+  // Reloads, app updates and closing the tab used to lose the counts not yet sent (10 Dec 2026: about a third of
+  // the day's reads never reached the log). Keep a sign-in token ready, so the counts can go in a request the
+  // browser finishes after the page has gone.
+  let token='';const keepToken=()=>{void auth?.currentUser?.getIdToken().then((value:string)=>{token=value;}).catch(()=>{});};
+  keepToken();const tokenTimer=setInterval(keepToken,TOKEN_REFRESH_MS);
+  const leaving=()=>{
+   if(!pendingCount())return;if(!token){flush();return;}
+   const counts=takeCounts();
+   try{void fetch('/api/admin/workspace',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'read-log',counts})}).then(r=>{if(!r.ok)putBack(counts);}).catch(()=>putBack(counts));}catch{putBack(counts);}
+  };
+  const hidden=()=>{if(document.visibilityState==='hidden')leaving();};
+  const timer=setInterval(flush,FLUSH_MS);document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',leaving);
+  return()=>{clearInterval(timer);clearInterval(tokenTimer);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',leaving);flush();};
  },[active]);
 }
 

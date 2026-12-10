@@ -88,3 +88,19 @@ export function historyOrderPartitions(user: OrderScopeUser, suppliers: Array<{ 
     (!other.branchId || other.branchId === p.branchId) &&
     (!other.supplierId || other.supplierId === p.supplierId)));
 }
+
+/**
+ * Whole-group users who can see prices (owner, GM) read Order history a page at a time from the database
+ * (10 Dec 2026: the 45-day live list cost about 1,150 reads every time the owner opened Order history).
+ */
+export function pagesOrderHistory(user: OrderScopeUser | null, canViewPrices: boolean) {
+  return Boolean(user) && canViewPrices && outgoingOrderPartitions(user!).some(p => !p.branchId && !p.supplierId);
+}
+
+/** createdAt bounds (UTC ISO) covering whole UK calendar days: an hour early for summer time, to the end of the last day. */
+export function ukDayBounds(fromDay: string, toDay: string): [string, string] {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const start = day.test(fromDay) ? new Date(Date.parse(fromDay + 'T00:00:00.000Z') - 3600000).toISOString() : fromDay;
+  const end = day.test(toDay) ? toDay + 'T23:59:59.999Z' : toDay;
+  return [start, end];
+}

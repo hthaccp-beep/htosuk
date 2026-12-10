@@ -2,6 +2,7 @@
 // "screen.data" (for example "orders.products" or "haccp.ks-today"). Devices send summaries; crons add their own.
 import {FieldValue, type Firestore} from 'firebase-admin/firestore';
 import {quotaDayStart} from './database-usage-service.ts';
+import {metered} from './read-meter.ts';
 
 export const READ_LOG = '_read_log';
 const KEY = /^[a-z0-9_-]{1,28}\.[a-z0-9_-]{1,28}$/;
@@ -43,4 +44,19 @@ export async function readTodayLog(db: Firestore, now = new Date()): Promise<{ro
     .map(([key, reads]) => {const [screen, what] = key.split('__'); return {screen, data: what || '', reads: Number(reads) || 0};})
     .filter(r => r.reads > 0).sort((a, b) => b.reads - a.reads);
   return {rows, total: rows.reduce((n, r) => n + r.reads, 0)};
+}
+
+/**
+ * Wrap an API route other than the workspace route so its database reads go into the read log as "server.<name>"
+ * (10 Dec 2026: email, users, price changes, order actions and sign-in sync were missing from the log).
+ * Adds one small write per request that read anything. The log can never break the request.
+ */
+export function withServerReadLog<A extends unknown[], R>(name: string, handler: (...args: A) => Promise<R> | R, getDb: () => Firestore) {
+  return async (...args: A): Promise<R> => {
+    const {value, reads} = await metered(async () => handler(...args));
+    if (reads > 0) {
+      try { await addReadCounts(getDb(), {['server.' + name.toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 28)]: reads}); } catch { /* never break the request */ }
+    }
+    return value;
+  };
 }

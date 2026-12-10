@@ -24,7 +24,7 @@ function syncHarness(){
  modules['../shared/workspace-access']={moduleOpen};
  const output:any={};const code=ts.transpileModule(readFileSync(new URL('../hooks/useFirestoreSync.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  runInNewContext(code,{exports:output,require:(key:string)=>{assert.ok(modules[key],key);return modules[key];},Date,Map,Set,JSON,console});
- return {records,state,requests,status,active(){return records.filter(r=>!r.stopped);},render(user:any,path:string){state.currentUser=user;index=0;pending=[];output.useFirestoreSync(user,path);pending.forEach(fn=>fn());},stop(){effects.forEach(e=>e.stop?.());}};
+ return {records,state,requests,status,active(){return records.filter(r=>!r.stopped);},render(user:any,path:string,invoiceCases=false){state.currentUser=user;index=0;pending=[];output.useFirestoreSync(user,path,invoiceCases);pending.forEach(fn=>fn());},stop(){effects.forEach(e=>e.stop?.());}};
 }
 const user={id:'u',active:true,role:'STAFF',branchId:'b',allSuppliers:true};
 test('blank order form avoids products, order history and unrelated settings',()=>{
@@ -40,11 +40,12 @@ test('email settings starts only its required five subscriptions, not the catalo
  const h=syncHarness();h.render(user,'/settings?tab=email');assert.deepEqual(h.active().map(r=>r.ref).sort(),['branches','settings/email_config','settings/role_permissions','suppliers']);h.stop();
 });
 test('route changes preserve common subscriptions and release data no longer needed',()=>{
- const h=syncHarness();h.render(user,'/settings?tab=categories');assert.ok(h.active().some(r=>r.ref==='products'));h.render(user,'/settings?tab=email');assert.equal(h.active().some(r=>r.ref==='products'),false);assert.equal(h.records.filter(r=>r.ref==='branches').length,1);h.stop();
+ const h=syncHarness();h.render(user,'*');assert.ok(h.active().some(r=>r.ref==='products'));h.render(user,'/settings?tab=email');assert.equal(h.active().some(r=>r.ref==='products'),false);assert.equal(h.records.filter(r=>r.ref==='branches').length,1);h.stop();
 });
 test('catalogue editing, integrity checks, approvals and people retain their required data',()=>{
  for(const tab of ['products','suppliers','system']){const d=syncDemand('/settings?tab='+tab);assert.equal(d.products,false);assert.equal(d.newItems,false);}
- assert.equal(syncDemand('/settings?tab=categories').products,true);
+ // Categories and Price approvals load one supplier's products on demand, not the whole catalogue.
+ for(const tab of ['categories','approvals'])assert.equal(syncDemand('/settings?tab='+tab).products,false,tab);assert.equal(syncDemand('/catalogue-prices').products,false);
  assert.equal(syncDemand('/settings?tab=approvals').priceHistory,true);assert.equal(syncDemand('/settings?tab=email').priceHistory,false);
  const people=syncDemand('/settings?tab=users');assert.ok(people.users&&people.roles&&people.departments);assert.equal(people.products,false);
  for(const route of ['/orders','/checks','/deliveries']){const d=syncDemand(route);assert.ok(d.orders);assert.equal(d.products,false,'order pages load products per opened order');assert.equal(d.users,false);}
@@ -82,12 +83,12 @@ test('dashboard checks catalogue existence with one document, not all products',
 test('partial product reads and quota navigation preserve products loaded from other suppliers',()=>{
  const h=syncHarness(),products=[{id:'a',supplierId:'one'},{id:'b',supplierId:'two'}];
  const snapshot=(items:any[])=>({docs:items.map(product=>({id:product.id,data:()=>product}))});
- h.render(user,'/settings?tab=categories');h.active().find(r=>r.ref==='products').next(snapshot(products));
+ h.render(user,'*');h.active().find(r=>r.ref==='products').next(snapshot(products));
  h.render(user,'/overview');h.active().find(r=>r.ref==='products').next(snapshot([products[0]]));assert.equal(h.state.products.length,2);
  h.requests.requests={composer:{supplierId:'one',sourceOrderId:''}};h.render(user,'/new-order');
  h.active().find(r=>r.ref==='products').next(snapshot([{...products[0],name:'Updated'}]));assert.equal(h.state.products.length,2);
  h.status.quotaMessage='Quota exceeded';h.render(user,'/settings?tab=products');assert.equal(h.state.products.length,2);assert.equal(h.active().length,0);
- h.status.quotaMessage='';h.render(user,'/settings?tab=categories');h.active().find(r=>r.ref==='products').next(snapshot([]));assert.deepEqual(h.state.products,[]);h.stop();
+ h.status.quotaMessage='';h.render(user,'*');h.active().find(r=>r.ref==='products').next(snapshot([]));assert.deepEqual(h.state.products,[]);h.stop();
 });
 test('quota detection does not disguise unrelated errors',()=>{
  for(const error of [{code:8},{code:'resource-exhausted'},{code:'firestore/resource-exhausted'},{code:'DATABASE_QUOTA_EXCEEDED'},new Error('8 RESOURCE_EXHAUSTED: Quota exceeded.')])assert.equal(databaseErrorMessage(error,'other'),DATABASE_QUOTA_MESSAGE);
@@ -111,4 +112,18 @@ test('standalone checklists request categories without broad product or order re
  const demand=syncDemand('/checklists');
  assert.equal(demand.categories,true);
  for(const field of ['products','productExists','orders','users','priceHistory','priceNotices'] as const)assert.equal(demand[field],false,field);
+});
+test('price approvals read the last 90 days of price history, not the whole history',()=>{
+ const h=syncHarness();h.render({...user,role:'CREATOR'},'/catalogue-prices');const history=h.active().find(r=>r.ref==='price_history');
+ assert.ok(history);assert.equal(history.constraints[0].field,'effectiveDate');assert.equal(history.constraints[0].op,'>=');
+ assert.equal(history.constraints[0].value,new Date(Date.now()-90*86400000).toISOString().slice(0,10));assert.equal(h.active().some(r=>r.ref==='products'),false);h.stop();
+});
+test('owner Order history, Accounts checks and Insights do not keep the 45-day order list live',()=>{
+ const owner={...user,role:'CREATOR',allBranches:true};
+ const orderRefs=(h:any)=>h.active().filter((r:any)=>r.ref==='orders'||r.ref==='partition');
+ for(const [path,cases] of [['/orders',false],['/reports',false],['/checks',true]] as const){const h=syncHarness();h.render(owner,path,cases);assert.deepEqual(orderRefs(h),[],path);h.stop();}
+ // Without invoice cases, Delivery checks still lists orders from the live list.
+ const legacy=syncHarness();legacy.render(owner,'/checks',false);assert.ok(orderRefs(legacy).length>0);legacy.stop();
+ // Branch users keep their small live branch list on Order history.
+ const branch=syncHarness();branch.render(user,'/orders');assert.ok(orderRefs(branch).length>0);branch.stop();
 });

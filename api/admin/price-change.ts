@@ -1,3 +1,5 @@
+import {withServerReadLog} from '../../server/read-log-service.ts';
+import {db as readLogDb} from '../firebase-admin.ts';
 import {validCalendarDate} from '../../shared/calendar-date.ts';
 import type {Request,Response} from 'express';
 import {executePriceChangeOperation,PriceOperationError,parseStrictPrice,type AuthContext} from '../../server/price-change-service.ts';
@@ -55,4 +57,4 @@ export async function priceChangeApiHandler(req:Request,res:Response):Promise<vo
   });res.status(200).json(result);
  }catch(e){res.status(e instanceof PriceOperationError?e.status:503).json({error:e instanceof PriceOperationError?e.message:'Price update could not be saved. Please retry.'});}
 }
-export default priceChangeApiHandler;
+export default withServerReadLog('price-change',priceChangeApiHandler,()=>readLogDb);

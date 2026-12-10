@@ -1,3 +1,5 @@
+import {withServerReadLog} from '../../server/read-log-service.ts';
+import {db as readLogDb} from '../firebase-admin.ts';
 import type { VercelRequest,VercelResponse } from '@vercel/node';
 import { getAdmin } from '../firebase-admin.ts';
 import { validateOrderUpdate,OrderAuthorizationError,checkUserActionPermission } from '../../server/order-authorization.ts';
@@ -42,4 +44,4 @@ export function createOrderActionHandler(getServices:()=>OrderActionServices=get
   }catch(error){return res.status(error instanceof OrderAuthorizationError?error.status:503).json({error:error instanceof OrderAuthorizationError?error.message:'The order could not be updated. Try again later.'});}
 }
 }
-export default createOrderActionHandler();
+export default withServerReadLog('order-action',createOrderActionHandler(),()=>readLogDb);

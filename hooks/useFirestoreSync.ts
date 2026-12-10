@@ -11,13 +11,15 @@ import {useSyncRequests} from './syncRequests';
 import {syncDemand} from '../shared/sync-demand';
 import {moduleOpen} from '../shared/workspace-access';
 import {mergeProductSnapshot} from '../shared/product-snapshot';
-import {incomingOrderSupplierIds,outgoingOrderPartitions,orderScopeKey} from '../shared/order-scope.ts';
+import {incomingOrderSupplierIds,outgoingOrderPartitions,orderScopeKey,pagesOrderHistory} from '../shared/order-scope.ts';
 import {subscribeOrderPartitions} from '../utils/orderQueries.ts';
 import {shouldRetainInLiveSync} from '../utils/orderLifecycle';
 import {LIVE_SYNC_DAYS} from '../constants';
 import {addLog} from '../logger';
 import type {User,OrderRecord} from '../types';
 
+/** Price approvals show the last 90 days of price history, not every change ever made. */
+export const PRICE_HISTORY_DAYS=90;
 const handleError=(context:string)=>(error:any)=>{
  reportDatabaseError(error);
  if(error.code!=='unavailable')addLog('error',`Data sync: ${context}: ${error.message}`);
@@ -36,16 +38,17 @@ function useCollection(scope:string,name:string,needed:boolean,apply:(value:any[
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,name,collection(db,name),rows,apply);},[scope,name,needed,apply]);
 }
 // pendingOnly: the Overview only counts pending notices, so it must not read every notice ever made.
-function usePriceCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void,pendingOnly=false){
+// since: only records with effectiveDate on or after that day (price history, 10 Dec 2026: it grows forever).
+function usePriceCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void,pendingOnly=false,since=''){
  useEffect(()=>{
   const user=useAppStore.getState().currentUser;
   if(!scope||!needed||!user||!can(user,'view_prices')){apply([]);return;}
-  const base=pendingOnly?query(collection(db,name),where('status','==','PENDING')):collection(db,name),suffix=pendingOnly?':pending':'';
+  const base=pendingOnly?query(collection(db,name),where('status','==','PENDING')):since?query(collection(db,name),where('effectiveDate','>=',since)):collection(db,name),suffix=pendingOnly?':pending':since?':since:'+since:'';
   const ids=assignedSuppliers(user);if(ids===null)return listen(scope,name+suffix,base,rows,apply);
   const buckets=new Map<string,any[]>();apply([]);
   const stops=ids.map(id=>listen(scope,name+suffix+':'+id,query(base as any,where('supplierId','==',id)),rows,value=>{buckets.set(id,value);apply([...buckets.values()].flat());}));
   return()=>stops.forEach(stop=>stop());
- },[scope,name,needed,apply,pendingOnly]);
+ },[scope,name,needed,apply,pendingOnly,since]);
 }
 function useSetting(scope:string,name:string,needed:boolean,apply:(value:any)=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,'settings/'+name,doc(db,'settings',name),snap=>snap.exists()?snap.data():null,value=>{if(value)apply(value);});},[scope,name,needed,apply]);
@@ -53,7 +56,7 @@ function useSetting(scope:string,name:string,needed:boolean,apply:(value:any)=>v
 const applyPermissions=(value:any)=>{if(value.map)useAppStore.getState().setRolePermissions(value.map);};
 const applyEmail=(value:any)=>{const sanitized={...value};delete sanitized.smtpPass;useAppStore.getState().setEmailConfig(sanitized);};
 
-export function useFirestoreSync(currentUser:User|null,location='*'){
+export function useFirestoreSync(currentUser:User|null,location='*',invoiceCases=false){
  const permissions=useAppStore(s=>s.rolePermissions);
  const demand=syncDemand(location),userScope=orderScopeKey(currentUser)+JSON.stringify(permissions),incomingPage=location.split('?')[0]==='/deliveries';
  const quota=useDatabaseStatus(s=>s.quotaMessage);
@@ -63,6 +66,12 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
  if(incomingPage&&incomingKey==='[]'){demand.orders=false;demand.products=false;}
  // People without the Orders tick never load orders (the database refuses them too).
  if(currentUser&&!moduleOpen(currentUser,'orders')){demand.orders=false;demand.priceNotices=false;}
+ // 10 Dec 2026, to cut database reads: Order history pages its own orders for whole-group users, Accounts invoice checks
+ // read invoices rather than orders, and Insights loads the dates it reports on. None of them needs the 45-day live list.
+ const path=location.split('?')[0];
+ if(currentUser&&path==='/orders'&&pagesOrderHistory(currentUser,can(currentUser,'view_prices')))demand.orders=false;
+ if(currentUser&&path==='/checks'&&invoiceCases&&can(currentUser,'review_invoices')&&can(currentUser,'view_prices'))demand.orders=false;
+ if(path==='/reports')demand.orders=false;
  const actions=useAppStore.getState();
  useCollection(baseScope,'branches',true,actions.setBranches);
  useCollection(baseScope,'suppliers',true,actions.setSuppliers);
@@ -71,7 +80,8 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
  useCollection(baseScope,'roles',demand.roles,actions.setRoles);
  useCollection(baseScope,'departments',demand.departments,actions.setDepartments);
  useCollection(baseScope,'categories',demand.categories,actions.setCategories);
- usePriceCollection(scope,'price_history',demand.priceHistory,actions.setPriceHistory);
+ const historySince=useMemo(()=>new Date(Date.now()-PRICE_HISTORY_DAYS*86400000).toISOString().slice(0,10),[scope]);
+ usePriceCollection(scope,'price_history',demand.priceHistory,actions.setPriceHistory,false,historySince);
  usePriceCollection(scope,'new_item_notices',demand.newItems,actions.setNewItemNotices);
  usePriceCollection(scope,'price_change_notices',demand.priceNotices,actions.setPriceChangeNotices,demand.priceNoticesPendingOnly);
  useSetting(baseScope,'email_config',demand.email,applyEmail);

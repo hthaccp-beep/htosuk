@@ -1,8 +1,10 @@
+import {withServerReadLog} from '../../server/read-log-service.ts';
+import {db as readLogDb} from '../firebase-admin.ts';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdmin } from '../firebase-admin.ts';
 import { runBusinessImport, ImportError } from '../../server/business-import-service.ts';
 
-export default async function handler(req:VercelRequest,res:VercelResponse) {
+async function handler(req:VercelRequest,res:VercelResponse) {
   res.setHeader('Cache-Control','no-store');
   if(req.method!=='POST')return res.status(405).json({error:'Method not allowed.'});
   const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
@@ -21,3 +23,4 @@ export default async function handler(req:VercelRequest,res:VercelResponse) {
     return res.status(500).json({error:'The import could not finish. Previously completed batches are safe; preview and retry to resume.'});
   }
 }
+export default withServerReadLog('import-data',handler,()=>readLogDb);

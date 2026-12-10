@@ -8,6 +8,8 @@ import { ConfirmModal } from '../ConfirmModal';
 import { Modal } from '../Modal';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { checkCategoryIntegrity, type CategoryIntegrityReport } from '../../utils/catalogIntegrity';
+import { readProtectedRecords } from '../../utils/secureRead';
+import { mergeProductSnapshot } from '../../shared/product-snapshot';
 
 export const AdminCategories: React.FC = () => {
   const { categories, suppliers, products, addCategory, updateCategory, deleteCategory, showToast } = useAppStore();
@@ -23,8 +25,22 @@ export const AdminCategories: React.FC = () => {
     reassignTargetId: string;
   } | null>(null);
 
-  const requestDelete = (cat: Category) => {
-    const report = checkCategoryIntegrity(cat.id, products);
+  // The Categories tab no longer loads the whole catalogue (owner, 10 Dec 2026: 1,500 reads per visit).
+  // Only deleting a category needs its products, so they are loaded then: one supplier's, or all for a shared category.
+  const requestDelete = async (cat: Category) => {
+    setIsProcessing(true);
+    let report: CategoryIntegrityReport;
+    try {
+      const loaded = await readProtectedRecords({ resource: 'products', ...(cat.supplierId ? { supplierId: cat.supplierId } : {}) });
+      const state = useAppStore.getState();
+      state.setProducts(cat.supplierId ? mergeProductSnapshot(state.products, loaded, cat.supplierId) : loaded);
+      report = checkCategoryIntegrity(cat.id, useAppStore.getState().products);
+    } catch (err: any) {
+      showToast('error', err?.message || 'The products in this category could not be checked. Please retry.', 'Delete Error');
+      return;
+    } finally {
+      setIsProcessing(false);
+    }
     const otherCategories = categories.filter(c => c.id !== cat.id && c.supplierId === cat.supplierId && c.active);
     setCategoryDeletionModal({
       category: cat,

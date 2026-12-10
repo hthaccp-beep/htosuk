@@ -1,9 +1,10 @@
-import React,{useState} from 'react';
+import React from 'react';
 import type {OrderRecord} from '../../types';
 import type {InvoiceCase} from '../../shared/invoice-case';
 import type {InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
 import {Button,Tag,day,shortId} from './ui';
 import './staff-upload-summary.css';
+import {UPLOAD_PAGE,staffUploadOrders} from './staffUploadOrders';
 
 const labels={RECEIVED:'Received',OUT_OF_STOCK:'Out of stock',MISSING:'Missing',DAMAGED:'Damaged',INCORRECT:'Incorrect',OTHER:'Other'};
 export function StaffReportSummary({record}:{record:Pick<InvoiceCase,'documents'|'receipt'|'lines'>}){
@@ -17,13 +18,12 @@ export function StaffReportSummary({record}:{record:Pick<InvoiceCase,'documents'
  </section>;
 }
 
-export function StaffUploadList({orders,summaries,busy,error,onOpen,onRetry}:{orders:OrderRecord[];summaries:Record<string,InvoiceReceiptSummary>;busy:boolean;error:string;onOpen:(order:OrderRecord)=>void;onRetry:()=>void}){
- const [filter,setFilter]=useState('all');
- const visible=orders.filter(o=>{const s=summaries[o.id];return filter==='all'||!!s&&(filter==='submitted'?s.receipt==='SUBMITTED':s.receipt!=='SUBMITTED');}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
- return <section className="ic-staff-uploads"><div className="ic-staff-upload-heading"><div><h1>Upload & delivery</h1><p>Choose an order, upload the document and tell us what arrived.</p></div><select aria-label="Delivery report filter" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All orders</option><option value="todo">To upload / report</option><option value="submitted">Submitted</option></select></div>
+export function StaffUploadList({orders,summaries,busy,error,onOpen,onRetry,filter,onFilter,page,onPage}:{orders:OrderRecord[];summaries:Record<string,InvoiceReceiptSummary>;busy:boolean;error:string;onOpen:(order:OrderRecord)=>void;onRetry:()=>void;filter:string;onFilter:(filter:string)=>void;page:number;onPage:(page:number)=>void}){
+ const all=staffUploadOrders(orders,summaries,filter),pages=Math.max(1,Math.ceil(all.length/UPLOAD_PAGE)),current=Math.min(page,pages-1),visible=all.slice(current*UPLOAD_PAGE,(current+1)*UPLOAD_PAGE);
+ return <section className="ic-staff-uploads"><div className="ic-staff-upload-heading"><div><h1>Upload & delivery</h1><p>Choose an order, upload the document and tell us what arrived.</p></div><select aria-label="Delivery report filter" value={filter} onChange={e=>{onFilter(e.target.value);onPage(0);}}><option value="all">All orders</option><option value="todo">To upload / report</option><option value="submitted">Submitted</option></select></div>
  {error&&<p role="alert">Upload statuses could not be loaded. <Button variant="secondary" onClick={onRetry}>Retry</Button></p>}
  {busy&&<p role="status">Loading upload statuses…</p>}
  <div className="ic-staff-upload-list">{visible.map(o=>{const s=summaries[o.id],count=s?.documents||0;return <article key={o.id}><div><strong>{o.supplierNameSnapshot}</strong><small>{o.branchNameSnapshot} · {day(o.deliveryDate)} · #{shortId(o.id)}{s?.checkedBy?` · Checked by ${s.checkedBy}`:''}</small><div className="ic-staff-upload-tags"><Tag>{busy?'Loading…':!s?'Status unavailable':count?`${count} document${count===1?'':'s'} saved`:'Not uploaded'}</Tag>{s&&<Tag>{s.receipt==='SUBMITTED'?'Report submitted':s.receipt==='DRAFT'?'Report draft':'Report needed'}</Tag>}</div></div><Button variant="secondary" onClick={()=>onOpen(o)}>{s?.receipt==='SUBMITTED'?'View summary':'Upload / report'}</Button></article>;})}</div>
- {!visible.length&&!busy&&<p>No orders in this view.</p>}<a className="h-button quiet" href="#/orders">Older orders in Order history</a>
+ {!visible.length&&!busy&&<p>No orders in this view.</p>}{pages>1&&<nav className="h-history-pager" aria-label="Upload pages"><Button variant="secondary" disabled={current===0} onClick={()=>onPage(current-1)}>Newer</Button><span role="status">Page {current+1} of {pages}</span><Button variant="secondary" disabled={current>=pages-1} onClick={()=>onPage(current+1)}>Older</Button></nav>}<a className="h-button quiet" href="#/orders">Older orders in Order history</a>
  </section>;
 }
