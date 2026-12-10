@@ -363,3 +363,19 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-cool-timer.is-late,.ks-cool-timer.is-over{color:#b3261e}
 .ks-alert-toggle{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:320px}
 .ks-alert-toggle small{font-size:12px;color:var(--muted);text-align:right}
+/* One page for a whole group on Daily tasks (owner, 10 Dec 2026). */
+.ks-sheet-rows{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.ks-sheet-row{border:1.5px solid #dfe5d6;border-radius:12px;background:#fff;padding:10px 14px}
+.ks-sheet-row.ok{background:#eef3e6;border-color:#9fb48b}.ks-sheet-row.bad{background:#fdf1ef;border-color:#f0c9c2}.ks-sheet-row.done{background:#f6f8f3}
+.ks-sheet-main{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ks-sheet-main strong{display:block;font-size:15px;color:var(--forest,#22381f)}.ks-sheet-main small{display:block;font-size:12px;color:var(--muted)}
+.ks-sheet-input{display:flex;align-items:center;gap:6px;font-weight:600}
+.ks-sheet-input input[type=number]{width:88px;font-size:18px;padding:8px 10px;text-align:right}
+.ks-sheet-input input[type=time]{width:110px;padding:8px}
+.ks-sheet-input .ks-notmade.on{background:#22381f;color:#fff}
+.ks-sheet-done{display:flex;align-items:center;gap:8px}
+.ks-sheet-extras{display:flex;align-items:center;gap:12px;margin-top:8px}.ks-sheet-extras .lf-remark{flex:1;padding:0 4px}
+.ks-sheet-fu{margin-top:8px;padding:8px 10px}.ks-sheet-fu input{width:100%;margin-top:4px}
+.ks-sheet-list{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.ks-sheet-list header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.ks-sheet-list h3{margin:0;font-size:16px}.ks-sheet-list header small{color:var(--muted);flex:1}
+.ks-sheet-extras .h-check{white-space:nowrap}

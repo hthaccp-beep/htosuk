@@ -10,8 +10,14 @@ export const PROCEDURE_STATUS = 'AWAITING_HACCP_APPROVAL' as const;
 export const KITCHEN_PERMISSIONS = ['view_kitchen_safety','record_kitchen_checks','review_kitchen_records','manage_kitchen_safety'] as const;
 export type KitchenPermission = typeof KITCHEN_PERMISSIONS[number];
 
-export type EquipmentKind = 'FRIDGE'|'FREEZER'|'HOT_HOLD'|'DISHWASHER'|'PROBE'|'OTHER';
-export const equipmentKinds: Record<EquipmentKind,string> = {FRIDGE:'Fridge',FREEZER:'Freezer',HOT_HOLD:'Hot holding',DISHWASHER:'Dishwasher or glasswasher',PROBE:'Probe thermometer',OTHER:'Other'};
+export type EquipmentKind = 'FRIDGE'|'FREEZER'|'HOT_HOLD'|'DISHWASHER'|'PROBE'|'PH_METER'|'OTHER';
+export const equipmentKinds: Record<EquipmentKind,string> = {FRIDGE:'Fridge',FREEZER:'Freezer',HOT_HOLD:'Hot holding',DISHWASHER:'Dishwasher or glasswasher',PROBE:'Probe thermometer',PH_METER:'pH meter',OTHER:'Other'};
+/** Measuring tools (probes, pH meters): calibrated, not read on a schedule. */
+export const isMeter = (kind:string) => kind==='PROBE'||kind==='PH_METER';
+/** One rule for AM and PM everywhere (owner, 9 Dec 2026): a check is AM when it starts, or is due, before 12:00. */
+export const periodOfWindow = (from:string, by:string):'AM'|'PM' => (from||by) && (from||by)<'12:00' ? 'AM' : 'PM';
+/** Same food name, ignoring case and spaces, so a cooking record made anywhere ticks the planned item. */
+export const sameFood = (a:string|undefined, b:string|undefined) => !!a && !!b && a.trim().toLowerCase().replace(/\s+/g,' ')===b.trim().toLowerCase().replace(/\s+/g,' ');
 export type AnswerType = 'YES_NO'|'TEXT'|'NUMBER'|'TEMPERATURE';
 export const answerTypes: Record<AnswerType,string> = {YES_NO:'Yes / No',TEXT:'Text',NUMBER:'Number',TEMPERATURE:'Temperature (°C)'};
 export type ChecklistKind = 'OPENING'|'CLOSING'|'CLEANING'|'OTHER';
@@ -315,7 +321,7 @@ export interface Task {
 export const checklistSlot = (id:string) => `c:${id}`;
 export const equipmentSlot = (id:string, check:string) => `e:${id}:${check}`;
 const windowText = (from:string, by:string) => from&&by?`${from}–${by}`:by?`by ${by}`:from?`from ${from}`:'Any time';
-const periodOf = (from:string, by:string):TaskPeriod => (from||by) && (from||by)<AM_UNTIL ? 'AM' : 'PM';
+const periodOf = (from:string, by:string):TaskPeriod => periodOfWindow(from,by);
 const isLongSchedule = (s:Schedule) => s.frequency==='WEEKLY'||s.frequency==='MONTHLY';
 /** The last day a weekly or monthly task set for `from` can still be done: up to CARRY_DAYS later, and never on or after its next set day. */
 export function carryEnd(c:{schedule:Schedule}, from:string):string {
@@ -398,32 +404,46 @@ export function buildTasks(date:string, nowIso:string, checklists:Checklist[], e
         status,recordId:done?.id||'',exception:!!done?.exception,departmentId:u.departmentId,period:u.schedule.frequency as TaskPeriod,carriedFrom:from,carryDay:k});
     }
   }
-  for (const e of equipment.filter(e=>e.active && e.kind!=='PROBE')) {
+  for (const e of equipment.filter(e=>e.active && !isMeter(e.kind))) {
     const taken = new Set<string>();
+    const slots = new Set(e.checks.map(c=>equipmentSlot(e.id,c.name)));
+    // A reading saved without one of this unit's current check slots (from "Record something not on the list", or under an old check name).
+    const loose = (r:KitchenRecord) => !r.slot || !slots.has(r.slot);
+    const mine = () => current.filter(r=>r.type==='TEMPERATURE' && r.equipment?.id===e.id && !taken.has(r.id)).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+    const found = new Map<string,KitchenRecord>();
+    // 1 the check's own slot, 2 a loose reading inside its window, 3 (owner, 9 Dec 2026) a loose reading any time in the same AM or PM part of the day.
+    const passes:((check:DueWindow,r:KitchenRecord)=>boolean)[] = [
+      (check,r)=>r.slot===equipmentSlot(e.id,check.name),
+      (check,r)=>{ const t=londonTime(r.observedAt); return loose(r)&&(!check.dueFrom||t>=check.dueFrom)&&(!check.dueBy||t<=check.dueBy); },
+      (check,r)=>loose(r)&&periodOfWindow(londonTime(r.observedAt),'')===periodOfWindow(check.dueFrom,check.dueBy)];
+    for (const pass of passes) for (const check of e.checks) {
+      if (found.has(check.name)) continue;
+      const r = mine().find(r=>pass(check,r));
+      if (r) { found.set(check.name,r); taken.add(r.id); }
+    }
     for (const check of e.checks) {
-      const slot = equipmentSlot(e.id,check.name);
-      const inWindow = (r:KitchenRecord) => { const t=londonTime(r.observedAt); return (!check.dueFrom||t>=check.dueFrom)&&(!check.dueBy||t<=check.dueBy); };
-      const mine = current.filter(r=>r.type==='TEMPERATURE' && r.equipment?.id===e.id && !taken.has(r.id));
-      const done = mine.find(r=>r.slot===slot) || mine.find(r=>!r.slot && inWindow(r));
-      if (done) taken.add(done.id);
+      const slot = equipmentSlot(e.id,check.name), done = found.get(check.name);
       tasks.push({slot,kind:'TEMPERATURE',title:`${e.name} · ${check.name}`,window:windowText(check.dueFrom,check.dueBy),dueFrom:check.dueFrom,dueBy:check.dueBy,responsibleRole:e.responsibleRole,
         status:taskStatus(date,check,nowIso,done?.observedAt,closeAt),recordId:done?.id||'',exception:!!done?.exception,equipmentId:e.id,departmentId:e.departmentId||'',period:periodOf(check.dueFrom,check.dueBy)});
     }
   }
   // Today's cooking (owner, 9 Dec 2026): every planned item is due by closing; not recorded by then = missed.
-  const wd = weekdayOfDate(date), byClose = {dueFrom:'',dueBy:''};
+  const wd = weekdayOfDate(date), byClose = {dueFrom:'',dueBy:''}, cookUsed = new Set<string>();
   for (const p of plans.filter(p=>p.active && p.use==='COOKING')) {
-    const mine = current.filter(r=>r.type==='PROCESS' && (r.slot||'').startsWith(`k:${p.id}:`)).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
+    // Records saved from this plan's rows, plus (owner, 9 Dec 2026) the same kind of record saved anywhere else that day without a plan row.
+    const mine = current.filter(r=>r.type==='PROCESS' && ((r.slot||'').startsWith(`k:${p.id}:`) || r.process?.kind===p.kind && !(r.slot||'').startsWith('k:') && !cookUsed.has(r.id))).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
     const base = {kind:'PROCESS' as const,planId:p.id,processKind:p.kind,window:closeAt?`By closing (${closeAt})`:'By the end of the day',dueFrom:'',dueBy:'',responsibleRole:'',departmentId:p.departmentId||'',period:'COOKING' as TaskPeriod};
     if (p.freeDays.includes(wd)) {
-      const slot = freeSlot(p.id), recs = mine.filter(r=>r.slot===slot&&!r.process?.notMade), need = Math.max(1,p.freeMin||FREE_MIN_DEFAULT);
+      const slot = freeSlot(p.id), recs = mine.filter(r=>(r.slot===slot||!(r.slot||'').startsWith('k:'))&&!r.process?.notMade), need = Math.max(1,p.freeMin||FREE_MIN_DEFAULT);
+      recs.forEach(r=>cookUsed.add(r.id));
       const enough = recs.length>=need ? recs[need-1] : undefined;
       tasks.push({...base,slot,title:`${p.name}: staff choose (at least ${need})`,status:taskStatus(date,byClose,nowIso,enough?.observedAt,closeAt),
         recordId:enough?.id||'',exception:recs.some(r=>r.exception),progress:{done:recs.length,need}});
       continue;
     }
     for (const item of p.items.filter(i=>i.weekdays.includes(wd))) {
-      const slot = cookSlot(p.id,item.id), done = mine.find(r=>r.slot===slot);
+      const slot = cookSlot(p.id,item.id), done = mine.find(r=>r.slot===slot) || mine.find(r=>!(r.slot||'').startsWith('k:') && !cookUsed.has(r.id) && sameFood(r.process?.product,item.name));
+      if (done) cookUsed.add(done.id);
       tasks.push({...base,slot,title:item.name,window:`${p.name} · ${base.window}`,product:item.name,status:taskStatus(date,byClose,nowIso,done?.observedAt,closeAt),
         recordId:done?.id||'',exception:!!done?.exception,...(done?.process?.notMade?{notMade:done.process.notMade}:{})});
     }
@@ -460,4 +480,34 @@ export function coolingTimer(batch:Pick<CoolingBatch,'startedAt'|'steps'>, now:D
   const mins = (t:number)=>Math.floor((t-at)/60000);
   return {nextAt:new Date(next).toISOString(),deadlineAt:new Date(deadline).toISOString(),final:next===deadline,
     minsToNext:mins(next),minsToDeadline:mins(deadline),late:at>next,overTime:at>deadline};
+}
+
+/**
+ * Daily tasks in groups (owner, 10 Dec 2026): one row per department and category, opening one page where every item
+ * is filled in and saved together. Fridges and freezers, each checklist kind, and each cooking method are groups.
+ * Rice pH and free-choice cooking days keep their own row, because each has its own form.
+ */
+export type TaskGroupKind = 'EQUIPMENT'|'CHECKLISTS'|'COOKING'|'SINGLE';
+export interface TaskGroup {key:string;kind:TaskGroupKind;departmentId:string;label:string;tasks:Task[]}
+const groupOrder = ['EQUIPMENT','OPENING','CLEANING','OTHER','CLOSING','COOKING','SINGLE'];
+export function groupTasks(tasks:Task[], kindOf:(checklistId:string)=>ChecklistKind|undefined, deptOrder:string[]=[]):TaskGroup[] {
+  const groups = new Map<string,TaskGroup&{rank:number}>();
+  for (const t of tasks) {
+    let kind:TaskGroupKind, sub:string, label:string;
+    if (t.kind==='TEMPERATURE') { kind='EQUIPMENT'; sub='EQUIPMENT'; label='Fridges, freezers and equipment'; }
+    else if (t.kind==='CHECKLIST') { const k = (t.checklistId&&kindOf(t.checklistId))||'OTHER'; kind='CHECKLISTS'; sub=k; label=checklistKinds[k]; }
+    else if (t.product && t.planId && t.processKind) { kind='COOKING'; sub='COOKING'; label=processKinds[t.processKind]; }
+    else { kind='SINGLE'; sub='SINGLE'; label=t.title; }
+    const key = kind==='SINGLE' ? `single:${t.slot}` : `${t.departmentId}|${sub}|${kind==='COOKING'?t.planId:''}`;
+    const d = deptOrder.indexOf(t.departmentId);
+    const rank = (d<0?deptOrder.length:d)*100 + groupOrder.indexOf(sub);
+    const g = groups.get(key) || {key,kind,departmentId:t.departmentId,label,tasks:[],rank};
+    g.tasks.push(t); groups.set(key,g);
+  }
+  return [...groups.values()].sort((a,b)=>a.rank-b.rank).map(({rank:_r,...g})=>g);
+}
+/** One status for a group: the worst open status first, then done. */
+export function groupStatus(tasks:Task[]):TaskStatus {
+  for (const s of ['OVERDUE','MISSED','DUE','UPCOMING','FUTURE','DONE_LATE'] as TaskStatus[]) if (tasks.some(t=>t.status===s)) return s;
+  return 'DONE';
 }

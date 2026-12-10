@@ -26,10 +26,13 @@ test('people with several workspaces see the picker in a fixed order', () => {
 
 test('workspace names and kitchen sections stay as agreed', () => {
   assert.deepEqual(Object.values(WORKSPACES).map(w => w.name), ['HTOS Orders','HTOS HACCP','HTOS Menu']);
-  // Leafe's order: routines first, starting with Getting started (owner, 5 Dec 2026).
-  assert.deepEqual(KITCHEN_SECTIONS.map(s => s.id), ['start','today','cooking','cooling','checklists','record','forms','deliveries','allergens','waste','scores','records','actions','documents','setup','eho','pack','manual','overview']);
+  // One flow (owner, 9 Dec 2026): Daily tasks is the only staff page in the menu; HACCP setup is the one setup page.
+  assert.deepEqual(KITCHEN_SECTIONS.filter(s => !s.hidden).map(s => s.id), ['today','allergens','waste','scores','records','actions','documents','setup','eho','pack','manual','overview']);
+  // The older pages still open from old links, so nothing breaks.
+  assert.deepEqual(KITCHEN_SECTIONS.filter(s => s.hidden).map(s => s.id), ['start','cooking','cooling','checklists','record','forms','deliveries']);
+  assert.equal(KITCHEN_SECTIONS.find(s => s.id === 'setup')?.label, 'HACCP setup');
   assert.deepEqual([...new Set(KITCHEN_SECTIONS.map(s => s.group))], ['routines','intelligence','manager']);
-  assert.deepEqual(KITCHEN_SECTIONS.filter(s => !s.online).map(s => s.id), ['today','cooking','checklists','record','forms'], 'only the routines, Cooking, Checklists, More routines and HACCP forms work offline');
+  assert.deepEqual(KITCHEN_SECTIONS.filter(s => !s.online && !s.hidden).map(s => s.id), ['today'], 'Daily tasks works offline');
 });
 
 test('remembering the last workspace never throws without browser storage', () => {

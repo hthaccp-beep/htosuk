@@ -60,8 +60,13 @@ async function seed(){
   const at = (t:string) => `2026-12-02T${t}:00.000Z`;
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'walkin',departmentId:'dept_kitchen',branchId:'b1',name:'Walk-in fridge',kind:'FRIDGE',location:'Back kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'},{name:'Afternoon',dueFrom:'14:00',dueBy:'17:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'freezer',departmentId:'dept_kitchen',branchId:'b1',name:'Chest freezer',kind:'FREEZER',location:'Store room',draftMin:null,draftMax:-15,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'11:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'kf1',departmentId:'dept_kitchen',branchId:'b1',name:'Kitchen_Fridge01',kind:'FRIDGE',location:'Line',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'AM',dueFrom:'08:00',dueBy:'11:00'},{name:'PM',dueFrom:'17:00',dueBy:'20:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'kf2',departmentId:'dept_kitchen',branchId:'b1',name:'Kitchen_Fridge02',kind:'FRIDGE',location:'Line',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'AM',dueFrom:'08:00',dueBy:'11:00'},{name:'PM',dueFrom:'17:00',dueBy:'20:00'}]}});
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'kf3',departmentId:'dept_kitchen',branchId:'b1',name:'Kitchen_Fridge03',kind:'FRIDGE',location:'Line',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'AM',dueFrom:'08:00',dueBy:'11:00'},{name:'PM',dueFrom:'17:00',dueBy:'20:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'sushi',departmentId:'dept_sushi',branchId:'b1',name:'Sushi counter fridge',kind:'FRIDGE',location:'Front counter',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'10:00',dueBy:'12:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'probe1',branchId:'b1',name:'Probe 1',kind:'PROBE',location:'Pass'}});
+  // One-flow change (9 Dec 2026): a pH meter is equipment too, and a second copy of the opening checks shows in the tidy-up list.
+  await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'phm1',departmentId:'dept_sushi',branchId:'b1',name:'Sushi pH meter',kind:'PH_METER',location:'Sushi counter'}});
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'opening',departmentId:'dept_kitchen',name:'Opening checks',kind:'OPENING',templateKey:'opening',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'10:00',responsibleRole:'MANAGER'},items:[
     {id:'o1',section:'Kitchen',label:'Hand wash basins stocked with soap and paper towels',answer:'YES_NO'},
     {id:'o2',section:'Kitchen',label:'Work surfaces clean and sanitised',answer:'YES_NO'},
@@ -70,6 +75,7 @@ async function seed(){
     {id:'o5',section:'Pests',label:'Any sign of pests?',answer:'YES_NO',expected:'NO'}]}});
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'closing',name:'Closing checks',kind:'CLOSING',branchIds:['b1'],schedule:{frequency:'DAILY',dueFrom:'21:00',dueBy:'23:30',responsibleRole:'MANAGER'},items:[
     {id:'c1',section:'',label:'All food covered, labelled and dated',answer:'YES_NO'},{id:'c2',section:'',label:'Bins emptied',answer:'YES_NO'}]}});
+  for (const id of ['opening2','opening3']) await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id,name:id==='opening2'?'Opening and pest checks':'Morning opening',kind:'OPENING',templateKey:'opening',branchIds:['b2'],schedule:{frequency:'DAILY',dueFrom:'07:00',dueBy:'11:00',responsibleRole:''},items:[{id:'x1',section:'Staff',label:'Handwashing on arrival checked',answer:'YES_NO'}]}});
   await call({action:'ks-checklist-save',expectedVersion:0,checklist:{id:'deep',departmentId:'dept_kitchen',name:'Kitchen deep clean',kind:'CLEANING',branchIds:['b1'],schedule:{frequency:'WEEKLY',weekdays:[3],dueFrom:'15:00',dueBy:'18:00',responsibleRole:'STAFF'},items:[{id:'d1',section:'',label:'Extraction hood filters cleaned',answer:'YES_NO'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'dish1',branchId:'b1',name:'Dishwasher',kind:'DISHWASHER',location:'Wash-up',draftMin:82,draftMax:null,responsibleRole:'STAFF',checks:[{name:'Lunch',dueFrom:'11:00',dueBy:'13:00'}]}});
   await call({action:'ks-equipment-save',expectedVersion:0,equipment:{id:'b2fridge',branchId:'b2',name:'Prep fridge',kind:'FRIDGE',location:'Kitchen',draftMin:0,draftMax:5,responsibleRole:'STAFF',checks:[{name:'Morning',dueFrom:'08:00',dueBy:'10:00'}]}});
@@ -160,8 +166,8 @@ function PreviewShell(){
   return <div className="h-app is-nav-expanded" style={{display:"flex",minHeight:"100vh"}}>
     {!phone&&<aside className="h-sidebar" style={{position:'sticky',top:0,height:'100vh',width:236,flex:'none',background:'#22381f',padding:'18px 14px',overflow:'auto',boxSizing:'border-box'}}>
       <div style={{color:'#fff',fontWeight:700,fontSize:18,margin:'4px 8px 10px'}}>HTOS</div>
-      <div className="h-workspace-label" style={{fontSize:11,padding:'8px 8px 0'}}>HTOS KITCHEN SAFETY</div>
-      <nav className="ws-kitchen" style={{display:'grid'}}>{KITCHEN_SECTIONS.map((t,i)=><React.Fragment key={t.id}>{t.group!==KITCHEN_SECTIONS[i-1]?.group&&<div className="h-nav-group">{KITCHEN_GROUPS[t.group]}</div>}
+      <div className="h-workspace-label" style={{fontSize:11,padding:'8px 8px 0'}}>HTOS HACCP</div>
+      <nav className="ws-kitchen" style={{display:'grid'}}>{KITCHEN_SECTIONS.filter(t=>!t.hidden).map((t,i,list)=><React.Fragment key={t.id}>{t.group!==list[i-1]?.group&&<div className="h-nav-group">{KITCHEN_GROUPS[t.group]}</div>}
         <a href={'#/?branch=b1&tab='+t.id} className={tab===t.id?'active':''} style={{display:'block',padding:'9px 12px',fontSize:13,textDecoration:'none'}}>{t.label}</a></React.Fragment>)}</nav>
     </aside>}
     <main className="h-content" style={{flex:1,minWidth:0,maxWidth:1180,margin:'0 auto',padding:phone?12:'24px 32px',boxSizing:'border-box'}}><KitchenSafety/></main>

@@ -11,7 +11,7 @@ import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {DELIVERY_TEMPERATURE_ACTIONS,deliveryTemperatureUser} from '../shared/workspace-access.ts';
 import {FORM_GROUPS,
-  PROCEDURE_STATUS, answerException, buildTasks, CARRY_DAYS, branchClosed, branchDay, closingTime, type BranchDay, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
+  PROCEDURE_STATUS, answerException, buildTasks, isMeter, CARRY_DAYS, branchClosed, branchDay, closingTime, type BranchDay, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
   processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
   type Answer, type Checklist, type ChecklistItem, type CorrectiveAction, type DeliveryLimits, type DeliveryLine, type DueWindow, type Equipment,
   type KitchenRecord, type Review, type Schedule, type Storage, type ProcessPlan, type PlanItem, type ProcessKind, type PhotoRule, type DeliveryCondition, photoNeed, photoRuleLabels, deliveryConditions, COOK_KINDS, ROUTINE_KINDS, FREE_MIN_DEFAULT,
@@ -267,7 +267,7 @@ async function saveRecord(ctx:Ctx, body:any) {
   if (input.type==='TEMPERATURE') {
     const equipmentId = ksId(input.equipmentId,'Equipment');
     const eq = (await ctx.tx.get(ctx.db.doc(`${C.equipment}/${equipmentId}`))).data() as Equipment|undefined;
-    if (!eq || eq.branchId!==branchId || !eq.active || eq.kind==='PROBE') throw new KitchenError('Choose active equipment at this branch.',404);
+    if (!eq || eq.branchId!==branchId || !eq.active || isMeter(eq.kind)) throw new KitchenError('Choose active equipment at this branch.',404);
     const correction = await correctionTarget(ctx,input,branchId,'TEMPERATURE');
     const value = reading(input.reading);
     // What was measured (air, food or setpoint). Optional so checks saved offline by an older screen still upload.
@@ -882,10 +882,10 @@ async function saveEquipment(ctx:Ctx, body:any) {
   const {branchId} = await branchFor(ctx,input.branchId);
   if (current && current.branchId!==branchId) throw new KitchenError('Equipment cannot move between branches. Add it at the new branch instead.');
   const kind = oneOf(input.kind,equipmentKinds,'equipment type');
-  const draftMin = kind==='PROBE'?null:optionalNumber(input.draftMin,'Draft minimum'), draftMax = kind==='PROBE'?null:optionalNumber(input.draftMax,'Draft maximum');
+  const draftMin = isMeter(kind)?null:optionalNumber(input.draftMin,'Draft minimum'), draftMax = isMeter(kind)?null:optionalNumber(input.draftMax,'Draft maximum');
   if (draftMin!=null && draftMax!=null && draftMin>draftMax) throw new KitchenError('A draft minimum cannot be above its maximum.');
   const next:Equipment = {id,branchId,name:text(input.name,'Name',80,true),kind,location:text(input.location,'Location',80),active:input.active!==false,
-    draftMin,draftMax,checks:kind==='PROBE'?[]:validWindows(input.checks||[]),responsibleRole:text(input.responsibleRole,'Responsible role',40),
+    draftMin,draftMax,checks:isMeter(kind)?[]:validWindows(input.checks||[]),responsibleRole:text(input.responsibleRole,'Responsible role',40),
     departmentId:await departmentId(ctx,input.departmentId),
     version:(current?.version||0)+1,updatedAt:ctx.now,updatedBy:ctx.uid,updatedByName:ctx.name};
   audit(ctx,current?'KS_EQUIPMENT_UPDATED':'KS_EQUIPMENT_ADDED',id,branchId,{name:next.name,version:next.version,draftMin,draftMax});
