@@ -12,7 +12,7 @@ const branch:any={id:'branch',name:'Ordering branch',active:true,email:'branch@e
 const warehouse:any={id:'warehouse',name:'Warehouse',active:true,actsAsSupplier:true};
 const user:any={id:'user',displayName:'Tester',active:true,role:'STAFF',branchId:'branch'};
 const item:any={productId:'rice',productNameSnapshot:'Rice',caseQty:1,packQty:0,casePriceSnapshot:10,packPriceSnapshot:2,vatRate:0};
-const order:any={id:'order',branchId:'branch',supplierId:'supplier',orderedByUserId:'user',createdAt:now.toISOString(),status:'PLACED',deliveryDate:'2026-10-14',items:[item],manualItems:[],comments:''};
+const order:any={id:'order',branchId:'branch',supplierId:'supplier',orderedByUserId:'user',createdAt:now.toISOString(),status:'PLACED',orderedByEnteredName:'Tester',deliveryDate:'2026-10-14',items:[item],manualItems:[],comments:''};
 function database(extra:Record<string,any>={}){
  const data:Record<string,any>={'users/user':user,'branches/branch':branch,'branches/warehouse':warehouse,'suppliers/supplier':supplier,'products/rice':{id:'rice',name:'Rice',supplierId:'supplier',active:true,casePrice:10,packPrice:2},...extra};
  let writes=0;
@@ -62,7 +62,7 @@ test('draft save remains allowed below minimum and recalculates on placement',as
  const db=database({'suppliers/supplier':{...supplier,minimumOrderAmount:50}});
  const first=await saveOrderEntry(db,'user',{mode:'create',order:{...order,status:'DRAFT'}},now);
  db.data['suppliers/supplier'].minimumOrderAmount=60;
- const placed=await saveOrderEntry(db,'user',{mode:'edit',expectedRevision:1,order:{...first.order,status:'PLACED'}},now);
+ const placed=await saveOrderEntry(db,'user',{mode:'edit',expectedRevision:1,order:{...first.order,status:'PLACED',orderedByEnteredName:'Tester'}},now);
  assert.equal(placed.order.minimumOrderCheck.shortfall,50);assert.equal(placed.order.status,'PLACED');
 });
 test('server rejects day eight without writing any order',async()=>{
@@ -83,7 +83,7 @@ test('draft edit preserves original identity and rejects stale concurrent saves'
  const db=database();const draft={...order,status:'DRAFT'};await saveOrderEntry(db,'user',{mode:'create',order:draft},now);
  const original=db.data['orders/order'];
  await assert.rejects(saveOrderEntry(db,'user',{mode:'edit',expectedRevision:0,order:{...original,comments:'edited'}},now),/changed/);
- const result=await saveOrderEntry(db,'user',{mode:'edit',expectedRevision:1,order:{...original,status:'PLACED'}},now);
+ const result=await saveOrderEntry(db,'user',{mode:'edit',expectedRevision:1,order:{...original,status:'PLACED',orderedByEnteredName:'Tester'}},now);
  assert.equal(result.order.createdAt,original.createdAt);assert.equal(result.order.status,'PLACED');
 });
 test('server dispatch allows unassigned owner and preserves branch restrictions for other roles',async()=>{

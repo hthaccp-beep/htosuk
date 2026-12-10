@@ -21,7 +21,7 @@ function database(){
 
 test('placing an order saves who sent it from their own login',async()=>{
  const db=database();
- await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED'}},now);
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED',orderedByEnteredName:'Ken'}},now);
  const saved=db.data['orders/order'];
  assert.equal(saved.sentByUserId,'staff');assert.equal(saved.sentByNameSnapshot,'Ken');assert.equal(saved.sentAt,now.toISOString());
  assert.equal(orderedByText(saved),'Ken');
@@ -31,11 +31,12 @@ test('a draft keeps no sender; a manager sending it is shown beside the creator'
  const db=database();
  await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'DRAFT'}},now);
  assert.equal(db.data['orders/order'].sentByUserId,undefined);
- await saveOrderEntry(db,'manager',{mode:'edit',expectedRevision:1,order:{...base,status:'PLACED'}},now);
+ await saveOrderEntry(db,'manager',{mode:'edit',expectedRevision:1,order:{...base,status:'PLACED',orderedByEnteredName:'Mei'}},now);
  const saved=db.data['orders/order'];
  assert.equal(saved.orderedByNameSnapshot,'Ken');assert.equal(saved.sentByNameSnapshot,'Mei');
  assert.deepEqual(orderPeople(saved),{createdBy:'Ken',sentBy:'Mei'});
- assert.equal(orderedByText(saved),'Ken (sent by Mei)');
+ assert.equal(orderedByText({...saved,orderedByEnteredName:undefined}),'Ken (sent by Mei)','orders from before 9.65');
+ assert.deepEqual(orderOwner(saved),{name:'Mei',typed:true,signedInAs:'',startedBy:'Ken'});
  assert.equal(orderWithoutPrices(saved).sentByNameSnapshot,'Mei','staff without price access still see who sent it');
 });
 
@@ -63,7 +64,7 @@ test('the name typed on Review order is saved and shown as Ordered by',async()=>
  assert.equal(orderWithoutPrices(saved).orderedByEnteredName,'Kenny Lee');
 });
 
-test('typed name: too long is refused, drafts ignore it, older apps still place orders',async()=>{
+test('typed name: too long is refused, drafts ignore it, sending without a name is refused',async()=>{
  const db=database();
  await assert.rejects(saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED',orderedByEnteredName:'x'.repeat(81)}},now),/at most 80/);
  await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'DRAFT',orderedByEnteredName:'Ken'}},now);
@@ -71,6 +72,15 @@ test('typed name: too long is refused, drafts ignore it, older apps still place 
  await saveOrderEntry(db,'manager',{mode:'edit',expectedRevision:1,order:{...base,status:'PLACED',orderedByEnteredName:'mei'}},now);
  assert.deepEqual(orderOwner(db.data['orders/order']),{name:'mei',typed:true,signedInAs:'',startedBy:'Ken'});
  const other=database();
- await saveOrderEntry(other,'staff',{mode:'create',order:{...base,status:'PLACED'}},now);
- assert.equal(orderedByText(other.data['orders/order']),'Ken');
+ for(const name of [undefined,'','   ',42]) await assert.rejects(saveOrderEntry(other,'staff',{mode:'create',order:{...base,status:'PLACED',orderedByEnteredName:name}},now),/Type your name/);
+ assert.equal(other.data['orders/order'],undefined,'nothing is saved or sent without a name');
+});
+
+test('only an offline order queued before 9.65 may arrive without a typed name',async()=>{
+ const later=new Date('2026-12-11T09:00:00Z');
+ const db=database();
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED',deliveryDate:'2026-12-14'},offline:{queuedAt:'2026-12-10T12:00:00Z'}},later);
+ assert.equal(orderedByText(db.data['orders/order']),'Ken');
+ const after=database();
+ await assert.rejects(saveOrderEntry(after,'staff',{mode:'create',order:{...base,status:'PLACED',deliveryDate:'2026-12-14'},offline:{queuedAt:'2026-12-10T15:00:00Z'}},later),/Type your name/);
 });
