@@ -135,6 +135,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   return <div className={`h-composer h-composer-compact ${step>0?'is-building':''}`}>
     {leave.dialog}
     <Heading eyebrow="ORDERING" title="Place order"/>
+    {!saved&&step<2&&<OrderSteps at={step===0?0:1} items={items.length}/>}
     {step<2&&action.feedback}
     {sourceId&&!source&&<div className="h-notice">The source order is loading or outside the current history range. Open it from Order history after loading its date range.</div>}
     {step===0&&!saved&&<section className="h-start-placeholder"><h2>Start with your order details</h2><p>Choose the branch, supplier and delivery date, then add products.</p><Button disabled={!!sourceId&&!loaded} onClick={()=>setDetailsOpen(true)}>Start your order <ArrowRight size={16}/></Button></section>}
@@ -144,7 +145,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
         <div><small>Supplier</small><strong>{supplier?.name||'Supplier unavailable'}</strong></div>
         <div><small>Delivery date</small><strong>{withDeliverySlot(day(date),slot,true)}</strong><CutoffCountdownNote supplier={supplier} branchId={branchId} date={date} slot={slot}/></div>
         <div className="h-order-details-actions">
-        <Button variant="secondary" onClick={()=>{setStep(1);setDetailsOpen(true);}}><span className="h-desktop-edit-label">Change details</span><span className="h-phone-edit-label">Edit</span></Button>
+        <Button variant="secondary" onClick={()=>{setStep(1);setDetailsOpen(true);}}><span className="h-desktop-edit-label">Change details</span><span className="h-phone-edit-label">Change details</span></Button>
         </div>
       </section>
       <div className="h-order-catalogue"><section className="h-panel" aria-label="Choose products"><ProductPicker products={visible} checklistProducts={eligibleProducts} categories={categories} search={search} setSearch={setSearch} category={category} setCategory={setCategory} items={items} manual={manual} setManual={setManual} qty={qty}/></section>
@@ -153,6 +154,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     </>}
     {detailsOpen&&!saved&&(!sourceId||loaded)&&<OrderDetailsDialog current={currentDetails} items={items} manual={manual} editing={editing} started={step>0} onClose={()=>setDetailsOpen(false)} onConfirm={confirmDetails}/>}
       {step>=2&&<Modal title={step===5?'Pending (offline) · not sent yet':step===2?'Review order':step===3?'Review email':action.busy?'Sending your order…':action.error?'Order saved · email needs attention':'Order placed'} onClose={closeReview} wide className="h-order-review">
+        {(step===2||step===3)&&<OrderSteps at={step}/>}
         {step===5&&pending&&<><p className="h-notice">No internet, so HTOS has kept this order on this phone. It has <strong>not</strong> gone to {pending.order.supplierNameSnapshot}. Send it another way now. When the internet is back, HTOS records it in the order book and never sends it twice.</p><SendAnotherWay pending={pending} onMarked={()=>navigate('/new-order',{replace:true})}/></>}
         {step===2&&!online&&<p className="h-notice error">You’re offline. Confirming keeps this order on this phone as Pending (offline), then you send it by text, phone, print, WhatsApp or email.</p>}
         {step<4&&<>{meta}<BasketTotal check={minimumCheck} showPrices={showPrices}/>{step===2?<><p className="h-notice">Please check every item and quantity, and confirm the correct branch, supplier and delivery date.</p><BasketContents showPrices={showPrices} items={items} manual={manual} products={store.products} removeItem={id=>{setItems(rows=>rows.filter(i=>i.productId!==id));if(checked)setUntickNote(true);setChecked(false);}} removeManual={id=>{setManual(rows=>rows.filter(i=>i.id!==id));if(checked)setUntickNote(true);setChecked(false);}}/><Field label="Your name (required)" hint="Managers see it as Ordered by in Order history. It is not sent to the supplier."><input ref={nameRef} value={staffName} required maxLength={80} autoComplete="name" onChange={e=>{setStaffName(e.target.value);if(action.error)action.setError('');}} placeholder="Type your name"/></Field><Field label="Note to supplier" hint="Optional. Included in the order email and purchase order."><textarea value={notes} maxLength={3000} onChange={e=>setNotes(e.target.value)} rows={2} placeholder="Add delivery instructions or a message for the supplier"/></Field><label className="h-order-confirm-check"><input ref={tickRef} type="checkbox" checked={checked} onChange={e=>{setChecked(e.target.checked);setUntickNote(false);if(action.error)action.setError('');}}/><span>I have checked the items, quantities, ordering branch, supplier and delivery date.</span></label>{untickNote&&<p className="h-order-ready todo" role="status">An item was removed, so tick the box again.</p>}</>:<><p className="h-notice">{items.length+manual.length} items checked. Send order will save this order and email the purchase order PDF to these recipients.</p><p className="h-notice"><strong>Ordered by:</strong> {staffName.trim()} <span className="h-muted">· for Order history only, not shown to the supplier</span></p>{notes&&<div className="h-notice"><strong>Note to supplier</strong><p className="h-supplier-note-preview">{notes}</p></div>}{route?<EmailRouting route={route}/>:action.busy?<p role="status">Checking saved email recipients…</p>:<p>Email routing could not be loaded. Go back and try again, or save a draft.</p>}</>}</>}
@@ -213,6 +215,11 @@ export function ReceiveOrder({order,onClose}:{order:OrderRecord;onClose:()=>void
 }
 
 /** Under the Review order tick: what is still missing, or that the order is ready (flow study 9.75). */
+const ORDER_STEPS=['Details','Products','Review','Send'];
+/** Shows where the person is in placing an order and what comes next. */
+function OrderSteps({at,items}:{at:number;items?:number}){
+  const next=at===0?'Next: choose branch, supplier and delivery date.':at===1?(items?'Next: tap Review order at the bottom.':'Next: add products with + or type a quantity.'):at===2?'Next: type your name, tick the box, then Review email.':at===3?'Next: check the email, then Send order.':'';
+  return <div className="h-order-steps" aria-label={`Step ${Math.min(at,3)+1} of 4`}><ol>{ORDER_STEPS.map((l,i)=><li key={l} className={i<at?'done':i===at?'now':''} aria-current={i===at?'step':undefined}><span>{i<at?<Check size={13} aria-hidden/>:i+1}</span>{l}</li>)}</ol>{next&&<p>{next}</p>}</div>;}
 function ReadyLine({missing,next,tried}:{missing:string[];next:string;tried:boolean}){
   return missing.length
     ?<p className={`h-order-ready todo${tried?' tried':''}`} role="status">Still to do: {missing.join(' · ')}</p>

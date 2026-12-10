@@ -36,7 +36,7 @@ export const AdminCategories: React.FC = () => {
       state.setProducts(cat.supplierId ? mergeProductSnapshot(state.products, loaded, cat.supplierId) : loaded);
       report = checkCategoryIntegrity(cat.id, useAppStore.getState().products);
     } catch (err: any) {
-      showToast('error', err?.message || 'The products in this category could not be checked. Please retry.', 'Delete Error');
+      showToast('error', err?.message || 'The products in this category could not be checked. Please retry.', 'Delete error');
       return;
     } finally {
       setIsProcessing(false);
@@ -53,16 +53,16 @@ export const AdminCategories: React.FC = () => {
     if (!categoryDeletionModal) return;
     const { category, reassignTargetId } = categoryDeletionModal;
     if (!reassignTargetId) {
-      showToast('error', 'Please select a replacement category.', 'Validation Error');
+      showToast('error', 'Please select a replacement category.', 'Validation error');
       return;
     }
     setIsProcessing(true);
     try {
       await deleteCategory(category.id, { reassignProductsToCategoryId: reassignTargetId });
-      showToast('success', `Category "${category.name}" deleted and products reassigned.`, 'Category Deleted');
+      showToast('success', `Category "${category.name}" deleted and products reassigned.`, 'Category deleted');
       setCategoryDeletionModal(null);
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to delete category', 'Delete Error');
+      showToast('error', err.message || 'Failed to delete category', 'Delete error');
     } finally {
       setIsProcessing(false);
     }
@@ -74,10 +74,10 @@ export const AdminCategories: React.FC = () => {
     setIsProcessing(true);
     try {
       await deleteCategory(category.id);
-      showToast('success', `Category "${category.name}" deleted.`, 'Category Deleted');
+      showToast('success', `Category "${category.name}" deleted.`, 'Category deleted');
       setCategoryDeletionModal(null);
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to delete category', 'Delete Error');
+      showToast('error', err.message || 'Failed to delete category', 'Delete error');
     } finally {
       setIsProcessing(false);
     }
@@ -150,8 +150,8 @@ export const AdminCategories: React.FC = () => {
                 <Store size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
             </div>
 
-            {/* Setting displayOrder to 0 triggers the Store's "Auto Append" logic */}
-            <button disabled={!categoryFilterSupplier||categoryFilterSupplier==='ALL'} onClick={() => setEditingCategory({ id: crypto.randomUUID(), name: '', displayOrder: 0, active: true, supplierId: categoryFilterSupplier })} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add Category</button>
+            {/* Setting displayOrder to 0 triggers the Store's "Auto append" logic */}
+            <button disabled={!categoryFilterSupplier||categoryFilterSupplier==='ALL'} onClick={() => setEditingCategory({ id: crypto.randomUUID(), name: '', displayOrder: 0, active: true, supplierId: categoryFilterSupplier })} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add category</button>
          </div>
        </div>
        
@@ -188,7 +188,7 @@ export const AdminCategories: React.FC = () => {
                            </div>
                            <div className="flex gap-2">
                                <button aria-label={`Edit category ${c.name}`} title={`Edit category ${c.name}`} onClick={() => setEditingCategory(c)} className="p-1.5 text-gray-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"><Edit size={16} /></button>
-                               <button aria-label={`Delete category ${c.name}`} onClick={() => requestDelete(c)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete Category"><Trash2 size={16} /></button>
+                               <button aria-label={`Delete category ${c.name}`} onClick={() => requestDelete(c)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete category"><Trash2 size={16} /></button>
                            </div>
                          </div>
                       )}
@@ -201,7 +201,7 @@ export const AdminCategories: React.FC = () => {
          </DragDropContext>
        </div>
 
-       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete Category" message="Are you sure you want to delete this category?" />
+       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete category" message="Are you sure you want to delete this category?" />
 
        {editorClose.confirmation}
        <Modal isOpen={!!editingCategory} onClose={editorClose.requestClose} className="max-w-sm p-6">
@@ -211,9 +211,9 @@ export const AdminCategories: React.FC = () => {
               <form onSubmit={handleCategorySave} className="space-y-5">
                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Name</label><input aria-label="Name" type="text" required value={editingCategory.name} onChange={e => setEditingCategory({...editingCategory, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                 <div>
-                   <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Supplier Scope</label>
-                   <select aria-label="Supplier Scope" value={editingCategory.supplierId || ''} onChange={e => setEditingCategory({...editingCategory, supplierId: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm bg-white outline-none focus:ring-2 focus:ring-brand-500">
-                      <option value="">All Suppliers</option>
+                   <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Supplier scope</label>
+                   <select aria-label="Supplier scope" value={editingCategory.supplierId || ''} onChange={e => setEditingCategory({...editingCategory, supplierId: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm bg-white outline-none focus:ring-2 focus:ring-brand-500">
+                      <option value="">All suppliers</option>
                       {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                    </select>
                 </div>
@@ -267,7 +267,7 @@ export const AdminCategories: React.FC = () => {
                       className="px-4 py-2 text-sm font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-sm flex items-center gap-1.5"
                     >
                       {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                      Confirm Delete
+                      Confirm delete
                     </button>
                   </div>
                 </div>
@@ -275,7 +275,7 @@ export const AdminCategories: React.FC = () => {
                 <div className="space-y-4">
                   <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 space-y-1">
                     <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle size={14} /> Referential Integrity Warning
+                      <AlertCircle size={14} /> Referential integrity warning
                     </div>
                     <p>
                       This category currently contains <strong>{categoryDeletionModal.report.activeProductsCount} active products</strong>.

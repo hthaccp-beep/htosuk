@@ -1,3 +1,4 @@
+import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 import React, { useState, useMemo } from 'react';
 import { can, useAppStore } from '../../store';
@@ -77,6 +78,22 @@ const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: stri
   { id: 'approve_orders', label: 'Approve orders', description: 'Can approve orders requiring managerial authorization' },
   { id: 'cancel_orders', label: 'Cancel orders', description: 'Can cancel placed orders before dispatch' },
 ];
+
+/** What a person's access adds up to, and the gaps that stop them working (Orders flow study, 9.76). */
+function accessGaps(u: {role?: string; allBranches?: boolean; branchIds?: string[]; allSuppliers?: boolean; supplierIds?: string[]; workspaces?: string[]}) {
+  const enterprise = u.role === 'CREATOR' || u.role === 'GM';
+  const branchCount = (u.branchIds || []).length, supplierCount = (u.supplierIds || []).length;
+  const names: Record<string, string> = {orders: 'Orders', kitchen: 'HACCP', menu: 'Menu'};
+  const warnings: {text: string; tab: 'locations' | 'suppliers'}[] = [];
+  if (!enterprise && !u.allBranches && !branchCount) warnings.push({text: 'No branch is ticked, so this person cannot see or place any orders.', tab: 'locations'});
+  if (!enterprise && (u.workspaces || []).includes('orders') && u.allSuppliers === false && !supplierCount) warnings.push({text: 'No supplier is ticked, so this person cannot place orders.', tab: 'suppliers'});
+  return {
+    workspaces: (u.workspaces || []).map(w => names[w] || w).join(', ') || 'no workspace',
+    branches: enterprise || u.allBranches ? 'all branches' : `${branchCount} ${branchCount === 1 ? 'branch' : 'branches'}`,
+    suppliers: enterprise || u.allSuppliers !== false ? 'all suppliers' : `${supplierCount} ${supplierCount === 1 ? 'supplier' : 'suppliers'}`,
+    warnings,
+  };
+}
 
 export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=false}) => {
   const { users, roles, branches, departments, suppliers, rolePermissions, currentUser, showToast, logout } = useAppStore();
@@ -328,7 +345,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
           await actionToRun();
         } catch (actionErr: any) {
           console.error('Action failed after reauth:', actionErr);
-          alert('Could not complete operation: ' + (actionErr.message || 'Operation failed'));
+          notify('Could not finish: ' + (actionErr.message || 'please try again'));
         }
       }
     } catch (err: any) {
@@ -346,7 +363,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const processCSVImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!isOnline) return alert("Cannot manage users while offline.");
+    if (!isOnline) return notify("You're offline. Connect to the internet to manage staff.");
 
     setIsProcessing(true);
     Papa.parse(file, {
@@ -428,11 +445,11 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
           }
 
           const summary = failureList.length > 0
-            ? `Processed Users.\nAdded: ${addedCount}, Updated: ${updatedCount}, Failed: ${failureList.length}\nFailures:\n- ${failureList.slice(0, 5).join('\n- ')}`
-            : `Processed Users.\nAdded: ${addedCount}, Updated: ${updatedCount} successfully.`;
-          alert(summary);
+            ? `Staff imported: ${addedCount} added, ${updatedCount} updated, ${failureList.length} failed: ${failureList.slice(0, 5).join('; ')}`
+            : `Staff imported: ${addedCount} added, ${updatedCount} updated.`;
+          notify(summary,'info');
         } catch (err: any) {
-          alert("CSV Error: " + err.message);
+          notify('The CSV file could not be read: ' + err.message);
         } finally {
           setIsProcessing(false);
           if (fileInputRef.current) fileInputRef.current.value = '';
@@ -468,12 +485,14 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const handleUserSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!editingUser || isSavingUser) return;
-    if (!isOnline) return alert("Cannot save changes while offline.");
+    if (!isOnline) return notify("You're offline. Connect to the internet to save this person.");
     const loginProblem = signInProblem();
-    if (loginProblem) return alert(loginProblem);
+    if (loginProblem) return notify(loginProblem);
     const secretProblem = passwordInput.trim() ? passwordProblem(passwordInput, pinOk) : null;
-    if (secretProblem) return alert(secretProblem);
-    if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') return alert('Tick at least one workspace: Orders, HACCP or Menu.');
+    if (secretProblem) return notify(secretProblem);
+    if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') return notify('Tick at least one workspace: Orders, HACCP or Menu.');
+    const noBranch = accessGaps(editingUser).warnings.find(w => w.tab === 'locations');
+    if (noBranch) { setActiveModalTab('locations'); return notify(noBranch.text); }
 
     setIsSavingUser(true);
     try {
@@ -517,7 +536,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         err?.message?.includes('quota limit');
 
       if (isQuota) {
-        alert("Firestore database daily request quota limit exceeded. Please wait for the daily quota to reset or upgrade Firestore quota in the Firebase Console. Your entered user details remain safely in the form.");
+        notify('The database is busy, so this person was not saved. Your details are still in the form. Try again in a few minutes.');
         return;
       }
 
@@ -538,14 +557,14 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         return;
       }
 
-      alert("Error saving user: " + (err.message || 'Operation failed'));
+      notify('Could not save this person: ' + (err.message || 'please try again'));
     } finally {
       setIsSavingUser(false);
     }
   };
 
   const executeDelete = async (id: string) => {
-    if (!isOnline) return alert("Offline mode active.");
+    if (!isOnline) return notify("You're offline. Connect to the internet to delete staff.");
     
     try {
       await callUserAdminApi('delete', { id });
@@ -560,7 +579,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         e?.message?.includes('quota limit');
 
       if (isQuota) {
-        alert("Firestore database daily request quota limit exceeded. Cannot delete user at this time. Please try again after quota refreshes.");
+        notify('The database is busy, so this person was not deleted. Try again in a few minutes.');
         return;
       }
 
@@ -580,13 +599,13 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         return;
       }
 
-      alert("Failed to delete user: " + (e.message || 'Operation failed'));
+      notify('Could not delete this person: ' + (e.message || 'please try again'));
     }
   };
 
   const requestDelete = (targetUser: User) => {
     if (!canManageTarget(currentUser, targetUser)) {
-      alert("You do not have permission to delete this user account.");
+      notify('You do not have permission to delete this person. Ask the owner.');
       return;
     }
     setConfirmAction(() => () => executeDelete(targetUser.id));
@@ -689,7 +708,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
             className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isOnline ? <Plus size={18} /> : <WifiOff size={18} />} 
-            {isOnline ? 'Add User' : 'Offline'}
+            {isOnline ? 'Add user' : 'Offline'}
           </button>
         </div>
       </div>
@@ -710,9 +729,9 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   const canDelete = !isTargetCreator && canManage && !isSelf;
 
                   // Compute location badges
-                  let locationLabel = 'No Branch';
+                  let locationLabel = 'No branch';
                   if (u.allBranches) {
-                    locationLabel = 'All Branches';
+                    locationLabel = 'All branches';
                   } else if (Array.isArray(u.branchIds) && u.branchIds.length > 1) {
                     locationLabel = `${u.branchIds.length} Branches`;
                   } else if (Array.isArray(u.branchIds) && u.branchIds.length === 1) {
@@ -780,7 +799,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         </DragDropContext>
       </div>
 
-      <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete User" message="Are you sure you want to delete this user profile and login?" loading={false} />
+      <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete user" message="Are you sure you want to delete this user profile and login?" loading={false} />
 
       {/* Comprehensive Multi-Section User Access Modal */}
       {editorClose.confirmation}
@@ -790,7 +809,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-gray-100">
               <div>
                 <h3 className="font-bold text-xl text-gray-900">
-                  {editingUser.id ? (isEditingSelf ? 'Edit Your Profile' : `Edit User: ${editingUser.displayName}`) : 'New User Setup'}
+                  {editingUser.id ? (isEditingSelf ? 'Edit your profile' : `Edit user: ${editingUser.displayName}`) : 'New user setup'}
                 </h3>
                 <p className="text-xs text-gray-500 font-medium">Configure account credentials, multi-branch coverage, supplier access, and action permissions.</p>
               </div>
@@ -814,7 +833,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   activeModalTab === 'locations' ? 'border-b-2 border-brand-600 text-brand-700 bg-brand-50/50' : 'text-gray-500 hover:text-gray-700'
                 }`}
               >
-                <MapPin size={14} /> Location Access
+                <MapPin size={14} /> Location access
               </button>
               <button
                 type="button"
@@ -823,7 +842,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   activeModalTab === 'suppliers' ? 'border-b-2 border-brand-600 text-brand-700 bg-brand-50/50' : 'text-gray-500 hover:text-gray-700'
                 }`}
               >
-                <Truck size={14} /> Supplier Access
+                <Truck size={14} /> Supplier access
               </button>
             </div>
 
@@ -848,8 +867,8 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   </div>
                   
                   <div>
-                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Display Name</label>
-                    <input aria-label="Display Name" 
+                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Display name</label>
+                    <input aria-label="Display name" 
                       type="text" 
                       required 
                       value={editingUser.displayName} 
@@ -893,8 +912,8 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   </fieldset>
 
                   <div>
-                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Primary Role</label>
-                    <select aria-label="Primary Role" required
+                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Primary role</label>
+                    <select aria-label="Primary role" required
                       value={editingUser.role} 
                       onChange={e => {
                         const newRole = e.target.value;
@@ -928,7 +947,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                         disabled={isEditingSelf || editingUser.role === 'CREATOR'}
                         className="rounded border-gray-300 text-brand-600 focus:ring-brand-500 h-4 w-4"
                       />
-                      <span className="text-sm font-medium text-gray-700">Account Active</span>
+                      <span className="text-sm font-medium text-gray-700">Account active</span>
                     </label>
                     {(isEditingSelf || editingUser.role === 'CREATOR') && <p className="text-[10px] text-gray-400 mt-0.5">Administrator accounts cannot be deactivated.</p>}
                   </div>
@@ -947,7 +966,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                           onChange={e => setEditingUser({ ...editingUser, allBranches: e.target.checked })}
                           className="rounded border-gray-300 text-brand-600 focus:ring-brand-500 h-4 w-4"
                         />
-                        <span className="text-sm font-bold text-gray-800">Dynamic All Branches</span>
+                        <span className="text-sm font-bold text-gray-800">Dynamic all branches</span>
                       </label>
                       <p className="text-xs text-gray-500 mt-1 pl-6">
                         Grants access across all current and future active restaurant branches dynamically. Note: Accounts with multiple branches will see the orange branch confirmation prompt on the Order page to confirm their target location.
@@ -958,7 +977,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   {!editingUser.allBranches && (
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <label className="text-xs font-bold text-gray-600 uppercase">Selected Branches</label>
+                        <label className="text-xs font-bold text-gray-600 uppercase">Selected branches</label>
                         <span className="text-xs text-brand-600 font-semibold">
                           {(editingUser.branchIds || []).length} Selected
                         </span>
@@ -1011,13 +1030,13 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
 
                   {/* Preferred/Default Branch selector */}
                   <div className="pt-2">
-                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Default / Preferred Branch</label>
-                    <select aria-label="Default / Preferred Branch"
+                    <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Default / preferred branch</label>
+                    <select aria-label="Default / preferred branch"
                       value={editingUser.branchId || ''}
                       onChange={e => setEditingUser({ ...editingUser, branchId: e.target.value })}
                       className="w-full border border-gray-300 rounded-xl p-2.5 text-xs bg-white outline-none focus:ring-2 focus:ring-brand-500"
                     >
-                      <option value="">None / Prompt Each Time</option>
+                      <option value="">None / ask each time</option>
                       {branches
                         .filter(b => b.active && (editingUser.allBranches || (editingUser.branchIds || []).includes(b.id)))
                         .map(b => (
@@ -1042,7 +1061,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                         onChange={e => setEditingUser({ ...editingUser, allSuppliers: e.target.checked })}
                         className="rounded border-gray-300 text-brand-600 focus:ring-brand-500 h-4 w-4"
                       />
-                      <span className="text-sm font-bold text-gray-800">All Branch Suppliers</span>
+                      <span className="text-sm font-bold text-gray-800">All branch suppliers</span>
                     </label>
                     <p className="text-xs text-gray-500 mt-1 pl-6">
                       Enables all suppliers available at the user's assigned branch. Does NOT bypass branch boundaries.
@@ -1052,7 +1071,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   {!editingUser.allSuppliers && (
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <label className="text-xs font-bold text-gray-600 uppercase">Selected Suppliers</label>
+                        <label className="text-xs font-bold text-gray-600 uppercase">Selected suppliers</label>
                         <span className="text-xs text-brand-600 font-semibold">
                           {(editingUser.supplierIds || []).length} Selected
                         </span>
@@ -1104,6 +1123,14 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                 </div>
               )}
 
+              {/* Summary before Save (Orders flow study, 9.76): what this person will be able to do, and what is missing. */}
+              {(() => {
+                const check = accessGaps(editingUser);
+                return <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" role="status">
+                  <p className="m-0"><span className="font-bold">Summary:</span> {roles.find(r => r.id === editingUser.role)?.name || editingUser.role} · {check.workspaces} · {check.branches} · {check.suppliers}</p>
+                  {check.warnings.map(w => <p key={w.text} className="m-0 mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{w.text} <button type="button" className="font-bold underline" onClick={() => setActiveModalTab(w.tab)}>Open {w.tab === 'locations' ? 'Location access' : 'Supplier access'}</button></p>)}
+                </div>;
+              })()}
               <div className="flex justify-between items-center pt-4 border-t border-gray-100 mt-4">
                 <button 
                   type="button" 
@@ -1118,7 +1145,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                     disabled={isSavingUser} 
                     className="px-6 py-2.5 bg-brand-600 text-white text-sm font-bold rounded-xl flex items-center gap-2 hover:bg-brand-700 shadow-md transition-colors"
                   >
-                    {isSavingUser && <Loader2 size={16} className="animate-spin" />} Save Account
+                    {isSavingUser && <Loader2 size={16} className="animate-spin" />} Save account
                   </button>
                 </div>
               </div>
@@ -1204,7 +1231,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                 className="py-2.5 px-4 border border-gray-300 hover:bg-gray-100 text-gray-700 font-bold rounded-xl text-xs transition-colors"
                 title="Cancel and keep all entered user details"
               >
-                Cancel (Keep Details)
+                Cancel (keep details)
               </button>
             </div>
           </form>

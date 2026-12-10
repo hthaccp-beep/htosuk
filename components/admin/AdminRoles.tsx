@@ -1,3 +1,4 @@
+import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 
 import React, { useState } from 'react';
@@ -42,7 +43,7 @@ export const AdminRoles: React.FC = () => {
         setEditingRole(null); 
       } catch (err: any) {
         console.error("Failed to save role", err);
-        alert(`Error saving role: ${err.message}`);
+        notify(`Could not save the role: ${err.message}`);
       } finally {
         setIsProcessing(false);
       }
@@ -61,7 +62,7 @@ export const AdminRoles: React.FC = () => {
     <div>
        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
          <div><h3 className="text-lg font-bold text-gray-900">Roles & access</h3><p className="text-xs text-gray-500 font-medium">Manage access levels.</p></div>
-         <button onClick={() => { setEditingRole({ id: '', name: '', description: '', isSystem: false }); setEditingRolePerms([]); }} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add Role</button>
+         <button onClick={() => { setEditingRole({ id: '', name: '', description: '', isSystem: false }); setEditingRolePerms([]); }} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add role</button>
        </div>
        <div className="space-y-4">
          {roles.map(r => {
@@ -95,7 +96,7 @@ export const AdminRoles: React.FC = () => {
                     disabled={!canEdit}
                     className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors border ${!canEdit ? 'bg-gray-50 text-gray-400 border-gray-100 cursor-not-allowed' : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200'}`}
                   >
-                    Edit Permissions
+                    Edit permissions
                   </button>
                   {!r.isSystem && <button aria-label={`Delete role ${r.name}`} title={`Delete role ${r.name}`} onClick={() => requestDelete(r.id)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={18} /></button>}
                </div>
@@ -104,7 +105,7 @@ export const AdminRoles: React.FC = () => {
          })}
        </div>
 
-       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={async () => { await confirmAction(); }} closeOnConfirm={false} title="Delete Role" message="Are you sure you want to delete this role?" />
+       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={async () => { await confirmAction(); }} closeOnConfirm={false} title="Delete role" message="Are you sure you want to delete this role?" />
 
        {editorClose.confirmation}
        <Modal isOpen={!!editingRole} onClose={editorClose.requestClose} className="max-w-2xl p-6 flex flex-col">
@@ -114,7 +115,7 @@ export const AdminRoles: React.FC = () => {
               <form onSubmit={handleRoleSave} className="space-y-5 flex-1 overflow-y-auto">
                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Role ID</label><input aria-label="Role ID" type="text" required disabled={!!roles.find(r=>r.id===editingRole.id)} value={editingRole.id} onChange={e => setEditingRole({...editingRole, id: e.target.value.toUpperCase()})} className="w-full border border-gray-300 rounded-xl p-3 text-sm disabled:bg-gray-100 outline-none focus:ring-2 focus:ring-brand-500" /></div>
-                    <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Role Name</label><input aria-label="Role Name" type="text" required value={editingRole.name} onChange={e => setEditingRole({...editingRole, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                    <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Role name</label><input aria-label="Role name" type="text" required value={editingRole.name} onChange={e => setEditingRole({...editingRole, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  </div>
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Description</label><input aria-label="Description" type="text" value={editingRole.description} onChange={e => setEditingRole({...editingRole, description: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  

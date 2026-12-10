@@ -156,16 +156,16 @@ try {
     await p.getByRole('button',{name:'Team screen',exact:true}).click();await p.locator('[data-update-safe-view="team"]').waitFor();
     served='B';await p.getByRole('button',{name:'Check for updates',exact:true}).click();await p.getByRole('button',{name:'Update now',exact:true}).waitFor();
     if(!automatic){
-      await p.getByRole('button',{name:'Add User',exact:true}).click();assert.equal(await p.locator('[data-update-safe-view="team"]').count(),0);
+      await p.getByRole('button',{name:'Add user',exact:true}).click();assert.equal(await p.locator('[data-update-safe-view="team"]').count(),0);
       await p.clock.fastForward(61_000);assert.equal(await p.getByRole('heading',{name:'Release A',exact:true}).count(),1);
       // Modal remains open; invoke the same update action without dismissing it.
       await p.getByRole('button',{name:'Update now',exact:true}).evaluate(b=>b.click());
       await p.getByText('Update paused — your work is protected',{exact:true}).waitFor();
       assert.equal(await p.locator('[aria-modal="true"]').count(),1);pass('Untouched actual Add User form blocks automatic/manual reload with visible paused feedback');
-      await p.getByLabel('Display Name',{exact:true}).fill('Unfinished sample account');
+      await p.getByLabel('Display name',{exact:true}).fill('Unfinished sample account');
       await p.getByRole('button',{name:'Update now',exact:true}).evaluate(b=>b.click());
       await p.getByText('Save or finish your work, then open Overview to update. You do not need to send an order.',{exact:true}).waitFor();
-      assert.equal(await p.getByLabel('Display Name',{exact:true}).inputValue(),'Unfinished sample account');pass('Actual account form retains unsaved values after an update attempt');
+      assert.equal(await p.getByLabel('Display name',{exact:true}).inputValue(),'Unfinished sample account');pass('Actual account form retains unsaved values after an update attempt');
       await p.getByRole('button',{name:'Cancel',exact:true}).click();await p.getByRole('button',{name:'Discard changes',exact:true}).click();await p.locator('[data-update-safe-view="team"]').waitFor();
       const handle=p.locator('[data-rfd-drag-handle-draggable-id="sample-staff"]');await handle.focus();await handle.press('Space');
       await p.waitForFunction(()=>!document.querySelector('[data-update-safe-view="team"]'));

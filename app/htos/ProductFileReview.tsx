@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {useAppStore} from '../../store';
 import {productFieldLabels} from '../../shared/product-editor';
-import {Button} from './ui';
+import {Button,StillToDo} from './ui';
 import {money} from './SupplierFileReview';
 import './product-files.css';
 import type {CatalogueDefaults} from '../../shared/catalogue-defaults';
@@ -18,7 +18,7 @@ export function CatalogueNewProductChoices({review,busy,error,onCancel,onCheck}:
    {branches&&<><label>Availability for new products with no branch choice<select aria-label="New product branch availability" value={branchScope} onChange={e=>setScope(e.target.value)}><option value="">Choose availability</option><option value="ALL">All permitted branches</option><option value="SELECTED">Selected branches</option></select></label><p>Supplier restrictions and each user’s access still apply. All permitted branches includes eligible future branches.</p>{branchScope==='SELECTED'&&<div>{store.branches.map(b=><label key={b.id}><input type="checkbox" checked={branchIds.includes(b.id)} onChange={e=>setBranches(ids=>e.target.checked?[...ids,b.id]:ids.filter(id=>id!==b.id))}/>{b.code} — {b.name}</label>)}</div>}</>}
   </fieldset>
   <p>Blank new prices stay unknown. New products default to Active; the next check shows their status, assigned position and all proposed changes before saving.</p>
-  {error}<div className="h-file-review-actions"><Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel upload</Button><Button busy={busy} disabled={!!invalid} onClick={()=>onCheck({...(category?{categoryId}:{}),...(branches?{branchScope:branchScope as 'ALL'|'SELECTED',branchIds}: {})})}>Check changes</Button></div>
+  {error}<StillToDo items={[category&&!categoryId&&'choose a category',branches&&!branchScope&&'choose availability',branches&&branchScope==='SELECTED'&&!branchIds.length&&'tick at least one branch']}/><div className="h-file-review-actions"><Button variant="secondary" disabled={busy} onClick={onCancel}>Cancel upload</Button><Button busy={busy} disabled={!!invalid} onClick={()=>onCheck({...(category?{categoryId}:{}),...(branches?{branchScope:branchScope as 'ALL'|'SELECTED',branchIds}: {})})}>Check changes</Button></div>
  </FileReviewFrame>;
 }
 
@@ -66,6 +66,7 @@ export function CatalogueFileReview({review,busy,error,quota,removeMissing,onRem
   {!!review.unchanged&&<details className="h-file-unchanged"><summary>{review.unchanged} unchanged products</summary><p>These rows already match HTOS. They will keep their current details and Product IDs.</p><ul>{review.unchangedItems?.map((p:any,i:number)=><li key={i}>{p.name}</li>)}</ul></details>}
   <div className="h-file-review-footer">{error}{quota&&<p role="alert">{quota}</p>}{invalid&&<p role="alert" className="h-file-error">Enter a name for every product before saving.</p>}
    {changed&&<label className="h-file-check"><input type="checkbox" disabled={busy} checked={checked} onChange={e=>setChecked(e.target.checked)}/>I checked the products, price warnings{removed?' and removals':''} above.</label>}
+   {changed&&!checked&&!invalid&&!quota&&<StillToDo items={['tick “I checked the products” to save']}/>}
    <div className="h-file-review-actions"><span>Past orders stay unchanged.</span><Button variant="secondary" disabled={busy} onClick={onCancel}>{changed?'Cancel upload':'Done'}</Button>{changed&&<Button busy={busy} disabled={invalid||!checked||!!quota} onClick={()=>onSave(names)}>{removed?`Confirm & save · remove ${removed}`:'Confirm & save'}</Button>}</div>
   </div>
  </FileReviewFrame>;

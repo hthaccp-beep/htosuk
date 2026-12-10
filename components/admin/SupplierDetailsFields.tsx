@@ -85,7 +85,7 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
         <div className="supplier-grid">
           <label className="supplier-wide">Supplier name<input aria-label="Supplier name" required value={supplier.name} onChange={e => change({name: e.target.value})}/></label>
           <label className="supplier-wide">Order email addresses<textarea aria-label="Order Email(s)" rows={2} value={supplier.email || ''} onChange={e => change({email: e.target.value})} placeholder="orders@example.com, accounts@example.com"/><small>Separate addresses with commas. These receive the order.</small></label>
-          <label>Sales contact<input aria-label="Contact Name" value={supplier.contactName || ''} onChange={e => change({contactName: e.target.value})}/></label>
+          <label>Sales contact<input aria-label="Contact name" value={supplier.contactName || ''} onChange={e => change({contactName: e.target.value})}/></label>
           <label>Contact phone<input aria-label="Phone" type="tel" value={supplier.contactPhone || ''} onChange={e => change({contactPhone: e.target.value})}/></label>
         </div>
         <label className="supplier-check supplier-status"><input type="checkbox" checked={supplier.active ?? true} onChange={e => change({active: e.target.checked})}/>Supplier active</label>
@@ -94,9 +94,9 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
         <h4>Ordering defaults</h4>
         <p>Used by every branch unless you enter a different value under Branches.</p>
         <div className="supplier-grid">
-          <label>Account code<input aria-label="Global Account Code" value={supplier.globalAccountCode || ''} onChange={e => change({globalAccountCode: e.target.value})} placeholder="Optional"/></label>
+          <label>Account code<input aria-label="Global account code" value={supplier.globalAccountCode || ''} onChange={e => change({globalAccountCode: e.target.value})} placeholder="Optional"/></label>
           <label>Minimum order · £ excl. VAT<input aria-label="Default minimum order amount" type="number" min="0" max="1000000" step="0.01" value={supplier.minimumOrderAmount ?? 0} onChange={e => change({minimumOrderAmount: e.target.value === '' ? '' : Number(e.target.value)})}/><small>Blank or 0 means no minimum. Below-minimum orders can still be sent and are flagged in Order history.</small></label>
-          <label className="supplier-wide">Delivery instructions<input aria-label="Default Schedule" value={supplier.deliverySchedules?.default || ''} onChange={e => change({deliverySchedules: {...supplier.deliverySchedules, default: e.target.value}})} placeholder="e.g. Order by 10 pm for next-day delivery"/><small>{Object.values(supplier.deliverySlots?.default || {}).some(rule => rule?.enabled) ? 'A note shown to staff when they order. The cut-offs come from Delivery times below.' : 'A note shown to staff when they order. Set delivery-day restrictions under Branches.'}</small></label>
+          <label className="supplier-wide">Delivery instructions<input aria-label="Default schedule" value={supplier.deliverySchedules?.default || ''} onChange={e => change({deliverySchedules: {...supplier.deliverySchedules, default: e.target.value}})} placeholder="e.g. Order by 10 pm for next-day delivery"/><small>{Object.values(supplier.deliverySlots?.default || {}).some(rule => rule?.enabled) ? 'A note shown to staff when they order. The cut-offs come from Delivery times below.' : 'A note shown to staff when they order. Set delivery-day restrictions under Branches.'}</small></label>
           <div className="supplier-wide supplier-delivery-times">
             <strong>Delivery times and cut-offs</strong>
             <small>Switch on each delivery the supplier offers. Staff can only choose a delivery before its cut-off. Leave both off to keep one next-day delivery.</small>
@@ -117,7 +117,7 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
             })()}
             <p className="supplier-reads-as" role="status"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier)}{supplier.deliverySlots?.default?.PM?.enabled ? ' (PM at ticked branches only)' : ''}</p>
           </div>
-          <label>Send orders by<select aria-label="Preferred Method" value={supplier.preferredMethod || 'EMAIL'} onChange={e => change({preferredMethod: e.target.value as Supplier['preferredMethod']})}><option value="EMAIL">Email only</option><option value="WHATSAPP">WhatsApp only</option><option value="BOTH">Email and WhatsApp</option></select></label>
+          <label>Send orders by<select aria-label="Preferred method" value={supplier.preferredMethod || 'EMAIL'} onChange={e => change({preferredMethod: e.target.value as Supplier['preferredMethod']})}><option value="EMAIL">Email only</option><option value="WHATSAPP">WhatsApp only</option><option value="BOTH">Email and WhatsApp</option></select></label>
           {(supplier.preferredMethod === 'WHATSAPP' || supplier.preferredMethod === 'BOTH') && <label>WhatsApp number<input aria-label="WhatsApp Number (Required)" type="tel" required value={supplier.mobileNumber || ''} onChange={e => change({mobileNumber: e.target.value})}/><small>Required for WhatsApp orders.</small></label>}
           <label className="supplier-wide">Supplier type<select aria-label="Internal supplying branch" value={supplier.linkedBranchId || ''} onChange={e => change({linkedBranchId: e.target.value})}><option value="">External supplier</option>{branches.filter(b => b.actsAsSupplier).map(b => <option key={b.id} value={b.id}>Internal — {b.name}</option>)}</select></label>
         </div>

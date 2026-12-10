@@ -208,3 +208,11 @@
   .h-app .h-usage-pill { white-space:nowrap; }
   .h-app .h-usage-pill .h-usage-word { display:none; }
 }
+/* 9.76 phone tap sizes on Orders and Accounts screens only (HACCP unchanged). */
+@media screen and (max-width:620px), screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px){
+.ic-section .h-check,.ic-check,.ic-unit-review .ic-check,.h-file-check{min-height:44px;align-items:center;gap:10px}
+.ic-section .h-check input[type=checkbox],.ic-check input[type=checkbox],.h-file-check input[type=checkbox],.h-dialog.h-order-review .h-check input[type=checkbox]{width:22px;height:22px;flex:0 0 22px}
+.h-overview-grid .h-text-link{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.ic-accounts small,.ic-accounts .ic-step-note,.ic-accounts .h-muted,.ic-staff small{font-size:13px}
+.h-order-ready{font-size:14px}
+}

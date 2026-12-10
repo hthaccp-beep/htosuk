@@ -76,3 +76,7 @@ export function useAction() {
 }
 export function Heading({title,children,action,scope}:{eyebrow:string;title:string;children?:React.ReactNode;action?:React.ReactNode;scope?:React.ReactNode}) {return <div className="h-heading"><div className="h-heading-copy"><div className="h-heading-title"><h1>{title}</h1>{scope&&<div className="h-heading-scope">{scope}</div>}</div>{children&&<p>{children}</p>}</div>{action}</div>;}
 export const Next = () => <ArrowRight size={17}/>;
+/** Shows what is still needed before a greyed button can be used. */
+export function StillToDo({items}:{items:Array<string|false|undefined|null>}){const m=items.filter(Boolean) as string[];return m.length?<p className="h-order-ready todo" role="status">Still to do: {m.join(' · ')}</p>:null;}
+/** "write a reason (4 more characters)" while text is shorter than min, else false. */
+export const needChars=(text:string,what:string,min=10)=>{const n=min-text.trim().length;return n>0&&`write ${what} (${n} more character${n===1?'':'s'})`;};

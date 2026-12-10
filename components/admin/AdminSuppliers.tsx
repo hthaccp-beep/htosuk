@@ -1,3 +1,4 @@
+import {notify} from './notify';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {useSupplierProducts} from '../../hooks/useSupplierProducts';
@@ -111,10 +112,10 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
     setIsProcessing(true);
     try {
       await updateSupplier({ ...supplier, active: false });
-      showToast('success', `Supplier "${supplier.name}" has been deactivated.`, 'Supplier Deactivated');
+      showToast('success', `Supplier "${supplier.name}" has been deactivated.`, 'Supplier deactivated');
       setSupplierDeletionModal(null);
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to deactivate supplier', 'Deactivation Failed');
+      showToast('error', err.message || 'Failed to deactivate supplier', 'Deactivation failed');
     } finally {
       setIsProcessing(false);
     }
@@ -125,16 +126,16 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
     if(!catalogue.ready){showToast('error',catalogue.error||'Wait for the product check to finish.');return;}
     const { supplier, reassignTargetId } = supplierDeletionModal;
     if (!reassignTargetId) {
-      showToast('error', 'Please select a replacement supplier.', 'Validation Error');
+      showToast('error', 'Please select a replacement supplier.', 'Validation error');
       return;
     }
     setIsProcessing(true);
     try {
       await deleteSupplier(supplier.id, { reassignProductsToSupplierId: reassignTargetId });
-      showToast('success', `Supplier "${supplier.name}" deleted and products reassigned.`, 'Supplier Deleted');
+      showToast('success', `Supplier "${supplier.name}" deleted and products reassigned.`, 'Supplier deleted');
       setSupplierDeletionModal(null);
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to delete supplier', 'Delete Failed');
+      showToast('error', err.message || 'Failed to delete supplier', 'Delete failed');
     } finally {
       setIsProcessing(false);
     }
@@ -147,10 +148,10 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
     setIsProcessing(true);
     try {
       await deleteSupplier(supplier.id);
-      showToast('success', `Supplier "${supplier.name}" deleted.`, 'Supplier Deleted');
+      showToast('success', `Supplier "${supplier.name}" deleted.`, 'Supplier deleted');
       setSupplierDeletionModal(null);
     } catch (err: any) {
-      showToast('error', err.message || 'Failed to delete supplier', 'Delete Failed');
+      showToast('error', err.message || 'Failed to delete supplier', 'Delete failed');
     } finally {
       setIsProcessing(false);
     }
@@ -240,9 +241,9 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
                           addedCount++;
                       }
                   }
-                  alert(`Processed Suppliers. Added: ${addedCount}, Updated: ${updatedCount}`);
+                  notify(`Suppliers imported: ${addedCount} added, ${updatedCount} updated.`,'success');
               } catch (err: any) {
-                  alert("CSV Error: " + err.message);
+                  notify('The CSV file could not be read: ' + err.message);
               } finally {
                   setIsProcessing(false);
                   if (suppliersCsvInputRef.current) suppliersCsvInputRef.current.value = '';
@@ -312,14 +313,14 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
          </div>
          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-start sm:justify-end">
              <button onClick={() => openSupplierEditor({ id: crypto.randomUUID(), name: '', email: '', active: true, allDepartments: true, departmentIds: [], allBranches: true, availableBranchIds: [], deliveryRules: {}, deliverySchedules: {}, branchAccountCodes: {} })} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap">
-                 <Plus size={18} /> Add Supplier
+                 <Plus size={18} /> Add supplier
              </button>
          </div>
        </div>
        {orderMessage&&<p role="status" className={`h-notice ${orderMessage.includes('not saved')?'error':''}`}>{orderMessage}</p>}
        <DragDropContext onDragEnd={onDragEnd}><Droppable droppableId="suppliers-list">{provided=><div ref={provided.innerRef} {...provided.droppableProps} className="space-y-3" aria-busy={savingOrder}>
          {sortedSuppliers.map((s,index) => {
-           let branchLabel = 'All Branches';
+           let branchLabel = 'All branches';
            if (s.allBranches === false && Array.isArray(s.availableBranchIds) && s.availableBranchIds.length > 0) {
              branchLabel = `${s.availableBranchIds.length} Branches`;
            }
@@ -344,7 +345,7 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
                {can(currentUser,'manage_products')&&<Link className="h-button secondary" to={`/settings?tab=products&view=bulk&supplier=${encodeURIComponent(s.id)}`}>Manage products</Link>}
                <div className="h-6 w-px bg-gray-200 mx-1"></div>
                <button aria-label={`Edit supplier ${s.name}`} title={`Edit supplier ${s.name}`} onClick={() => openSupplierEditor(s)} className="p-1.5 text-gray-400 hover:text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"><Edit size={16} /></button>
-               <button aria-label={`Delete supplier ${s.name}`} onClick={() => handleSupplierDelete(s)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete Supplier"><Trash2 size={16} /></button>
+               <button aria-label={`Delete supplier ${s.name}`} onClick={() => handleSupplierDelete(s)} className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete supplier"><Trash2 size={16} /></button>
              </div>
              </div>
            </div>}</Draggable>
@@ -419,7 +420,7 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
                       className="px-4 py-2 text-sm font-bold bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-sm flex items-center gap-1.5"
                     >
                       {isProcessing ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                      Confirm Delete
+                      Confirm delete
                     </button>
                   </div>
                 </div>
@@ -427,7 +428,7 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
                 <div className="space-y-4">
                   <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 space-y-1">
                     <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle size={14} /> Referential Integrity Warning
+                      <AlertCircle size={14} /> Referential integrity warning
                     </div>
                     <p>
                       This supplier is linked to <strong>{supplierDeletionModal.report.activeProductsCount} active products</strong> and <strong>{supplierDeletionModal.report.categoriesCount} categories</strong>.
