@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {saveOrderEntry} from '../server/order-entry-service.ts';
-import {orderPeople,orderedByText} from '../shared/order-people.ts';
+import {orderOwner,orderPeople,orderedByText} from '../shared/order-people.ts';
 import {renderPurchaseOrderEmail} from '../shared/order-email-template.ts';
 import {generateWhatsAppLink} from '../utils/whatsapp.ts';
 import {orderWithoutPrices} from '../shared/price-visibility.ts';
@@ -44,11 +44,33 @@ test('older orders with no sender still show the person who ordered',()=>{
  assert.equal(orderedByText({}),'');
 });
 
-test('supplier email and WhatsApp show Ordered by, keeping the branch contact person',()=>{
- const order:any={...base,status:'PLACED',branchNameSnapshot:'Ordering branch',supplierNameSnapshot:'Kitchen',orderedByNameSnapshot:'Ken',sentByUserId:'manager',sentByNameSnapshot:'Mei <b>'};
+test('Ordered by is internal: supplier email and WhatsApp never show it',()=>{
+ const order:any={...base,status:'PLACED',branchNameSnapshot:'Ordering branch',supplierNameSnapshot:'Kitchen',orderedByNameSnapshot:'Ken',sentByUserId:'manager',sentByNameSnapshot:'Mei',orderedByEnteredName:'Kenny Lee'};
  const html=renderPurchaseOrderEmail(order,branch,supplier);
- assert.match(html,/<strong>Ordered by:<\/strong> Ken \(sent by Mei &lt;b&gt;\)/);
+ assert.doesNotMatch(html,/Ordered by|Kenny Lee|sent by/);
  assert.match(html,/<strong>Contact Person:<\/strong> Branch Manager/);
  const text=decodeURIComponent(generateWhatsAppLink(order,branch,'07700900000').split('text=')[1]);
- assert.match(text,/_Ordered by: Ken \(sent by Mei <b>\)_/);
+ assert.doesNotMatch(text,/Ordered by|Kenny Lee|sent by/);
+});
+
+test('the name typed on Review order is saved and shown as Ordered by',async()=>{
+ const db=database();
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED',orderedByEnteredName:'  Kenny\u0007  Lee '}},now);
+ const saved=db.data['orders/order'];
+ assert.equal(saved.orderedByEnteredName,'Kenny Lee');
+ assert.equal(orderedByText(saved),'Kenny Lee');
+ assert.deepEqual(orderOwner(saved),{name:'Kenny Lee',typed:true,signedInAs:'Ken',startedBy:''});
+ assert.equal(orderWithoutPrices(saved).orderedByEnteredName,'Kenny Lee');
+});
+
+test('typed name: too long is refused, drafts ignore it, older apps still place orders',async()=>{
+ const db=database();
+ await assert.rejects(saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED',orderedByEnteredName:'x'.repeat(81)}},now),/at most 80/);
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'DRAFT',orderedByEnteredName:'Ken'}},now);
+ assert.equal(db.data['orders/order'].orderedByEnteredName,undefined);
+ await saveOrderEntry(db,'manager',{mode:'edit',expectedRevision:1,order:{...base,status:'PLACED',orderedByEnteredName:'mei'}},now);
+ assert.deepEqual(orderOwner(db.data['orders/order']),{name:'mei',typed:true,signedInAs:'',startedBy:'Ken'});
+ const other=database();
+ await saveOrderEntry(other,'staff',{mode:'create',order:{...base,status:'PLACED'}},now);
+ assert.equal(orderedByText(other.data['orders/order']),'Ken');
 });
