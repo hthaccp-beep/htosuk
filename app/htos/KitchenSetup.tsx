@@ -194,7 +194,7 @@ export function EquipmentEditor({value,calibration,plans=[],onClose,onSaved}:{va
    <fieldset className="ks-section"><legend>Daily readings</legend>
     <CheckTick label="AM reading" value={am} fallback={AM_DEFAULT} onChange={setAm}/>
     <CheckTick label="PM reading" value={pm} fallback={PM_DEFAULT} onChange={setPm}/>
-    <p className="h-muted">AM checks start before 12 noon. Staff do them on Daily tasks with the AM or PM walk-round.{start.dropped.length?` Extra check times (${start.dropped.map(c=>c.name).join(', ')}) are dropped when you save.`:''}</p>
+    <p className="h-muted">AM checks start before 12 noon. Staff record them under AM or PM on Daily tasks.{start.dropped.length?` Extra check times (${start.dropped.map(c=>c.name).join(', ')}) are dropped when you save.`:''}</p>
    </fieldset></>}
   {meter&&<fieldset className="ks-section"><legend>Calibration</legend>
    <label className="h-check"><input type="checkbox" checked={cal.on} onChange={x=>setCal(c=>({...c,on:x.target.checked}))}/>Calibrate every month (a Monthly task on Daily tasks)</label>

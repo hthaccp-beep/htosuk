@@ -72,3 +72,27 @@ test('parallel batch never reads a foreign order’s private case or starts a la
  await assert.rejects(invoiceCaseAction(f.db,sampleStaff.id,{action:'invoice-case-receipt-summaries',orderIds:wanted},true),/access/);
  assert.ok(!f.reads.includes('_invoice_cases/'+wanted[2]));assert.ok(!f.reads.includes('orders/'+wanted[5]));
 });
+test('statuses already read on this device are reused, so reopening Order history reads only new orders',async()=>{
+ const {createSummaryCache,SUMMARY_FRESH_MS}=await import('../app/htos/loadInvoiceSummaries');
+ let clock=0;const cache=createSummaryCache(()=>clock),asked:string[][]=[];
+ const request=async(body:{orderIds:string[]})=>{asked.push(body.orderIds);return {summaries:body.orderIds.filter(id=>id!=='order-2').map(summary)};};
+ const first:SummaryProgress[]=[];
+ await loadInvoiceSummaries(request,ids.slice(0,5),new AbortController().signal,p=>first.push(p),15000,cache);
+ assert.deepEqual(asked,[ids.slice(0,5)]);
+ const second:SummaryProgress[]=[];
+ await loadInvoiceSummaries(request,ids.slice(0,6),new AbortController().signal,p=>second.push(p),15000,cache);
+ assert.deepEqual(asked[1],['order-5'],'only the new order is read');
+ assert.equal(second.at(-1)!.completed,6);assert.equal(Object.keys(second.at(-1)!.summaries).length,5,'order with no status stays empty without re-reading');
+ cache.forget(['order-0']);await loadInvoiceSummaries(request,ids.slice(0,6),new AbortController().signal,()=>{},15000,cache);
+ assert.deepEqual(asked[2],['order-0']);
+ clock+=SUMMARY_FRESH_MS;await loadInvoiceSummaries(request,ids.slice(0,6),new AbortController().signal,()=>{},15000,cache);
+ assert.equal(asked[3].length,6,'old statuses are read again');
+});
+test('an invoice save forgets the saved statuses; a HACCP save keeps them',async()=>{
+ const g:any=globalThis,had='window' in g;if(!had)g.window=new EventTarget();
+ const m=await import('../app/htos/loadInvoiceSummaries?fresh='+Date.now() as any);
+ m.invoiceSummaryCache.set('a',summary('a'));
+ g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'ks-record'}}));assert.ok(m.invoiceSummaryCache.get('a'));
+ g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'invoice-case-upload'}}));assert.equal(m.invoiceSummaryCache.get('a'),undefined);
+ if(!had)delete g.window;
+});

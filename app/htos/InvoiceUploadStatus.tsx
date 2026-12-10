@@ -1,4 +1,4 @@
-import {loadInvoiceSummaries} from './loadInvoiceSummaries';
+import {loadInvoiceSummaries,invoiceSummaryCache} from './loadInvoiceSummaries';
 import React,{useEffect,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import type {InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
@@ -14,9 +14,10 @@ export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
   if(paused)return;
   const controller=new AbortController(),ids:string[]=JSON.parse(idsKey);
   setState({key:idsKey,summaries:{},loading:ids.length>0,failed:false,completed:0});
+  if(attempt)invoiceSummaryCache.forget(ids); // Retry reads them all again.
   loadInvoiceSummaries(request,ids,controller.signal,progress=>{
    if(!controller.signal.aborted)setState({key:idsKey,...progress,loading:progress.completed<ids.length,failed:false});
-  }).catch(()=>{
+  },undefined,invoiceSummaryCache).catch(()=>{
    if(!controller.signal.aborted)setState(previous=>({...previous,loading:false,failed:true}));
   });
   return()=>controller.abort();

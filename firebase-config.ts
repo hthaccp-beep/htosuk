@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { initializeFirestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
+import { initializeFirestore, memoryLocalCache, memoryLruGarbageCollector, connectFirestoreEmulator } from 'firebase/firestore';
 import { getAuth, connectAuthEmulator } from 'firebase/auth';
 import { readHtosConfig } from './shared/htos-config.ts';
 
@@ -24,7 +24,10 @@ try {
   const app = initializeApp(config.mode === 'emulator'
     ? { projectId: 'demo-htos', apiKey: 'demo-htos-key', authDomain: 'localhost', appId: 'demo-htos' }
     : firebaseConfig, 'htos-' + config.mode + '-' + config.projectId);
-  db = initializeFirestore(app, { localCache: memoryLocalCache() });
+  // Memory only, never saved on the device (shared tablets). Keeping recent lists in memory means a list
+  // opened again within 30 minutes is only charged for what changed, not re-read in full (10 Dec 2026).
+  // Signing out reloads the page, which empties it.
+  db = initializeFirestore(app, { localCache: memoryLocalCache({ garbageCollector: memoryLruGarbageCollector({ cacheSizeBytes: 40 * 1024 * 1024 }) }) });
   auth = getAuth(app);
   if (config.mode === 'emulator') {
     connectFirestoreEmulator(db, '127.0.0.1', 8085);
