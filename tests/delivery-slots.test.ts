@@ -76,3 +76,13 @@ test('the slot is shown with the date and survives the no-prices view',()=>{
  assert.equal(withDeliverySlot('10 Dec 2026',undefined),'10 Dec 2026');
  assert.equal(orderWithoutPrices({id:'o',deliveryDate:'2026-12-10',deliverySlot:'PM',items:[],manualItems:[]}).deliverySlot,'PM');
 });
+
+test('a branch can be left out of AM/PM and keeps the single next-day cut-off',()=>{
+ const off={AM:{enabled:false,cutoff:'22:00',daysBefore:1},PM:{enabled:false,cutoff:'11:00',daysBefore:0}};
+ const chosen:Supplier={...supplier,deliverySlots:{...supplier.deliverySlots,ealing:off}};
+ const now=at('2026-12-10T10:30:00Z');
+ assert.equal(validateDeliveryDate('2026-12-10',chosen,'ealing',now,'PM').valid,false);
+ assert.equal(validateDeliveryDate('2026-12-11',chosen,'ealing',now).valid,true);
+ assert.match(describeDeliveryRules(chosen,'ealing'),/^One delivery time/);
+ assert.equal(validateDeliveryDate('2026-12-10',chosen,'brunswick',now,'PM').valid,true);
+});
