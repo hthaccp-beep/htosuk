@@ -44,13 +44,13 @@ test('older orders with no sender still show the person who ordered',()=>{
  assert.equal(orderedByText({}),'');
 });
 
-test('supplier email and WhatsApp show Ordered by, keeping the branch contact person',()=>{
- const order:any={...base,status:'PLACED',branchNameSnapshot:'Ordering branch',supplierNameSnapshot:'Kitchen',orderedByNameSnapshot:'Ken',sentByUserId:'manager',sentByNameSnapshot:'Mei <b>'};
+test('Ordered by is internal: supplier email and WhatsApp never show it',()=>{
+ const order:any={...base,status:'PLACED',branchNameSnapshot:'Ordering branch',supplierNameSnapshot:'Kitchen',orderedByNameSnapshot:'Ken',sentByUserId:'manager',sentByNameSnapshot:'Mei',orderedByEnteredName:'Kenny Lee'};
  const html=renderPurchaseOrderEmail(order,branch,supplier);
- assert.match(html,/<strong>Ordered by:<\/strong> Ken \(sent by Mei &lt;b&gt;\)/);
+ assert.doesNotMatch(html,/Ordered by|Kenny Lee|sent by/);
  assert.match(html,/<strong>Contact Person:<\/strong> Branch Manager/);
  const text=decodeURIComponent(generateWhatsAppLink(order,branch,'07700900000').split('text=')[1]);
- assert.match(text,/_Ordered by: Ken \(sent by Mei <b>\)_/);
+ assert.doesNotMatch(text,/Ordered by|Kenny Lee|sent by/);
 });
 
 test('the name typed on Review order is saved and shown as Ordered by',async()=>{
@@ -60,8 +60,6 @@ test('the name typed on Review order is saved and shown as Ordered by',async()=>
  assert.equal(saved.orderedByEnteredName,'Kenny Lee');
  assert.equal(orderedByText(saved),'Kenny Lee');
  assert.deepEqual(orderOwner(saved),{name:'Kenny Lee',typed:true,signedInAs:'Ken',startedBy:''});
- const html=renderPurchaseOrderEmail(saved,branch,supplier);
- assert.match(html,/<strong>Ordered by:<\/strong> Kenny Lee</);
  assert.equal(orderWithoutPrices(saved).orderedByEnteredName,'Kenny Lee');
 });
 

@@ -13,7 +13,7 @@ export function orderPeople(order:Partial<People>){
 
 /**
  * Whose order it is, for every screen and document. The name typed on Review order comes first.
- * signedInAs is the login that pressed Send, shown in HTOS (not to suppliers) when it differs from the typed name.
+ * Internal to HTOS: never put it on the supplier email, PDF or WhatsApp. signedInAs is the login that pressed Send, when it differs from the typed name.
  */
 export function orderOwner(order:Partial<People>){
   const {createdBy,sentBy}=orderPeople(order);
@@ -23,7 +23,7 @@ export function orderOwner(order:Partial<People>){
   return {name:typed,typed:true,signedInAs:login&&!same(login,typed)?login:'',startedBy:sentBy&&!same(createdBy,typed)?createdBy:''};
 }
 
-/** One line for the supplier email, PDF and WhatsApp, e.g. "Ken", or "Ken (sent by Mei)" on older orders. */
+/** One line for Order history (internal only: owner asked 2026-12-10 not to show it to suppliers), e.g. "Ken", or "Ken (sent by Mei)". */
 export function orderedByText(order:Partial<People>){
   return orderOwner(order).name;
 }
