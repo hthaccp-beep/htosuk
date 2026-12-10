@@ -80,3 +80,12 @@
 .h-admin .supplier-grid .supplier-slot label.supplier-check,.h-admin .supplier-delivery-times>label.supplier-check {flex-direction:row;align-items:center;font-size:14px}
 .h-admin .supplier-grid .supplier-slot-rule input,.h-admin .supplier-grid .supplier-slot-rule select,.h-admin .supplier-slot-rule input,.h-admin .supplier-slot-rule select {width:auto;min-height:40px}
 .h-admin .supplier-slot-rule input[type=time] {width:140px}
+/* Which branches use AM/PM (10 Dec 2026) */
+.h-admin .supplier-slot-branches {border:0;border-top:1px solid #dce2d3;margin:6px 0 0;padding:12px 0 0;min-width:0}
+.h-admin .supplier-slot-branches legend {font-size:14px;font-weight:650;padding:0;margin-bottom:4px}
+.h-admin .supplier-slot-branches>div:first-of-type {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 16px;margin-top:8px}
+.h-admin .supplier-grid .supplier-slot-branches label.supplier-check {flex-direction:row;align-items:center;font-weight:500;font-size:14px;min-height:36px}
+.h-admin .supplier-slot-branches label.supplier-check small {display:inline;margin-left:4px}
+.h-admin .supplier-slot-branches-actions {display:flex;gap:8px;margin-top:8px}
+.h-admin .supplier-slot-mode {display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;max-width:420px}
+.h-admin .supplier-slot-mode select {border:1px solid #c9d3bf;border-radius:8px;background:#fff;color:#243b2f;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;min-height:42px}
