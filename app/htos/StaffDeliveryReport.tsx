@@ -19,7 +19,7 @@ const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were
 
 export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
  const {record,busy,error,run,command}=useInvoiceCase(order.id);
- const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
+ const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.slice(0,1).map(i=>i.id)));}},[record,draft]);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
  const request=useCheckWorkflow();
@@ -49,7 +49,11 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
  };
  const save=async(submit:boolean)=>{
   if(uploadPending)return;
-  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:draft});
+  // Checked by is typed every time (owner, 10 Dec 2026), like Ordered by. The server refuses a submit without it.
+  const name=checkedBy.trim();
+  if(submit&&!name){setNameError('Type your name in "Checked by" so everyone can see who checked this delivery.');document.getElementById('ic-checked-by')?.focus();return;}
+  setNameError('');
+  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...draft,checkedByName:name}:draft});
   if(result){setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Submitted for Accounts checking. This does not approve the invoice.':'Draft saved.');if(submit)void readSavedScan(result.record);}
  };
  const locked=!!record?.receipt.submittedAt;
@@ -109,6 +113,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanBusy&&'⏳ '}{scanStatus}</p>}
+   {!locked&&<section className="ic-section ic-checked-by"><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time. Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy} disabled={uploadPending} onClick={()=>void save(true)}>Submit for checking</Button></>}</div>
   </>}
  </Modal>;

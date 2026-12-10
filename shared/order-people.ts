@@ -1,6 +1,10 @@
 import type {OrderRecord} from '../types.ts';
 
 type People=Pick<OrderRecord,'orderedByUserId'|'orderedByNameSnapshot'|'sentByUserId'|'sentByNameSnapshot'|'orderedByEnteredName'>;
+/** A typed name (Ordered by, Checked by): plain text on one line, control characters removed. Callers allow at most 80 characters. */
+export function cleanTypedName(value:unknown){
+  return typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim():'';
+}
 const same=(a:string,b:string)=>a.toLocaleLowerCase('en-GB')===b.toLocaleLowerCase('en-GB');
 
 /** Who started the order and, when someone else pressed Send, who sent it. Names are saved from each person's own login. */

@@ -1,4 +1,5 @@
 import {orderWithoutPrices} from '../shared/price-visibility.ts';
+import {cleanTypedName} from '../shared/order-people.ts';
 import {createHash} from 'node:crypto';
 import {orderMinimum} from '../shared/order-minimum.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -104,8 +105,7 @@ export const NAME_REQUIRED='Type your name in "Your name (who is ordering)" befo
 
 /** The name typed on Review order. Plain text only, at most 80 characters. */
 export function readEnteredName(value:unknown){
-  if(typeof value!=='string')return '';
-  const name=value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+  const name=cleanTypedName(value);
   if(name.length>80)throw new Error('Your name must be at most 80 characters.');
   return name;
 }

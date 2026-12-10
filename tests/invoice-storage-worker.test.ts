@@ -40,8 +40,8 @@ test('full saved workflow: staff issues, prepared photo, reading, unit review, c
  r=mem.data.get(key);r.receipt.issues.find((i:any)=>i.kind==='DAMAGED').documentIds=[evidence.documentId];
  const original=structuredClone(mem.data.get('_invoice_case_documents/'+f.identity.documentId)),originalPrices=r.lines.map((l:any)=>l.expectedPrice);
  const command=async(kind:string,payload:any={},user=sampleOwner.id)=>f.call({action:'invoice-case-command',command:{kind,requestId:crypto.randomUUID(),expectedVersion:mem.data.get(key).version,...payload}},user);
- const submitted=await command('submit-receipt',{receipt:r.receipt},sampleStaff.id);assert.equal(submitted.record.lines[0].expectedPrice,undefined);
- await assert.rejects(()=>command('submit-receipt',{receipt:r.receipt},sampleStaff.id),/submitted/);
+ const submitted=await command('submit-receipt',{receipt:{...r.receipt,checkedByName:'Mei'}},sampleStaff.id);assert.equal(submitted.record.lines[0].expectedPrice,undefined);
+ await assert.rejects(()=>command('submit-receipt',{receipt:{...r.receipt,checkedByName:'Mei'}},sampleStaff.id),/submitted/);
  f.identity.expectedVersion=mem.data.get(key).version;
  await uploadInvoicePreparation(f.call,f.identity,f.plan);
  for(let i=0;i<4;i++)await f.call({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]});
