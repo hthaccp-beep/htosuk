@@ -19,6 +19,7 @@ const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were
 
 export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
  const {record,busy,error,run,command}=useInvoiceCase(order.id);
+ const [todo,setTodo]=useState<string[]>([]);
  const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.slice(0,1).map(i=>i.id)));}},[record,draft]);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
@@ -51,8 +52,25 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   if(uploadPending)return;
   // Checked by is typed every time (owner, 10 Dec 2026), like Ordered by. The server refuses a submit without it.
   const name=checkedBy.trim();
-  if(submit&&!name){setNameError('Type your name in "Checked by" so everyone can see who checked this delivery.');document.getElementById('ic-checked-by')?.focus();return;}
-  setNameError('');
+  // Everything still missing is listed at once (10 Dec 2026), not one message per press.
+  if(submit){
+   const missing:{text:string;focus:string}[]=[];
+   if(!draft!.documentIds.length)missing.push({text:'upload a photo or file of the invoice or delivery note',focus:''});
+   else if(!draft!.readable)missing.push({text:'tick "I can read every page"',focus:'ic-readable'});
+   if(!draft!.statuses.length)missing.push({text:'choose what arrived (Received, or the problems)',focus:''});
+   const empty=draft!.statuses.filter(st=>st!=='RECEIVED'&&!draft!.issues.some(i=>i.kind===st));
+   if(empty.length)missing.push({text:'add an item for '+empty.map(st=>staffStatuses[st].toLowerCase()).join(', '),focus:''});
+   const unfinished=draft!.issues.filter(i=>i.kind!=='OTHER'&&!i.lineId);
+   if(unfinished.length)missing.push({text:'select the ordered item for each problem',focus:''});
+   if(!name)missing.push({text:'type your name in "Checked by"',focus:'ic-checked-by'});
+   if(missing.length){
+    setTodo(missing.map(m=>m.text));
+    if(!name)setNameError('Type your name in "Checked by" so everyone can see who checked this delivery.');
+    const first=missing.find(m=>m.focus);if(first&&missing[0].focus)document.getElementById(missing[0].focus)?.focus();
+    return;
+   }
+  }
+  setTodo([]);setNameError('');
   const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...draft,checkedByName:name}:draft});
   if(result){setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Submitted for Accounts checking. This does not approve the invoice.':'Draft saved.');if(submit)void readSavedScan(result.record);}
  };
@@ -68,15 +86,15 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      <h3>1. Upload invoice or delivery note</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
-      <DocumentUpload onPendingChange={onUploadPending} record={record} run={run} kind={kind} label="Photograph or upload document" compact onUploaded={id=>change({documentIds:[...new Set([...draft.documentIds,id])],readable:false})} onUploadedFile={(file,id)=>{if(['image/jpeg','image/png'].includes(file.type))setPhotos(old=>[...old.filter(p=>p.documentId!==id),{documentId:id,kind,file}]);}}/>
+      <DocumentUpload confirmReadable={false} onPendingChange={onUploadPending} record={record} run={run} kind={kind} label="Photograph or upload document" compact onUploaded={id=>change({documentIds:[...new Set([...draft.documentIds,id])],readable:false})} onUploadedFile={(file,id)=>{if(['image/jpeg','image/png'].includes(file.type))setPhotos(old=>[...old.filter(p=>p.documentId!==id),{documentId:id,kind,file}]);}}/>
      </div>}
      {!locked&&<CaseDocuments record={record} ids={record.documents.filter(d=>['INVOICE','DELIVERY'].includes(d.kind)).map(d=>d.id)}/>}
      {!locked&&photos.filter(p=>draft.documentIds.includes(p.documentId)).map(p=><div key={p.documentId} className="ic-staff-scan">
-      <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} sourceLabel="Crop and enhance photo" disabled={busy} onDirty={setPrepDirty}
-       saveLabel="Use this scan" saveNote="The AI reads this cleaned-up scan after you submit." savedNote="Scan ready. The AI will read it when you submit."
-       onConfirmed={photo=>{setScans(old=>({...old,[p.documentId]:photo.plan}));return true;}}/>
+      {/* No "Use this scan" button any more (10 Dec 2026): the cleaned-up scan is kept automatically and read after Submit. */}
+      <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={busy} onDirty={setPrepDirty}
+       onPrepared={photo=>setScans(old=>({...old,[p.documentId]:photo.plan}))}/>
      </div>)}
-     {draft.documentIds.length>0?<label className="h-check"><input type="checkbox" checked={draft.readable} onChange={e=>change({readable:e.target.checked})}/>I have checked all pages are complete and readable.</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
+     {draft.documentIds.length>0?<label className="h-check ic-readable-tick"><input id="ic-readable" type="checkbox" checked={draft.readable} onChange={e=>{change({readable:e.target.checked});setTodo([]);}}/>I can read every page: names, quantities, prices and totals. (If a page is missing or blurry, upload a clearer photo first.)</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
     </section>
     <section className="ic-section">
      <h3>2. Tell Accounts what arrived</h3>
@@ -113,7 +131,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanBusy&&'⏳ '}{scanStatus}</p>}
-   {!locked&&<section className="ic-section ic-checked-by"><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time, also after Save draft (the name is not kept in a draft). Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   {!locked&&<section className="ic-section ic-checked-by"><h3>3. Your name and submit</h3><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time, also after Save draft (the name is not kept in a draft). Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">Still to do before you can submit: {todo.join(' · ')}.</p>}
    {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy} disabled={uploadPending} onClick={()=>void save(true)}>Submit for checking</Button></>}</div>
   </>}
  </Modal>;

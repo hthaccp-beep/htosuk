@@ -25,7 +25,7 @@ export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
  const current:Omit<typeof state,'key'>=state.key===idsKey?state:{summaries:{},loading:!paused&&uniqueIds.length>0,failed:false,completed:0};
  return {...current,total:uniqueIds.length,retry:()=>setAttempt(value=>value+1)};
 }
-export function InvoiceUploadStatus({order,summary,enabled,loading}:{order:OrderRecord;summary?:InvoiceReceiptSummary;enabled:boolean;loading:boolean}){
- const status=historyInvoiceStatus(order,summary,enabled,loading);
+export function InvoiceUploadStatus({order,summary,enabled,loading,accounts=true}:{order:OrderRecord;summary?:InvoiceReceiptSummary;enabled:boolean;loading:boolean;accounts?:boolean}){
+ const status=historyInvoiceStatus(order,summary,enabled,loading,accounts);
  return <span className="h-history-invoice-status"><Tag tone={status.tone}>{status.label}</Tag>{status.detail&&<small>{status.detail}</small>}{enabled&&summary?.checkedBy&&<small>Checked by {summary.checkedBy}</small>}</span>;
 }

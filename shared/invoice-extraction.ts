@@ -1,6 +1,7 @@
 import {confirmedBlankReview,isBlankRowCandidate} from './invoice-blank-review.ts';
 import type {InvoiceCase} from './invoice-case.ts';
 import {rememberedFor,sameWording} from './invoice-supplier-memory.ts';
+import {orderReference as shortOrderReference} from './order-reference.ts';
 
 /** Document facts only. Null means unreadable/not printed, never zero. */
 export interface ExtractedInvoiceRow {
@@ -77,15 +78,51 @@ const norm=(v:string|null|undefined)=>(v||'').normalize('NFKC').trim().replace(/
 const unitAliases:Record<string,string>={bags:'bag',cases:'case',packs:'pack',units:'unit',pieces:'piece',bottles:'bottle',kilograms:'kg',kilogram:'kg'};
 const unit=(v:string|null)=>unitAliases[norm(v)]||norm(v);
 const pence=(v:number)=>Math.round(v*100);
+/** HTOS order ids are UUIDs; the purchase order shows their first 8 characters. Anything else is the supplier's own number. */
+const htosLikeReference=(ref:string)=>{const v=ref.trim().replace(/^#/,'');return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)||/^(?=.*[a-f])[0-9a-f]{8}$/i.test(v);};
+const sameOrderReference=(orderId:string,ref:string)=>{const v=norm(ref.replace(/^\s*#/,''));return norm(orderId)===v||norm(shortOrderReference(orderId))===v;};
+/**
+ * OURS: one of this invoice's HTOS orders. OTHER_ORDER: looks like a different HTOS order.
+ * SUPPLIER: the supplier's own sales/order number (10 Dec 2026). It must not stop items matching,
+ * otherwise every row became "billed but not ordered" and the claim became the whole invoice.
+ */
+export function orderReferenceKind(record:Pick<InvoiceCase,'orderIds'>,ref:string):'OURS'|'OTHER_ORDER'|'SUPPLIER'{
+ if(record.orderIds.some(id=>sameOrderReference(id,ref)))return 'OURS';
+ return htosLikeReference(ref)?'OTHER_ORDER':'SUPPLIER';
+}
+const companyNoise=/\b(ltd|limited|plc|llp|co|company|uk|the|and|foods?|trading|wholesale|t\/a|sample)\b/g;
+const placeNoise=/\b(hare|tortoise|h ?& ?t|ht|ltd|limited|restaurant|restaurants|branch|the|and|sample)\b/g;
+const letters=(v:string,noise:RegExp)=>norm(v).replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').replace(noise,' ').replace(/\s+/g,' ').trim();
+const agrees=(printed:string,expected:string,noise:RegExp)=>{
+ const a=letters(printed,noise),b=letters(expected,noise);if(!a||!b)return true;
+ const ja=a.replace(/ /g,''),jb=b.replace(/ /g,'');if(ja.includes(jb)||jb.includes(ja))return true;
+ const words=b.split(' ').filter(w=>w.length>2);return words.length>0&&words.every(w=>a.includes(w));
+};
+/**
+ * Plain-English problems when the document clearly names another supplier or branch (10 Dec 2026).
+ * Missing names are not a problem here; small wording differences (Ltd, "Hare & Tortoise", capitals) are ignored.
+ */
+export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|'branchName'>,extracted:Pick<ExtractedInvoice,'supplier'|'branch'|'customerName'>):string[]{
+ const problems:string[]=[];
+ if(extracted.supplier&&!agrees(extracted.supplier,record.supplierName,companyNoise))problems.push(`The document is from "${extracted.supplier}", but this order is with ${record.supplierName}.`);
+ const place=[extracted.branch,extracted.customerName].filter((v):v is string=>!!v&&!!v.trim());
+ if(place.length&&!place.some(v=>agrees(v,record.branchName,placeNoise)))problems.push(`The document is for "${place[0]}", but this order is for ${record.branchName}.`);
+ return problems;
+}
+
 export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,input:unknown):InvoiceExtractionDraft {
  const extracted=parseInvoiceExtraction(input),document=record.documents.find(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind));
  if(!document)throw new Error('Choose an original invoice or delivery note linked to this review.');
  const warnings=[...extracted.warnings];
- const identity=!!extracted.supplier&&norm(extracted.supplier)===norm(record.supplierName)&&!!extracted.branch&&norm(extracted.branch)===norm(record.branchName);
- if(!identity)warnings.push('Confirm supplier and branch: the document names are missing or do not exactly match this order.');
+ const identityProblems=documentIdentityProblems(record,extracted);
+ const identity=!!extracted.supplier&&!!(extracted.branch||extracted.customerName)&&!identityProblems.length;
+ if(identityProblems.length)warnings.push('Different supplier or branch on the document: '+identityProblems.join(' '));
+ else if(!identity)warnings.push('Confirm supplier and branch: the document names are missing or do not exactly match this order.');
  const references=[...new Set([...extracted.orderReferences,...extracted.rows.map(r=>r.orderReference).filter((x):x is string=>!!x)])];
- const foreignReference=references.some(ref=>!record.orderIds.some(id=>norm(id)===norm(ref)));
- if(foreignReference)warnings.push('This document includes another or unrecognised order reference. Allocate its rows before using figures.');
+ const foreignReference=references.some(ref=>orderReferenceKind(record,ref)!=='OURS');
+ if(references.some(ref=>orderReferenceKind(record,ref)==='OTHER_ORDER'))warnings.push('This document includes another or unrecognised order reference. Allocate its rows before using figures.');
+ const supplierNumbers=references.filter(ref=>orderReferenceKind(record,ref)==='SUPPLIER');
+ if(supplierNumbers.length)warnings.push(`Supplier's own order number on the document (${supplierNumbers.slice(0,3).join(', ')}): kept for information, not used to match items.`);
  if(references.length>1)warnings.push('Multiple order references: keep every row and allocate it to its original order.');
  if(!references.length)warnings.push('No readable order reference: confirm the order manually.');
  if(extracted.documentType!=='INVOICE')warnings.push('This is not a confirmed invoice. Delivery quantities do not establish an invoice charge.');
@@ -109,7 +146,9 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
    return {source,candidateIds:[],mayUseFigures:false,unitReviewRequired:false,blankReviewRequired:!confirmed,blankConfirmed:!!confirmed,warnings:confirmed?['Accounts confirmed this original row is blank and not charged. Delivery and out-of-stock status are unchanged.']:[...source.uncertain,'Check the original: confirm this row is blank and not charged, or keep it on hold.']};
   }
   // Same code, same wording once supplier formatting is ignored, or wording Accounts confirmed before for this supplier.
-  const sameOrder=(l:InvoiceCase['lines'][number])=>!source.orderReference||norm(l.orderId)===norm(source.orderReference);
+  // A supplier's own order number on the row is ignored for matching; only HTOS order numbers split rows by order.
+  const rowReference=source.orderReference?orderReferenceKind(record,source.orderReference):null;
+  const sameOrder=(l:InvoiceCase['lines'][number])=>!rowReference||rowReference==='SUPPLIER'||rowReference==='OURS'&&sameOrderReference(l.orderId,source.orderReference!);
   const remembered=record.lines.filter(l=>sameOrder(l)&&!!rememberedFor(record,source,l));
   const candidates=remembered.length?remembered:record.lines.filter(l=>(source.code?!!l.code&&norm(l.code)===norm(source.code):norm(l.name)===norm(source.description)||sameWording(l.name,source.description))&&sameOrder(l));
   const exact=remembered.length?remembered:candidates.filter(l=>!!source.unit&&unit(l.unit)===unit(source.unit)),line=exact.length===1?exact[0]:undefined;

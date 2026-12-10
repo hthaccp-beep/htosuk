@@ -16,3 +16,19 @@ export function uploadSummaryLabel(summary:InvoiceReceiptSummary|undefined){
  if((summary.documents||0)>0)return 'Uploaded · report to submit';
  return summary.receipt==='DRAFT'?'Report draft · no upload':'Not uploaded';
 }
+
+/**
+ * Words for staff and branch managers (10 Dec 2026). They cannot act on Accounts steps such as
+ * "Check invoice items", so after submitting they only see where the invoice is.
+ */
+export function staffInvoiceStatus(summary:InvoiceReceiptSummary|undefined):{label:string;tone:''|'amber'|'green'|'red'}{
+ if(!summary)return {label:'Status unavailable',tone:''};
+ if(summary.status==='APPROVED')return {label:'Invoice approved',tone:'green'};
+ if(summary.receipt!=='SUBMITTED'){
+  if((summary.documents||0)>0)return {label:'Uploaded · report to finish',tone:'amber'};
+  return {label:summary.receipt==='DRAFT'?'Report draft · no upload':'Not uploaded',tone:'amber'};
+ }
+ if(summary.status==='HOLD')return {label:'On hold with Accounts',tone:'red'};
+ if(['CLAIM_DRAFT','WAITING_CREDIT','CREDIT_REVIEW','CREDIT_APPROVED'].includes(summary.status||''))return {label:'Credit being chased',tone:'amber'};
+ return {label:'With Accounts',tone:''};
+}

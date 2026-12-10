@@ -64,7 +64,7 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
   useEffect(()=>setScanFrom(pagedData.scanned),[branchId,supplierId,status,search,page]);
   const scanPaused=more&&orders.length<needed&&pagedData.scanned-scanFrom>=300;
   useEffect(()=>{if(more&&pagedData.ready&&!pagedData.loading&&!invoiceFilter&&orders.length<needed&&!scanPaused)void pagedData.loadOlder();},[more,pagedData.ready,pagedData.loading,orders.length,needed,scanPaused,invoiceFilter]);
-  const invoiceStatus=(o:OrderRecord)=><InvoiceUploadStatus order={o} summary={uploadSummaries[o.id]} enabled={invoiceStatusesEnabled&&canEditOutgoing(user,o)} loading={statusLoading}/>;
+  const invoiceStatus=(o:OrderRecord)=><InvoiceUploadStatus order={o} summary={uploadSummaries[o.id]} enabled={invoiceStatusesEnabled&&canEditOutgoing(user,o)} loading={statusLoading} accounts={can(user,'review_invoices')&&can(user,'view_prices')}/>;
   const hasFilters=Boolean(branchId||supplierId||search||status!=='ALL'||internalBranch);
   const clearFilters=()=>{setBranch('');setSupplier('');setSearch('');setStatus('ALL');setParams(previous=>{const next=new URLSearchParams(previous);next.delete('status');return next;});};
   const days=incoming?[]:historyDayGroups(shown);

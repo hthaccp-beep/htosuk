@@ -96,4 +96,6 @@ export function invoiceApprovalProblems(record:InvoiceCase):string[]{
  if(record.credits.some(c=>c.status==='DRAFT'))errors.push('Review the pending credit note.');
  return [...new Set(errors)];
 }
-export function filterInvoiceCases(records:InvoiceCase[],filters:{branchId?:string;supplierId?:string;status?:string;search?:string}){const query=filters.search?.trim().toLowerCase()||'';return records.filter(r=>(!filters.branchId||r.branchId===filters.branchId)&&(!filters.supplierId||r.supplierId===filters.supplierId)&&(!filters.status||r.status===filters.status)&&(!query||[r.invoiceReference,...r.orderIds,r.branchName,r.supplierName].join(' ').toLowerCase().includes(query)));}
+/** Everything Accounts or an approver still has to finish: not staff drafts, not approved. */
+export const invoiceTodoStatuses:CaseStatus[]=['CHECKING','REVIEW','HOLD','CLAIM_DRAFT','WAITING_CREDIT','CREDIT_REVIEW','CREDIT_APPROVED'];
+export function filterInvoiceCases(records:InvoiceCase[],filters:{branchId?:string;supplierId?:string;status?:string;search?:string}){const query=filters.search?.trim().toLowerCase()||'';return records.filter(r=>(!filters.branchId||r.branchId===filters.branchId)&&(!filters.supplierId||r.supplierId===filters.supplierId)&&(!filters.status||(filters.status==='TODO'?invoiceTodoStatuses.includes(r.status):r.status===filters.status))&&(!query||[r.invoiceReference,...r.orderIds,r.branchName,r.supplierName].join(' ').toLowerCase().includes(query)));}

@@ -4,7 +4,7 @@ import {invoicePreparationAction} from './invoice-preparation-storage.ts';
 import {laterDeliveryAction} from './later-delivery-service.ts';
 import {createHash} from 'node:crypto';
 import {FieldPath} from 'firebase-admin/firestore';
-import {emptyInvoiceCase,canReviewInvoices,invoiceScope,filterInvoiceCases,type InvoiceCase,type InvoiceDocument} from '../shared/invoice-case.ts';
+import {emptyInvoiceCase,canReviewInvoices,invoiceScope,filterInvoiceCases,invoiceTodoStatuses,type InvoiceCase,type InvoiceDocument} from '../shared/invoice-case.ts';
 import {outgoingOrderPartitions} from '../shared/order-scope.ts';
 import {applyInvoiceCommand,assertInvoiceAccess,assertApproverAccess,isInvoiceAccounts,isInvoiceApprover,staffCase,InvoiceCaseError} from './invoice-case-validation.ts';
 import {readSupplierMemory,withSupplierMemory,writeSupplierMemoryIfChanged} from './invoice-supplier-memory-store.ts';
@@ -93,7 +93,7 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   const rows:InvoiceCase[]=[];let more=false;
   for(const p of selected){
    let q=db.collection('_invoice_cases');const branch=filters.branchId||p.branchId,supplier=filters.supplierId||p.supplierId;
-   if(branch)q=q.where('branchId','==',branch);if(supplier)q=q.where('supplierId','==',supplier);if(filters.status)q=q.where('status','==',filters.status);
+   if(branch)q=q.where('branchId','==',branch);if(supplier)q=q.where('supplierId','==',supplier);if(filters.status==='TODO')q=q.where('status','in',invoiceTodoStatuses);else if(filters.status)q=q.where('status','==',filters.status);
    q=q.orderBy(FieldPath.documentId());if(body.cursor)q=q.startAfter(id(body.cursor));
    const page=await q.limit(101).get();more ||= page.docs.length===101;
    for(const d of page.docs){const r=d.data();if(invoiceScope(user,r))rows.push(r);}
