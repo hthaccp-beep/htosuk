@@ -25,10 +25,12 @@ const handleError=(context:string)=>(error:any)=>{
 const rows=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id}));
 const orders=(snap:any)=>snap.docs.map((d:any)=>({...d.data(),id:d.id,_hasPendingWrites:d.metadata.hasPendingWrites})) as OrderRecord[];
 // Offline with nothing cached: keep the lists already on screen (or from the order pack) instead of emptying them.
+// Read log name: "orders-recent" and "orders-open" apart, so the usage panel shows which order list costs most.
+const logName=(key:string)=>key.startsWith('orders:')?key.split(':').slice(0,2).join('-'):key.split(':')[0].replace('/','-');
 const offlineEmpty=(snap:any)=>snap?.metadata?.fromCache===true&&snap.empty===true&&typeof navigator!=='undefined'&&navigator.onLine===false;
 function listen(scope:string,key:string,ref:any,select:(snap:any)=>any,apply:(value:any)=>void,request?:Record<string,unknown>){
  if(request&&!can(useAppStore.getState().currentUser,'view_prices'))return shareFirestore(scope,key,(next,error)=>subscribeProtectedRecords(request,next,error),apply,handleError(key));
- return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,countedSnapshot(key.split(':')[0].replace('/','-'),(snap:any)=>{if(offlineEmpty(snap))return;next(select(snap));}),error),apply,handleError(key));
+ return shareFirestore(scope,key,(next,error)=>onSnapshot(ref,countedSnapshot(logName(key),(snap:any)=>{if(offlineEmpty(snap))return;next(select(snap));}),error),apply,handleError(key));
 }
 function useCollection(scope:string,name:string,needed:boolean,apply:(value:any[])=>void){
  useEffect(()=>{if(!scope||!needed)return;return listen(scope,name,collection(db,name),rows,apply);},[scope,name,needed,apply]);
@@ -104,7 +106,7 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
   if(incomingPage){actions.syncLiveOrders([]);return;}
   if(!scope||!currentUser||!demand.orders)return;
   const partitions=outgoingOrderPartitions(currentUser),global=partitions.some(p=>!p.branchId&&!p.supplierId);
-  if(!global)return subscribeOrderPartitions(db,partitions,value=>actions.syncLiveOrders(value.filter(o=>shouldRetainInLiveSync(o,cutoff))),handleError('Outgoing Orders'),scope,!can(currentUser,'view_prices'));
+  if(!global)return subscribeOrderPartitions(db,partitions,value=>actions.syncLiveOrders(value.filter(o=>shouldRetainInLiveSync(o,cutoff))),handleError('Outgoing Orders'),scope,!can(currentUser,'view_prices'),cutoff);
   let recent:OrderRecord[]=[],open:OrderRecord[]=[];
   const publish=()=>{const merged=new Map<string,OrderRecord>();for(const order of [...open,...recent])merged.set(order.id,order);actions.syncLiveOrders([...merged.values()].filter(o=>shouldRetainInLiveSync(o,cutoff)));};
   const stopRecent=listen(scope,'orders:recent:'+cutoff,query(collection(db,'orders'),where('createdAt','>=',cutoff)),orders,value=>{recent=value;publish();},{resource:'orders',start:cutoff});
@@ -117,7 +119,7 @@ export function useFirestoreSync(currentUser:User|null,location='*'){
   // If outgoing already covers a supplier, no second listener is necessary.
   const global=outgoing.some(p=>!p.branchId&&!p.supplierId);
   const partitions=!incomingPage&&global?[]:(JSON.parse(incomingKey) as string[]).filter(id=>incomingPage||!outgoing.some(p=>!p.branchId&&p.supplierId===id)).map(supplierId=>({supplierId}));
-  return subscribeOrderPartitions(db,partitions,value=>actions.syncIncomingOrders(value.filter(o=>shouldRetainInLiveSync(o,cutoff))),handleError('Incoming Orders'),scope,!can(currentUser,'view_prices'));
+  return subscribeOrderPartitions(db,partitions,value=>actions.syncIncomingOrders(value.filter(o=>shouldRetainInLiveSync(o,cutoff))),handleError('Incoming Orders'),scope,!can(currentUser,'view_prices'),cutoff);
  },[scope,demand.orders,incomingKey,cutoff,incomingPage]);
  const sourceKey=JSON.stringify([...new Set(Object.values(requests).map(r=>r.sourceOrderId).filter(Boolean))].sort());
  useEffect(()=>{
