@@ -71,8 +71,11 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     });
     const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,deliverySlot,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
     order.minimumOrderCheck=orderMinimum(supplier,input.branchId,items,manualItems);
-    if(order.status==='PLACED'){// Older app versions and orders kept offline before 9.65 have no typed name: keep them working with the login name.
-const typed=readEnteredName(input.orderedByEnteredName);if(typed)order.orderedByEnteredName=typed;order.sentByUserId=uid;order.sentByNameSnapshot=user.displayName||'';order.sentAt=offline?offline.queuedAt:now.toISOString();}
+    if(order.status==='PLACED'){
+      // The owner made the typed name compulsory (2026-12-10). Only an order kept on a phone offline before 9.65 went live may arrive without one.
+      const typed=readEnteredName(input.orderedByEnteredName);
+      if(!typed&&!(offline&&offline.queuedAt<NAME_REQUIRED_FROM))throw new Error(NAME_REQUIRED);
+      if(typed)order.orderedByEnteredName=typed;order.sentByUserId=uid;order.sentByNameSnapshot=user.displayName||'';order.sentAt=offline?offline.queuedAt:now.toISOString();}
     if(offline){order.createdAt=offline.queuedAt;order.offlineDispatch=offline;}
     tx.set(ref,order);
     return {success:true,order:visible(order)};
@@ -94,6 +97,10 @@ export function readOfflineDetails(value:any,now:Date){
   }
   return out;
 }
+
+/** 9.65 went live at 13:43 London time on 10 Dec 2026; offline orders queued before then had no name box. */
+const NAME_REQUIRED_FROM='2026-12-10T13:45:00.000Z';
+export const NAME_REQUIRED='Type your name in "Your name (who is ordering)" before sending. If you can\u2019t see that box, press Update now to get the latest HTOS.';
 
 /** The name typed on Review order. Plain text only, at most 80 characters. */
 export function readEnteredName(value:unknown){
