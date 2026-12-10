@@ -67,7 +67,7 @@ test('loading data does not make other screens re-read; saving still does',async
 });
 test('Overview counts pending price notices without reading every notice',async()=>{
  const {syncDemand}=await import('../shared/sync-demand.ts');
- assert.equal(syncDemand('/').priceNoticesPendingOnly,true);
+ assert.equal(syncDemand('/overview').priceNoticesPendingOnly,true);
  assert.equal(syncDemand('/catalogue-prices').priceNoticesPendingOnly,false);
  assert.equal(syncDemand('/settings?tab=approvals').priceNoticesPendingOnly,false);
 });
@@ -104,4 +104,25 @@ test('read meter counts documents per request, one for an empty query, and nothi
  const {reads}=await metered(async()=>{await stub.get(3);await stub.get(0);await stub.all();await Promise.all([stub.get(2),stub.get(2)]);});
  assert.equal(reads,3+1+2+4);
  const [a,b]=await Promise.all([metered(()=>stub.get(7)),metered(()=>stub.get(1))]);assert.deepEqual([a.reads,b.reads],[7,1],'parallel requests are kept apart');
+});
+test('home page (workspace choice) reads no orders, products or price notices; the Overview does',async()=>{
+ const {syncDemand}=await import('../shared/sync-demand.ts');
+ const home=syncDemand('/'),overview=syncDemand('/overview');
+ assert.equal(home.orders,false);assert.equal(home.priceNotices,false);assert.equal(home.productExists,false);
+ assert.equal(overview.orders,true);assert.equal(overview.priceNotices,true);assert.equal(overview.productExists,true);
+});
+test('read log: each area is listed once (HACCP sub-pages and Settings tabs grouped)',async()=>{
+ const {readsByArea}=await import('../app/htos/DatabaseUsage.tsx');
+ const rows=[{screen:'kitchen',data:'ks-today',reads:160},{screen:'kitchen-daily',data:'ks-today',reads:50},{screen:'haccp',data:'x',reads:10},{screen:'settings-users',data:'users',reads:30},{screen:'settings-products',data:'products',reads:20},{screen:'overview',data:'orders',reads:500},{screen:'home',data:'profile',reads:5}];
+ const areas=readsByArea(rows);
+ assert.deepEqual(areas.map(a=>a[0]),['Overview','HACCP','Settings','Home (workspace choice)']);
+ assert.equal(areas.find(a=>a[0]==='HACCP')![1],220);
+});
+test('read log: the home page is logged apart from the Overview',async()=>{
+ const t=await import('../shared/read-tally.ts');
+ const g:any=globalThis,had='window' in g,old=g.window;
+ g.window={location:{hash:'#/'}};assert.equal(t.currentScreen(),'home');
+ g.window={location:{hash:'#/overview'}};assert.equal(t.currentScreen(),'overview');
+ g.window={location:{hash:'#/kitchen?tab=daily'}};assert.equal(t.currentScreen(),'kitchen-daily');
+ if(had)g.window=old;else delete g.window;
 });

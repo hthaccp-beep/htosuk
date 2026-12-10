@@ -45,13 +45,19 @@ function Meter({label,used,free}:{label:string;used:number;free:number}){
  return <div className="h-usage-meter"><div><span>{label}</span><strong>{n(used)}</strong><small>of {n(free)} free</small></div><i><b style={{width:`${Math.min(100,pct)}%`}} className={pct>=100?'is-over':pct>=80?'is-near':''}/></i></div>;
 }
 
-const SCREEN:Record<string,string>={overview:'Overview',orders:'Order history',deliveries:'Incoming orders',checks:'Delivery checks','new-order':'Place an order',checklists:'Order checklist',settings:'Settings',haccp:'HACCP',kitchen:'HACCP',menu:'Menu',stock:'Stock & waste',cron:'Automatic jobs',reports:'Reports','catalogue-prices':'Price approvals',catalogue:'Catalogue',prices:'Prices'};
+const SCREEN:Record<string,string>={home:'Home (workspace choice)',overview:'Overview',orders:'Order history',deliveries:'Incoming orders',checks:'Delivery checks','new-order':'Place an order',checklists:'Order checklist',settings:'Settings',haccp:'HACCP',kitchen:'HACCP',menu:'Menu',stock:'Stock & waste',cron:'Automatic jobs',reports:'Reports','catalogue-prices':'Price approvals',catalogue:'Catalogue',prices:'Prices'};
 const screenName=(s:string)=>SCREEN[s]||SCREEN[s.split('-')[0]]||(s.startsWith('settings-')?'Settings · '+s.slice(9).replace(/-/g,' '):s.replace(/-/g,' '));
+/** One line per area: HACCP's sub-pages (kitchen, kitchen-daily, haccp…) and Settings' tabs each count once. */
+export const areaName=(s:string)=>screenName(s).split(' · ')[0];
+export function readsByArea(rows:Areas['rows']){
+ const by=new Map<string,number>();
+ for(const r of rows){const a=areaName(r.screen);by.set(a,(by.get(a)||0)+r.reads);}
+ return [...by].sort((a,b)=>b[1]-a[1]);
+}
 const dataName=(d:string)=>d.replace(/^data-read-/,'').replace(/^ks-/,'HACCP ').replace(/-/g,' ');
 function AreaList({areas}:{areas:Areas}){
- const [all,setAll]=useState(false),byScreen=new Map<string,number>();
- for(const r of areas.rows)byScreen.set(r.screen,(byScreen.get(r.screen)||0)+r.reads);
- const screens=[...byScreen].sort((a,b)=>b[1]-a[1]),shown=all?areas.rows.slice(0,25):[];
+ const [all,setAll]=useState(false);
+ const screens=readsByArea(areas.rows),shown=all?areas.rows.slice(0,25):[];
  return <section className="h-usage-areas"><h4>Where the reads came from <small>HTOS log</small></h4>
   <ul>{screens.slice(0,6).map(([s,r])=><li key={s}><span>{screenName(s)}</span><i><b style={{width:`${Math.max(2,Math.round(r/areas.total*100))}%`}}/></i><em>{Math.round(r/areas.total*100)}%</em></li>)}</ul>
   <button type="button" className="h-text-button" onClick={()=>setAll(!all)}>{all?'Hide details':'Show details'}</button>
