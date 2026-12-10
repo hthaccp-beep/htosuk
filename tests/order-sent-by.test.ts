@@ -1,0 +1,54 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {saveOrderEntry} from '../server/order-entry-service.ts';
+import {orderPeople,orderedByText} from '../shared/order-people.ts';
+import {renderPurchaseOrderEmail} from '../shared/order-email-template.ts';
+import {generateWhatsAppLink} from '../utils/whatsapp.ts';
+import {orderWithoutPrices} from '../shared/price-visibility.ts';
+
+const now=new Date('2026-10-11T12:00:00Z');
+const supplier:any={id:'supplier',name:'Kitchen',active:true,allBranches:true,deliveryRules:{default:[0,1,2,3,4,5,6]},email:'supplier@example.test'};
+const branch:any={id:'branch',name:'Ordering branch',active:true,contactPerson:'Branch Manager'};
+const staff:any={id:'staff',displayName:'Ken',active:true,role:'STAFF',branchId:'branch'};
+const manager:any={id:'manager',displayName:'Mei',active:true,role:'MANAGER',branchId:'branch'};
+const item:any={productId:'rice',productNameSnapshot:'Rice',caseQty:1,packQty:0,casePriceSnapshot:10,packPriceSnapshot:2,vatRate:0};
+const base:any={id:'order',branchId:'branch',supplierId:'supplier',orderedByUserId:'staff',createdAt:now.toISOString(),deliveryDate:'2026-10-14',items:[item],manualItems:[],comments:''};
+function database(){
+ const data:Record<string,any>={'users/staff':staff,'users/manager':manager,'branches/branch':branch,'suppliers/supplier':supplier,'products/rice':{id:'rice',name:'Rice',supplierId:'supplier',active:true,casePrice:10,packPrice:2}};
+ const tx={get:async(r:any)=>({data:()=>data[r.path],exists:!!data[r.path]}),set:(r:any,v:any)=>{data[r.path]=v;}};
+ return {data,collection:(c:string)=>({doc:(id:string)=>({path:c+'/'+id})}),runTransaction:async(fn:any)=>fn(tx)};
+}
+
+test('placing an order saves who sent it from their own login',async()=>{
+ const db=database();
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'PLACED'}},now);
+ const saved=db.data['orders/order'];
+ assert.equal(saved.sentByUserId,'staff');assert.equal(saved.sentByNameSnapshot,'Ken');assert.equal(saved.sentAt,now.toISOString());
+ assert.equal(orderedByText(saved),'Ken');
+});
+
+test('a draft keeps no sender; a manager sending it is shown beside the creator',async()=>{
+ const db=database();
+ await saveOrderEntry(db,'staff',{mode:'create',order:{...base,status:'DRAFT'}},now);
+ assert.equal(db.data['orders/order'].sentByUserId,undefined);
+ await saveOrderEntry(db,'manager',{mode:'edit',expectedRevision:1,order:{...base,status:'PLACED'}},now);
+ const saved=db.data['orders/order'];
+ assert.equal(saved.orderedByNameSnapshot,'Ken');assert.equal(saved.sentByNameSnapshot,'Mei');
+ assert.deepEqual(orderPeople(saved),{createdBy:'Ken',sentBy:'Mei'});
+ assert.equal(orderedByText(saved),'Ken (sent by Mei)');
+ assert.equal(orderWithoutPrices(saved).sentByNameSnapshot,'Mei','staff without price access still see who sent it');
+});
+
+test('older orders with no sender still show the person who ordered',()=>{
+ assert.equal(orderedByText({orderedByUserId:'a',orderedByNameSnapshot:'Ken'}),'Ken');
+ assert.equal(orderedByText({}),'');
+});
+
+test('supplier email and WhatsApp show Ordered by, keeping the branch contact person',()=>{
+ const order:any={...base,status:'PLACED',branchNameSnapshot:'Ordering branch',supplierNameSnapshot:'Kitchen',orderedByNameSnapshot:'Ken',sentByUserId:'manager',sentByNameSnapshot:'Mei <b>'};
+ const html=renderPurchaseOrderEmail(order,branch,supplier);
+ assert.match(html,/<strong>Ordered by:<\/strong> Ken \(sent by Mei &lt;b&gt;\)/);
+ assert.match(html,/<strong>Contact Person:<\/strong> Branch Manager/);
+ const text=decodeURIComponent(generateWhatsAppLink(order,branch,'07700900000').split('text=')[1]);
+ assert.match(text,/_Ordered by: Ken \(sent by Mei <b>\)_/);
+});

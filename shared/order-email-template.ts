@@ -1,6 +1,7 @@
 import type {OrderRecord,Branch,Supplier} from '../types.ts';
 import {orderReference} from './order-reference.ts';
 import {withDeliverySlot} from '../utils/deliveryScheduler.ts';
+import {orderedByText} from './order-people.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
 
@@ -30,6 +31,7 @@ export function renderPurchaseOrderEmail(order:OrderRecord,branch?:Partial<Branc
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:14px;line-height:1.6;"><tr>
 <td class="po-meta" width="50%" valign="top" style="padding-right:16px;overflow-wrap:anywhere;">
 <div><strong>Order Number:</strong> ${escape(orderReference(order.id))}</div>
+${orderedByText(order)?`<div><strong>Ordered by:</strong> ${escape(orderedByText(order))}</div>`:''}
 <div><strong>Contact Person:</strong> ${escape(contact)}</div>
 <div><strong>Telephone:</strong> ${escape(branch?.contactPhone||'N/A')}</div>
 <div><strong>Email:</strong> ${escape(email)}</div></td>

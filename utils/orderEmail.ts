@@ -1,4 +1,5 @@
 import {renderPurchaseOrderEmail} from '../shared/order-email-template.ts';
+import {orderedByText} from '../shared/order-people.ts';
 import {orderReference} from '../shared/order-reference.ts';
 import {withDeliverySlot} from './deliveryScheduler.ts';
 
@@ -338,6 +339,13 @@ export const generateOrderPDF = async (
   doc.setFont("Helvetica", "bold"); doc.text(label, leftX, y + lineHeight * 3);
   doc.setFont("Helvetica", "normal"); doc.text(value, leftX + 12, y + lineHeight * 3);
 
+  // Ordered by: saved from the sender's own login
+  const orderedBy = orderedByText(order);
+  if (orderedBy) {
+    doc.setFont("Helvetica", "bold"); doc.text("Ordered by: ", leftX, y + lineHeight * 4);
+    doc.setFont("Helvetica", "normal"); doc.text(doc.splitTextToSize(orderedBy, 72)[0], leftX + 20, y + lineHeight * 4);
+  }
+
   // Right Column (x = 110)
   const rightX = 110;
   
@@ -367,7 +375,7 @@ export const generateOrderPDF = async (
     doc.setFont("Helvetica", "normal"); doc.text(value, rightX + 22, y + lineHeight * 3);
   }
 
-  y += (lineHeight * 3) + 10;
+  y += (lineHeight * (orderedBy ? 4 : 3)) + 10;
 
   // --- 3. Order Details Section (2 Column Grid) ---
   doc.setFont("Helvetica", "bold");
