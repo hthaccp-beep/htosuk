@@ -11,8 +11,9 @@ import {SetupGuide} from './KitchenSetupGuide';
 import {DepartmentFilter,DepartmentsProvider,deptName,deptOf,useDepartments} from './KitchenDepartments';
 import {Allergens,Documents,InspectionPack,Scores} from './KitchenInsights';
 import {NotMadeDialog} from './KitchenPlans';
+import {GroupSheet} from './KitchenGroupSheet';
 import {CARRY_DAYS,isMeter,checklistKinds,equipmentKinds,processKinds,londonTime,recordTypes,taskPeriodLabels,taskStatusLabels,limitLabel,
-  COOLING_DEFAULT_MINUTES,coolingTimer,type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
+  COOLING_DEFAULT_MINUTES,coolingTimer,groupTasks,groupStatus,type TaskGroup,type Checklist,type CoolingBatch,type CorrectiveAction,type Equipment,type KitchenRecord,type Review,type Task,type TaskPeriod,type TaskStatus} from '../../shared/kitchen-safety';
 import {KITCHEN_SECTIONS,KITCHEN_HOME_TAB} from './workspaces';
 import {FormRow,KitchenDeliveries,KitchenOverview,RowGroup,type Recording} from './KitchenPages';
 import {can as canUser} from '../../store';
@@ -44,10 +45,7 @@ export default function KitchenSafety(){
  useEffect(refresh,[refresh]);
  useEffect(()=>{const back=()=>{if(setup?.offline)refresh();};window.addEventListener('online',back);return()=>window.removeEventListener('online',back);},[setup?.offline,refresh]);
  const saved=(r?:KitchenRecord)=>{
-  // In an opening or closing routine, go straight to the next fridge, then the checklist.
-  const next=recording?.kind==='TEMPERATURE'?recording.then:undefined;
   setVersion(v=>v+1);
-  if(next?.length){const [first,...rest]=next;setRecording(first.kind==='TEMPERATURE'?{...first,then:[...(first.then||[]),...rest]}:first);return;}
   setRecording(null);
   if(r&&r.exception)setDetail(r.id);else setDone(r?{id:r.id,title:recordTitle(r)}:{id:'',title:'Saved on this device. It will upload when you are back online.'});
  };
@@ -86,7 +84,7 @@ export default function KitchenSafety(){
     {tab==='setup'&&!setup.offline&&can('manage_kitchen_safety')&&<KitchenSetup branchId={branchId} branches={branches} setup={setup} onChanged={refresh} startWith={params.get('add')||''} onStarted={()=>go({add:''})} step={params.get('step')||(asked==='forms'?'forms':'')} go={go} onRecord={setRecording}/>}
    </DepartmentsProvider>}
   <PhotoRulesContext.Provider value={setup?.photoRules?.byRole}>
-  {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} progress={recording.progress} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
+  {recording?.kind==='TEMPERATURE'&&<TemperatureForm key={recording.slot||recording.equipment.id} branchId={branchId} equipment={recording.equipment} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='CHECKLIST'&&<ChecklistForm key={recording.checklist.id} branchId={branchId} checklist={recording.checklist} slot={recording.slot} correcting={recording.correcting} onClose={()=>setRecording(null)} onSaved={saved}/>}
   {recording?.kind==='PROCESS'&&setup&&<ProcessForm branchId={branchId} mode={recording.mode} probes={setup.equipment.filter(e=>e.active&&e.kind==='PROBE')} limits={setup.processLimits} correcting={recording.correcting} plan={recording.plan} onClose={()=>setRecording(null)} onSaved={saved}/>}
   </PhotoRulesContext.Provider>
@@ -203,15 +201,6 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
  };
  const start=(t:Task)=>{const r=recordingOf(t);if(r)onRecord(r);};
  const doneT=(t:Task)=>!!t.recordId||waiting.has(t.slot);
- /** The AM or PM walk-round (replaces the opening and closing tiles): fridges one after another, then the checklists and other checks still to do. */
- const walk=(rows:Task[])=>{
-  const todo=rows.filter(t=>!doneT(t)&&openStatus(t.status)&&!t.product&&!t.progress);
-  const ordered=[...todo.filter(t=>t.kind==='TEMPERATURE'),...todo.filter(t=>t.kind!=='TEMPERATURE')];
-  const recs=ordered.flatMap((t,i)=>{const r=recordingOf(t);return r?[r.kind==='TEMPERATURE'?{...r,progress:`${i+1} of ${ordered.length}`}:r]:[];});
-  if(!recs.length)return;
-  const [first,...rest]=recs;
-  onRecord(first.kind==='TEMPERATURE'?{...first,then:rest}:first);
- };
  const [notMade,setNotMade]=useState<Task|null>(null);
  const count=(s:TaskStatus[])=>tasks.filter(t=>s.includes(t.status)).length;
  const overdue=tasks.filter(t=>t.status==='OVERDUE'&&!waiting.has(t.slot));
@@ -231,11 +220,19 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
    onOpen={pending?undefined:more||t.progress&&open?()=>start(t):t.recordId&&!cachedAt?()=>onOpen(t.recordId):open?()=>start(t):undefined}/>;
  };
  const sorted=(p:TaskPeriod)=>tasks.filter(t=>t.period===p).sort((a,b)=>(a.carriedFrom||'9').localeCompare(b.carriedFrom||'9')||(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy)||a.title.localeCompare(b.title));
- const walkButton=(p:TaskPeriod,rows:Task[])=>{
-  if(!canRecord||!isToday||(p!=='AM'&&p!=='PM'))return undefined;
-  const left=rows.filter(t=>!doneT(t)&&openStatus(t.status)).length;
-  return left>0?<Button onClick={()=>walk(rows)}>Start {p} walk-round ({left})</Button>:undefined;
+ // Groups (owner, 10 Dec 2026): one row per department and category; tapping it opens one page to fill in every item.
+ const [sheet,setSheet]=useState<TaskGroup|null>(null);
+ const checklistKind=(id:string)=>setup.checklists.find(c=>c.id===id)?.kind;
+ const groupRow=(g:TaskGroup)=>{
+  if(g.kind==='SINGLE'||g.kind==='CHECKLISTS'&&g.tasks.length===1)return row(g.tasks[0]);
+  const done=g.tasks.filter(doneT).length,status=groupStatus(g.tasks.map(t=>waiting.has(t.slot)&&!t.recordId?{...t,status:'DONE' as TaskStatus}:t));
+  const dept=depts.list.length>1?deptName(g.departmentId,depts.list):'';
+  const names=g.tasks.map(t=>g.kind==='EQUIPMENT'?t.title.split(' · ')[0]:g.kind==='COOKING'?t.product||t.title:t.title).join(', ');
+  const fill=canRecord&&isToday&&g.tasks.some(t=>!doneT(t)&&openStatus(t.status));
+  return <FormRow key={g.key} title={`${dept?`${dept} · `:''}${g.label} (${g.tasks.length})`} detail={`${done} of ${g.tasks.length} done · ${names}`}
+   status={<Tag tone={tone[status]}>{taskStatusLabels[status]}</Tag>} action={fill?'Fill in all':'View'} onOpen={()=>setSheet(g)}/>;
  };
+ const groupsOf=(rows:Task[])=>groupTasks(rows.map(t=>({...t,departmentId:deptOf(t.departmentId,depts.list)})),checklistKind,depts.list.map(d=>d.id));
  return <Panel title={isToday?'Today’s tasks':`Tasks for ${date}`} subtitle={`Every check for today, once: AM, PM, today’s cooking, food cooling, deliveries, then weekly and monthly tasks.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''}`} action={<div className="h-actions"><AlertToggle branchId={branchId}/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   <DepartmentFilter className="ks-pad-x"/>
   {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
@@ -246,16 +243,18 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
    {data.closed?<Empty title="Closed today">This branch is closed on this day in Settings › Branches, so no checks are due.</Empty>:<>
     {!tasks.length&&<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment and checklists for this department in HACCP setup.':'Ask a manager to set up this branch’s checks.'}</Empty>}
     {PERIODS.map(p=>{const rows=sorted(p.id);return <React.Fragment key={p.id}>
-     {rows.length>0&&<RowGroup title={p.label} note={p.note} actions={walkButton(p.id,rows)}>{rows.map(row)}</RowGroup>}
+     {rows.length>0&&<RowGroup title={p.label} note={p.note}>{groupsOf(rows).map(groupRow)}</RowGroup>}
      {p.id==='COOKING'&&isToday&&online&&<>
       <CoolingNow branchId={branchId} maxMinutes={setup.processLimits?.coolingMaxMinutes} canRecord={canRecord} onRecord={onRecord}/>
       <DeliveriesToday branchId={branchId} canRecord={canRecord}/>
      </>}
     </React.Fragment>;})}
    </>}
+   {sheet&&<GroupSheet key={sheet.key} group={sheet} branchId={branchId} equipment={setup.equipment} checklists={setup.checklists} limits={setup.processLimits} deptLabel={depts.list.length>1?deptName(sheet.departmentId,depts.list):''} editable={canRecord&&isToday&&!cachedAt} onOpen={id=>{setSheet(null);onOpen(id);}} onClose={()=>setSheet(null)} onSaved={onChanged}/>}
    {notMade&&<NotMadeDialog branchId={branchId} task={notMade} onClose={()=>setNotMade(null)} onSaved={()=>{setNotMade(null);onChanged();}}/>}
    <details className="ks-rules ks-pad"><summary>How due, overdue and missed work</summary><ul>
-    <li><b>AM</b> checks start, or are due, before 12 noon. Everything else is <b>PM</b>. The walk-round button opens each fridge one after another, then the checklists.</li>
+    <li><b>AM</b> checks start, or are due, before 12 noon. Everything else is <b>PM</b>.</li>
+    <li><b>Groups</b>: checks are grouped by department and type, such as Kitchen fridges and freezers or Bar opening checks. Tap <b>Fill in all</b> to enter every reading on one page and save them together. Anything left empty stays on the list.</li>
     <li><b>Upcoming</b>: before the due-from time today.</li><li><b>Due now</b>: inside the due window.</li><li><b>Overdue</b>: after the due-by time today with no record yet. It can still be recorded and will show as done late.</li>
     <li><b>Missed</b>: the branch has closed for the day (or, with no closing time set, midnight UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.</li>
     <li><b>Recorded somewhere else?</b> It still counts: a fridge reading taken any time in the AM or PM part of the day ticks that check, and cooking recorded with the same food name ticks the planned item.</li>

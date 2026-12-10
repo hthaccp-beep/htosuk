@@ -481,3 +481,33 @@ export function coolingTimer(batch:Pick<CoolingBatch,'startedAt'|'steps'>, now:D
   return {nextAt:new Date(next).toISOString(),deadlineAt:new Date(deadline).toISOString(),final:next===deadline,
     minsToNext:mins(next),minsToDeadline:mins(deadline),late:at>next,overTime:at>deadline};
 }
+
+/**
+ * Daily tasks in groups (owner, 10 Dec 2026): one row per department and category, opening one page where every item
+ * is filled in and saved together. Fridges and freezers, each checklist kind, and each cooking method are groups.
+ * Rice pH and free-choice cooking days keep their own row, because each has its own form.
+ */
+export type TaskGroupKind = 'EQUIPMENT'|'CHECKLISTS'|'COOKING'|'SINGLE';
+export interface TaskGroup {key:string;kind:TaskGroupKind;departmentId:string;label:string;tasks:Task[]}
+const groupOrder = ['EQUIPMENT','OPENING','CLEANING','OTHER','CLOSING','COOKING','SINGLE'];
+export function groupTasks(tasks:Task[], kindOf:(checklistId:string)=>ChecklistKind|undefined, deptOrder:string[]=[]):TaskGroup[] {
+  const groups = new Map<string,TaskGroup&{rank:number}>();
+  for (const t of tasks) {
+    let kind:TaskGroupKind, sub:string, label:string;
+    if (t.kind==='TEMPERATURE') { kind='EQUIPMENT'; sub='EQUIPMENT'; label='Fridges, freezers and equipment'; }
+    else if (t.kind==='CHECKLIST') { const k = (t.checklistId&&kindOf(t.checklistId))||'OTHER'; kind='CHECKLISTS'; sub=k; label=checklistKinds[k]; }
+    else if (t.product && t.planId && t.processKind) { kind='COOKING'; sub='COOKING'; label=processKinds[t.processKind]; }
+    else { kind='SINGLE'; sub='SINGLE'; label=t.title; }
+    const key = kind==='SINGLE' ? `single:${t.slot}` : `${t.departmentId}|${sub}|${kind==='COOKING'?t.planId:''}`;
+    const d = deptOrder.indexOf(t.departmentId);
+    const rank = (d<0?deptOrder.length:d)*100 + groupOrder.indexOf(sub);
+    const g = groups.get(key) || {key,kind,departmentId:t.departmentId,label,tasks:[],rank};
+    g.tasks.push(t); groups.set(key,g);
+  }
+  return [...groups.values()].sort((a,b)=>a.rank-b.rank).map(({rank:_r,...g})=>g);
+}
+/** One status for a group: the worst open status first, then done. */
+export function groupStatus(tasks:Task[]):TaskStatus {
+  for (const s of ['OVERDUE','MISSED','DUE','UPCOMING','FUTURE','DONE_LATE'] as TaskStatus[]) if (tasks.some(t=>t.status===s)) return s;
+  return 'DONE';
+}

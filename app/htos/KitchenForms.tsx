@@ -13,6 +13,11 @@ export function usePhotoNeed(exception:boolean,rules?:Record<string,string>){
  const fromSetup=useContext(PhotoRulesContext),role=useAppStore(s=>s.currentUser?.role);
  return photoNeed(rules||fromSetup,role,exception);
 }
+/** The same photo rule as usePhotoNeed, for a page with many rows (a group on Daily tasks). */
+export function usePhotoRule(){
+ const fromSetup=useContext(PhotoRulesContext),role=useAppStore(s=>s.currentUser?.role);
+ return (exception:boolean)=>photoNeed(fromSetup,role,exception);
+}
 export const photoMissing='Add a photo before saving. A photo is required for your role.';
 export function SafetyNote(){return <p className="ks-safety" role="note">{SAFETY_NOTE}</p>;}
 
@@ -47,7 +52,7 @@ function FinishStep({notes,setNotes,observed,setObserved,exception,concern,setCo
   <SafetyNote/>
  </>;
 }
-const needsAction='Describe what you did straight away before saving.';
+export const needsAction='Describe what you did straight away before saving.';
 
 export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,onSaved,progress}:{branchId:string;equipment:Equipment;slot?:string;correcting?:KitchenRecord;onClose:()=>void;onSaved:(r?:KitchenRecord)=>void;progress?:string}){
  const action=useAction(),[requestId]=useState(newRequestId);
@@ -78,12 +83,8 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
  const action=useAction(),[requestId]=useState(newRequestId);
  const [answers,setAnswers]=useState<Record<string,string>>({}),[observed,setObserved]=useState(localNow),[notes,setNotes]=useState(''),[concern,setConcern]=useState(false),[immediate,setImmediate]=useState(''),[reason,setReason]=useState(''),[photos,setPhotos]=useState<NewPhoto[]>([]);
  const flagged=checklist.items.filter(i=>answerException(i,answers[i.id]||''));
- // A remark on any line (stage 3): tap "Remark" under the task to add one.
- const [remarks,setRemarks]=useState<Record<string,string>>({}),[remarking,setRemarking]=useState<string[]>([]);
+ const [remarks,setRemarks]=useState<Record<string,string>>({});
  const need=usePhotoNeed(flagged.length>0||concern);
- const remarkBox=(id:string,label:string)=>remarking.includes(id)||remarks[id]?<input className="lf-remark" aria-label={`Remark on ${label}`} maxLength={300} placeholder="Remark" value={remarks[id]||''} autoFocus={!remarks[id]} onChange={e=>setRemarks(r=>({...r,[id]:e.target.value}))}/>
-  :<button type="button" className="lf-remark-add" onClick={()=>setRemarking(l=>[...l,id])}>+ Remark</button>;
- const sections=[...new Set(checklist.items.map(i=>i.section||''))];
  const set=(id:string,value:string)=>setAnswers(a=>({...a,[id]:value}));
  const yesNo=checklist.items.filter(i=>i.answer==='YES_NO');
  const missing=checklist.items.filter(i=>i.required&&!answers[i.id]);
@@ -101,6 +102,21 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
    <p className="h-muted">Version {checklist.version} · Procedure awaiting HACCP approval · {done} of {checklist.items.length} done</p>
    <CorrectionField correcting={correcting} reason={reason} setReason={setReason}/>
    {yesNo.length>1&&<div className="h-actions"><Button type="button" variant="quiet" onClick={()=>setAnswers(a=>{const n={...a};for(const i of yesNo)if(!n[i.id])n[i.id]=i.expected;return n;})}>Mark the rest as expected</Button></div>}
+   <ChecklistTasks checklist={checklist} answers={answers} set={set} remarks={remarks} setRemarks={setRemarks}/>
+  </>},
+  {title:'Comment and submit',body:<FinishStep notes={notes} setNotes={setNotes} observed={observed} setObserved={setObserved} exception={flagged.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} photos={photos} setPhotos={setPhotos}
+   reasons={flagged.map(i=>`${i.label}: ${answers[i.id]==='NO'?'No':answers[i.id]==='YES'?'Yes':answers[i.id]}`)} summary={<><strong>{checklist.name}</strong><span>{done} of {checklist.items.length} tasks answered{flagged.length?` · ${flagged.length} need follow-up`:''}</span></>}/>},
+ ]}/>;
+}
+
+/** The tasks of one checklist, ticked on the page. Used by the checklist form and by a group of checklists on Daily tasks. */
+export function ChecklistTasks({checklist,answers,set,remarks,setRemarks}:{checklist:Checklist;answers:Record<string,string>;set:(id:string,value:string)=>void;remarks:Record<string,string>;setRemarks:(f:(r:Record<string,string>)=>Record<string,string>)=>void}){
+ // A remark on any line (stage 3): tap "Remark" under the task to add one.
+ const [remarking,setRemarking]=useState<string[]>([]);
+ const remarkBox=(id:string,label:string)=>remarking.includes(id)||remarks[id]?<input className="lf-remark" aria-label={`Remark on ${label}`} maxLength={300} placeholder="Remark" value={remarks[id]||''} autoFocus={!remarks[id]} onChange={e=>setRemarks(r=>({...r,[id]:e.target.value}))}/>
+  :<button type="button" className="lf-remark-add" onClick={()=>setRemarking(l=>[...l,id])}>+ Remark</button>;
+ const sections=[...new Set(checklist.items.map(i=>i.section||''))];
+ return <>
    {sections.map(section=><fieldset key={section} className="ks-section lf-tasks"><legend>{section||'Tasks'}</legend>
     {checklist.items.filter(i=>(i.section||'')===section).map(item=>{const v=answers[item.id]||'',bad=answerException(item,v);
      if(item.answer==='YES_NO')return <div key={item.id} className={`lf-task ${v?(bad?'bad':'ok'):''}`}>
@@ -113,10 +129,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
      return <div key={item.id} className={`lf-task lf-task-input ${bad?'bad':v?'ok':''}`}><span>{item.label}{!item.required&&<small> Optional</small>}{(item.answer==='NUMBER'||item.answer==='TEMPERATURE')&&<small className="h-muted lf-limit">{limitLabel(item.draftMin,item.draftMax,item.answer==='TEMPERATURE'?'°C':'')}</small>}</span>
       {item.answer==='TEXT'?<input aria-label={item.label} maxLength={500} value={v} onChange={e=>set(item.id,e.target.value)}/>:<input aria-label={item.label} type="number" inputMode="decimal" step="0.1" value={v} onChange={e=>set(item.id,e.target.value)}/>}{remarkBox(item.id,item.label)}</div>;})}
    </fieldset>)}
-  </>},
-  {title:'Comment and submit',body:<FinishStep notes={notes} setNotes={setNotes} observed={observed} setObserved={setObserved} exception={flagged.length>0} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} photos={photos} setPhotos={setPhotos}
-   reasons={flagged.map(i=>`${i.label}: ${answers[i.id]==='NO'?'No':answers[i.id]==='YES'?'Yes':answers[i.id]}`)} summary={<><strong>{checklist.name}</strong><span>{done} of {checklist.items.length} tasks answered{flagged.length?` · ${flagged.length} need follow-up`:''}</span></>}/>},
- ]}/>;
+ </>;
 }
 
 export function recordTitle(r:KitchenRecord){return r.type==='CHECKLIST'?r.checklist?.name||'Checklist':r.type==='TEMPERATURE'?`${r.equipment?.name}: ${r.reading}°C`:r.type==='PROCESS'?processTitle(r):`Delivery · ${r.delivery?.supplierName||''}`;}

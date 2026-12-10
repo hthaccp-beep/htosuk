@@ -13,9 +13,7 @@ import type {SourceFile} from './KitchenRoutineEdit';
 import type {ProcessMode} from './KitchenForms';
 import type {Branch} from '../../types';
 
-export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord;
- /** Leafe-style routine walk: the next readings to open after this one is saved. */
- then?:Recording[];progress?:string}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord;plan?:{slot:string;product?:string;session?:Session;choices?:string[]}};
+export type Recording = {kind:'TEMPERATURE';equipment:Equipment;slot?:string;correcting?:KitchenRecord;}|{kind:'CHECKLIST';checklist:Checklist;slot?:string;correcting?:KitchenRecord}|{kind:'PROCESS';mode:ProcessMode;correcting?:KitchenRecord;plan?:{slot:string;product?:string;session?:Session;choices?:string[]}};
 type Go = (next:Record<string,string>)=>void;
 
 /** One row in a KitchenOS-style list: title, detail, status and an "Open form" arrow. */

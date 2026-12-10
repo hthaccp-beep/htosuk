@@ -9,6 +9,7 @@ import {kitchenAlerts,deptMatches} from '../shared/kitchen-alerts.ts';
 import {verifyGithubToken} from '../server/kitchen-alerts-cron.ts';
 import {generateKeyPairSync,sign as rsaSign} from 'node:crypto';
 import {buildTasks, coolingTimer, COOLING_CHECK_MINUTES, branchClosed, carryEnd, closingTime, dayScore, expiryState, scorePercent, londonDate, scheduleApplies, taskStatus, emptySchedule, type Checklist, type Equipment, type KitchenRecord, type ProcessPlan} from '../shared/kitchen-safety.ts';
+import {groupTasks,groupStatus} from '../shared/kitchen-safety.ts';
 import {WORKBOOK_TEMPLATES, checklistForTemplate, templatesNotAdded, templateFitsChecklist, templateSchedule} from '../shared/kitchen-templates.ts';
 
 // Synthetic, offline fixture only. No live database, no real branches, staff or limits.
@@ -1227,4 +1228,22 @@ test('one flow: pH meters are equipment with no daily reading; H&T forms keep th
   }
   // Fridge readings are their own rows, so the opening checklist no longer asks for them again.
   assert.ok(!WORKBOOK_TEMPLATES.find(t=>t.key==='opening')!.items.some(i=>/readings/i.test(i.label)));
+});
+
+test('daily tasks group by department and category, with one status per group', () => {
+  const base = {window:'',dueFrom:'',dueBy:'',responsibleRole:'',recordId:'',exception:false,period:'AM' as const};
+  const tasks = [
+    {...base,slot:'e:f1:AM',kind:'TEMPERATURE' as const,title:'Fridge 1 · AM',departmentId:'kit',equipmentId:'f1',status:'DONE' as const},
+    {...base,slot:'e:f2:AM',kind:'TEMPERATURE' as const,title:'Fridge 2 · AM',departmentId:'kit',equipmentId:'f2',status:'OVERDUE' as const},
+    {...base,slot:'e:b1:AM',kind:'TEMPERATURE' as const,title:'Bar fridge · AM',departmentId:'bar',equipmentId:'b1',status:'DUE' as const},
+    {...base,slot:'c:o1',kind:'CHECKLIST' as const,title:'Opening',departmentId:'kit',checklistId:'o1',status:'DUE' as const},
+    {...base,slot:'c:o2',kind:'CHECKLIST' as const,title:'Opening 2',departmentId:'kit',checklistId:'o2',status:'DUE' as const},
+    {...base,slot:'k:p1:a',kind:'PROCESS' as const,title:'Rice',departmentId:'kit',planId:'p1',processKind:'COOKING' as const,product:'Rice',status:'DUE' as const},
+    {...base,slot:'p:p2:AM',kind:'PROCESS' as const,title:'Sushi rice pH',departmentId:'kit',planId:'p2',processKind:'RICE_PH' as const,status:'DUE' as const},
+  ];
+  const groups = groupTasks(tasks, ()=>'OPENING', ['bar','kit']);
+  assert.deepEqual(groups.map(g=>[g.departmentId,g.kind,g.tasks.length]), [['bar','EQUIPMENT',1],['kit','EQUIPMENT',2],['kit','CHECKLISTS',2],['kit','COOKING',1],['kit','SINGLE',1]]);
+  assert.equal(groups[1].label, 'Fridges, freezers and equipment');
+  assert.equal(groupStatus(groups[1].tasks), 'OVERDUE');
+  assert.equal(groupStatus([tasks[0]]), 'DONE');
 });
