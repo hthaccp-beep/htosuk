@@ -1,8 +1,10 @@
+import {withServerReadLog} from '../server/read-log-service.ts';
+import {db as readLogDb} from './firebase-admin.ts';
 import { getAdmin } from './firebase-admin.ts';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { readExistingProfile } from '../server/profile-access.ts';
 
-export default async function authSyncHandler(req: VercelRequest, res: VercelResponse) {
+async function authSyncHandler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
   const header = req.headers.authorization;
@@ -24,3 +26,4 @@ export default async function authSyncHandler(req: VercelRequest, res: VercelRes
     return res.status(200).json({ success: true, user });
   } catch { return res.status(503).json({ error: 'Unable to load your HTOS account. Please retry.' }); }
 }
+export default withServerReadLog('auth-sync',authSyncHandler,()=>readLogDb);

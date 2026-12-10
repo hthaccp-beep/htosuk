@@ -13,8 +13,9 @@ import { DEFAULT_ROLE_PERMISSIONS, LIVE_SYNC_DAYS, DEFAULT_PRICE_MONITORING_SETT
 import { db, auth } from './firebase-config.ts';
 import { collection, addDoc, updateDoc, deleteDoc, doc, setDoc, getDocs, query, where, orderBy, writeBatch } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
-import { incomingOrderSupplierIds, historyOrderPartitions, orderScopeKey } from './shared/order-scope.ts';
+import { incomingOrderSupplierIds, historyOrderPartitions, orderScopeKey, ukDayBounds } from './shared/order-scope.ts';
 import {coalescePending} from './shared/pending-request.ts';
+import {tally} from './shared/read-tally';
 import {newProductPricesNeedApproval,splitNewProductPrices} from './shared/new-product-pricing.ts';
 import { scopedOrderQuery } from './utils/orderQueries.ts';
 
@@ -70,7 +71,7 @@ export interface AppState {
   syncLiveOrders: (orders: OrderRecord[]) => void; 
   syncIncomingOrders: (orders: OrderRecord[]) => void; // NEW
   appendArchivedOrders: (orders: OrderRecord[]) => void;
-  fetchArchivedOrders: (startStr: string, endStr: string, incomingOnly?:boolean) => Promise<void>;
+  fetchArchivedOrders: (startStr: string, endStr: string, incomingOnly?:boolean, quiet?:boolean) => Promise<void>;
   
   setEmailConfig: (config: EmailConfig | null) => void;
 
@@ -410,7 +411,9 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   }),
 
   // API Call to fetch history
-  fetchArchivedOrders: async (startStr, endStr, incomingOnly=false) => {
+  fetchArchivedOrders: async (fromDay, toDay, incomingOnly=false, quiet=false) => {
+    // UK calendar days (UTC or UTC+1). A bare end date used to stop at midnight UTC, leaving that day's orders out.
+    const [startStr, endStr] = ukDayBounds(fromDay, toDay);
     const store = get();
     const user = store.currentUser;
     if (!user) return;
@@ -436,10 +439,11 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         // A revoked or changed session must never receive a late history result.
         if (!stillAuthorised()) return;
         const records = new Map<string, OrderRecord>();
+        tally('orders-range', snapshots.reduce((sum, snap) => sum + Math.max(1, snap.size), 0));
         snapshots.forEach(snap => snap.docs.forEach(d => records.set(d.id, { ...d.data(), id: d.id } as OrderRecord)));
         const fetched = [...records.values()];
         get().appendArchivedOrders(fetched);
-        get().showToast('success', `Loaded ${fetched.length} historical records.`);
+        if (!quiet) get().showToast('success', `Loaded ${fetched.length} historical records.`);
     } catch (err: any) {
         console.error("Fetch History Error", err);
         store.showToast('error', "Failed to load history: " + err.message);

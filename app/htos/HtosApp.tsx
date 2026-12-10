@@ -65,7 +65,7 @@ export function Login({notice}:{notice:string}) {
 function Session() {
   const user=useAppStore(s=>s.currentUser),setUser=useAppStore(s=>s.setCurrentUser); const [ready,setReady]=useState(false),[notice,setNotice]=useState('');
   const location=useLocation();
-  useFirestoreSync(user,location.pathname+location.search);
+  useFirestoreSync(user,location.pathname+location.search,import.meta.env.VITE_ENABLE_INVOICE_CASES==='true');
   // Signed out or switched account: drop kept page data at once (it is kept up to 10 minutes otherwise).
   useEffect(()=>{if(!user)releaseIdleListeners();},[user?.id]);
   useReadLogFlush(!!user);

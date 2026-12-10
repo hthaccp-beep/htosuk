@@ -13,7 +13,8 @@ import {incomingSupplierIds} from './orderingHelpers';
 import {historySuppliers,matchesHistoryFilters} from './historyFilters';
 import {invoiceHistoryFilters,matchesInvoiceHistoryStatus} from './historyInvoiceStatus';
 import {historyDayGroups} from './historyDayGroups';
-import {hasBranchScope,incomingSupplierBranches} from '../../shared/order-scope';
+import {hasBranchScope,incomingSupplierBranches,pagesOrderHistory} from '../../shared/order-scope';
+import {usePagedOrders,useLiveOrder} from './usePagedOrders';
 import {canEditOutgoing} from './orderModel';
 import {ReceiveOrder} from './Orders';
 import {OrderCheck as InvoiceReview} from './DeliveryChecks';
@@ -36,8 +37,10 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
   const [document,setDocument]=useState<{order:OrderRecord;mode:'ORDER'|'DELIVERY'|'CHECKLIST'}|null>(null),[invoice,setInvoice]=useState<OrderRecord|null>(null),[process,setProcess]=useState<OrderRecord|null>(null),[remove,setRemove]=useState<OrderRecord|null>(null);
   const internal=incomingSupplierBranches(user,store.branches);
   const linked=incomingSupplierIds(user,store.suppliers,store.branches,internalBranch);
-  const scoped=store.orders.filter(o=>!incoming||o.status==='PLACED'&&linked.has(o.supplierId));
-  const supplierOptions=historySuppliers(incoming?[]:scoped);
+  // Owner and whole-group users read history a page at a time from the database (10 Dec 2026); others keep their live list.
+  const paged=!incoming&&pagesOrderHistory(user,can(user,'view_prices')),pagedData=usePagedOrders(paged,{branchId,supplierId,status});
+  const scoped=paged?pagedData.orders:store.orders.filter(o=>!incoming||o.status==='PLACED'&&linked.has(o.supplierId));
+  const supplierOptions=paged?store.suppliers.map(s=>({id:s.id,name:s.name})).sort((a,b)=>a.name.localeCompare(b.name,'en-GB')):historySuppliers(incoming?[]:scoped);
   const candidates=scoped.filter(o=>incoming
     ? (!branchId||o.branchId===branchId)&&(tab==='history'?o.receivedStatus==='PROCESSED':o.receivedStatus!=='PROCESSED')&&`${o.supplierNameSnapshot} ${o.branchNameSnapshot} ${o.id}`.toLowerCase().includes(search.toLowerCase())
     : matchesHistoryFilters(o,{branchId,supplierId,status:['DRAFT','CANCELLED','ARCHIVED','PLACED','OPEN','PROCESSED'].includes(status)?status:'ALL',search:''})
@@ -52,15 +55,22 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
   const uploadIds=invoiceStatusesEnabled?(invoiceFilter?candidates:pageOf(candidates)).filter(o=>o.status==='PLACED'&&!o.invoiceVerification&&!o.deliveryCheck&&!o.supplierCase&&canEditOutgoing(user,o)).map(o=>o.id):[];
   const {summaries:uploadSummaries,loading:statusLoading,failed:statusFailed,completed:statusCompleted,total:statusTotal,retry:retryStatuses}=useInvoiceUploadSummaries(uploadIds,!!invoice||!!params.get('order'));
   const orders=incoming?candidates:candidates.filter(o=>matchesInvoiceHistoryStatus(o,uploadSummaries[o.id],status));
-  const pages=Math.max(1,Math.ceil(orders.length/HISTORY_PAGE)),shown=incoming?orders:pageOf(orders);
-  useEffect(()=>{if(page>=pages)setPage(pages-1);},[page,pages]);
+  const loadedPages=Math.max(1,Math.ceil(orders.length/HISTORY_PAGE)),more=paged&&!pagedData.exhausted;
+  const pages=more?Math.max(loadedPages,page+2):loadedPages,shown=incoming?orders:pageOf(orders);
+  useEffect(()=>{if(!more&&page>=pages)setPage(pages-1);},[page,pages,more]);
+  // Read older orders only as far as the page asked for. A filter that matches few orders stops after about 300 orders
+  // read, and offers "Look further back" instead of reading the whole history by itself.
+  const [scanFrom,setScanFrom]=useState(0),needed=(page+1)*HISTORY_PAGE+1;
+  useEffect(()=>setScanFrom(pagedData.scanned),[branchId,supplierId,status,search,page]);
+  const scanPaused=more&&orders.length<needed&&pagedData.scanned-scanFrom>=300;
+  useEffect(()=>{if(more&&pagedData.ready&&!pagedData.loading&&!invoiceFilter&&orders.length<needed&&!scanPaused)void pagedData.loadOlder();},[more,pagedData.ready,pagedData.loading,orders.length,needed,scanPaused,invoiceFilter]);
   const invoiceStatus=(o:OrderRecord)=><InvoiceUploadStatus order={o} summary={uploadSummaries[o.id]} enabled={invoiceStatusesEnabled&&canEditOutgoing(user,o)} loading={statusLoading}/>;
   const hasFilters=Boolean(branchId||supplierId||search||status!=='ALL'||internalBranch);
   const clearFilters=()=>{setBranch('');setSupplier('');setSearch('');setStatus('ALL');setParams(previous=>{const next=new URLSearchParams(previous);next.delete('status');return next;});};
   const days=incoming?[]:historyDayGroups(shown);
   const [collapsedDays,setCollapsedDays]=useState<Record<string,boolean>>({});
   const [filtersOpen,setFiltersOpen]=useState(false);
-  const selected=store.orders.find(o=>o.id===params.get('order'));
+  const liveSelected=useLiveOrder(params.get('order'),paged),selected=paged?liveSelected:store.orders.find(o=>o.id===params.get('order'));
   const canInvoice=(o:OrderRecord)=>o.status==='PLACED'&&can(user,'scan_invoices')&&canEditOutgoing(user,o);
   const canEditDraft=(o:OrderRecord)=>o.status==='DRAFT'&&can(user,'edit_drafts')&&canEditOutgoing(user,o)&&(['CREATOR','GM','MANAGER'].includes(user.role)||o.orderedByUserId===user.id);
   const canRemove=(o:OrderRecord)=>canEditOutgoing(user,o)&&can(user,o.status==='DRAFT'?'delete_drafts':'cancel_orders');
@@ -82,10 +92,10 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
           <label className="h-field h-history-filter"><span>Supplier</span><select aria-label="Supplier" value={supplierId} onChange={e=>setSupplier(e.target.value)}><option value="">All suppliers</option>{supplierOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <label className="h-field h-history-filter"><span>Invoice / order status</span><select aria-label="Invoice / order status" value={status} onChange={e=>setStatus(e.target.value)}>{invoiceHistoryFilters.filter(([value])=>invoiceStatusesEnabled||['ALL','DRAFT','CANCELLED','ARCHIVED'].includes(value)).map(([value,label])=><option key={value} value={value}>{label}</option>)}{['PLACED','OPEN','PROCESSED'].includes(status)&&<option value={status}>Orders from overview</option>}</select></label>
         </div>
-        <div className="h-history-filter-summary"><span className="h-order-count" role="status">{statusLoading?`Checking invoice statuses: ${statusCompleted} of ${statusTotal}`:orders.length+' '+(orders.length===1?'order':'orders')}</span>{hasFilters&&<Button variant="quiet" onClick={clearFilters}>Clear filters</Button>}{statusFailed&&<span role="status">Some invoice statuses could not be loaded. <Button variant="quiet" onClick={retryStatuses}>Retry statuses</Button></span>}</div>
+        <div className="h-history-filter-summary"><span className="h-order-count" role="status">{statusLoading?`Checking invoice statuses: ${statusCompleted} of ${statusTotal}`:paged&&!pagedData.ready?'Loading orders…':orders.length+' '+(orders.length===1?'order':'orders')+(more?' so far (newest first)':'')}</span>{hasFilters&&<Button variant="quiet" onClick={clearFilters}>Clear filters</Button>}{statusFailed&&<span role="status">Some invoice statuses could not be loaded. <Button variant="quiet" onClick={retryStatuses}>Retry statuses</Button></span>}</div>
       </>}
-      {(!incoming||tab==='history')&&<details className="h-history-range"><summary>View older history</summary><div className="h-form-grid"><Field label="From"><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="To"><input type="date" value={to} onChange={e=>setTo(e.target.value)}/></Field><Button busy={action.busy} disabled={!from||!to||from>to} onClick={()=>action.run(()=>store.fetchArchivedOrders(from,to,incoming),'History loaded.')}>Load history</Button></div></details>}{action.feedback}
-    {!orders.length?<Empty title={incoming?(tab==='new'?'No new orders':'No processed orders yet'):statusLoading?'Loading invoice statuses…':statusFailed?'Invoice statuses unavailable':'No matching orders'}>{statusFailed?'Clear the status filter to see your orders.':'Try another filter or load an older date range.'}</Empty>:incoming?<div className="h-incoming-cards">{orders.map(o=>{
+      {(incoming?tab==='history':!paged)&&<details className="h-history-range"><summary>View older history</summary><div className="h-form-grid"><Field label="From"><input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></Field><Field label="To"><input type="date" value={to} onChange={e=>setTo(e.target.value)}/></Field><Button busy={action.busy} disabled={!from||!to||from>to} onClick={()=>action.run(()=>store.fetchArchivedOrders(from,to,incoming),'History loaded.')}>Load history</Button></div></details>}{action.feedback}
+    {!orders.length?<Empty title={incoming?(tab==='new'?'No new orders':'No processed orders yet'):paged&&(!pagedData.ready||pagedData.loading)?'Loading orders…':statusLoading?'Loading invoice statuses…':statusFailed?'Invoice statuses unavailable':'No matching orders'}>{statusFailed?'Clear the status filter to see your orders.':paged?(more?'No matches in the orders read so far. Try another filter or look further back.':'Try another filter.'):'Try another filter or load an older date range.'}</Empty>:incoming?<div className="h-incoming-cards">{orders.map(o=>{
       const access=canUserProcessFulfillment(user,o,store.suppliers,store.branches);
       const allowed=can(user,'view_received_orders')&&access.allowed;
       const reason=access.reason||'Your role does not have incoming-order access.';
@@ -126,8 +136,11 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
        </tr>)}</tbody>
       </table>
      </div>
-     {!incoming&&pages>1&&<nav className="h-history-pager" aria-label="Order pages"><Button variant="secondary" disabled={page===0} onClick={()=>setPage(page-1)}>Newer</Button><span role="status">Page {page+1} of {pages} · orders {page*HISTORY_PAGE+1} to {Math.min(orders.length,(page+1)*HISTORY_PAGE)} of {orders.length}</span><Button variant="secondary" disabled={page>=pages-1} onClick={()=>setPage(page+1)}>Older</Button></nav>}
-    </>}</section>
+     {!incoming&&pages>1&&<nav className="h-history-pager" aria-label="Order pages"><Button variant="secondary" disabled={page===0} onClick={()=>setPage(page-1)}>Newer</Button><span role="status">{more?<>Page {page+1} · orders {page*HISTORY_PAGE+1} to {Math.min(orders.length,(page+1)*HISTORY_PAGE)}</>:<>Page {page+1} of {pages} · orders {page*HISTORY_PAGE+1} to {Math.min(orders.length,(page+1)*HISTORY_PAGE)} of {orders.length}</>}</span><Button variant="secondary" disabled={page>=pages-1||more&&orders.length<=(page+1)*HISTORY_PAGE&&(scanPaused||invoiceFilter)} onClick={()=>setPage(page+1)}>Older</Button></nav>}
+    </>}
+    {paged&&pagedData.error&&<p role="alert" className="h-notice error">{pagedData.error}</p>}
+    {paged&&more&&(scanPaused||invoiceFilter)&&<div className="h-history-more"><Button variant="secondary" busy={pagedData.loading} onClick={()=>{setScanFrom(pagedData.scanned);void pagedData.loadOlder();}}>Look further back</Button><small className="h-muted">Reads the next 100 older orders.</small></div>}
+    </section>
     {selected&&<OrderDetails order={selected} onClose={()=>setParams(previous=>{const next=new URLSearchParams(previous);next.delete('order');return next;})}/>} {document&&<OrderDocument {...document} onClose={()=>setDocument(null)}/>} {invoice&&<InvoiceReview order={invoice} onClose={()=>setInvoice(null)}/>} {process&&<ReceiveOrder order={process} onClose={()=>setProcess(null)}/>} {remove&&<Modal title={remove.status==='DRAFT'?'Delete draft?':remove.status==='CANCELLED'?(remove.archived?'Restore to order list?':'Remove from order list?'):'Cancel placed order?'} onClose={closeRemove}><p>{remove.status==='DRAFT'?'This permanently deletes the draft.':remove.status==='CANCELLED'?(remove.archived?'This returns the order to the list. It stays cancelled and no email is sent.':'This hides the cancelled order from the order list and latest activity. You can find and restore it using the Archived filter. No order details are deleted.'):'The order stays in history as cancelled. Contact the supplier separately if it was already sent.'}</p><p>#{shortId(remove.id)} · {remove.supplierNameSnapshot}</p>{removeAction.feedback}<div className="h-dialog-foot"><Button variant="secondary" disabled={removeAction.busy} onClick={closeRemove}>Keep order</Button><Button variant="danger" busy={removeAction.busy} onClick={()=>removeAction.run(async()=>{if(remove.status==='DRAFT')await store.deleteOrder(remove.id);else await api('/api/admin/order-action',{action:remove.status==='CANCELLED'?(remove.archived?'restore':'archive'):'cancel',orderId:remove.id});setRemove(null);},'Order updated.')}>Confirm {remove.status==='DRAFT'?'delete':remove.status==='CANCELLED'?(remove.archived?'restore':'removal'):'cancellation'}</Button></div></Modal>}
   </div>;
 }

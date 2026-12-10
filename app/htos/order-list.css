@@ -125,3 +125,4 @@
 .h-history-invoice-status .h-tag{white-space:normal;overflow-wrap:anywhere}
 .h-history-invoice-status small{font-size:11px;color:var(--muted)}
 .h-history-pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:16px 20px;color:var(--muted);font-size:14px}
+.h-history-more{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:0 20px 16px}

@@ -10,7 +10,9 @@ export function syncDemand(location:string){
   // Category integrity/reassignment still needs its complete reference set.
   // Supplier deletion requests its complete integrity check on demand.
   // Order pages load one supplier's products only when an order is opened (useOrderDataRequest).
-  products:all||settings&&tab==='categories'||approvals,
+  // Categories and Price approvals no longer load the whole catalogue (10 Dec 2026): deleting a category, proposing a price
+  // or reading a supplier document loads just that supplier's products when needed.
+  products:all,
   // The Overview lives at /overview. The home page (/) is only the workspace picker and needs none of this.
   productExists:overview,
   categories:all||catalogue||approvals||['/new-order','/checklists'].includes(path),

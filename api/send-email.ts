@@ -1,3 +1,5 @@
+import {withServerReadLog} from '../server/read-log-service.ts';
+import {db as readLogDb} from './firebase-admin.ts';
 import { externalServiceEnabled } from '../server/htos-runtime.ts';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import nodemailer from 'nodemailer';
@@ -134,7 +136,7 @@ const sendEmail = createEmailHandler({
   },
 });
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+async function handler(req: VercelRequest, res: VercelResponse) {
   if (!externalServiceEnabled('EMAIL')) return res.status(503).json({ error: 'HTOS email is disabled. No external request was made.' });
   try {
     const body = req.body;
@@ -152,3 +154,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 }
+export default withServerReadLog('send-email',handler,()=>readLogDb);

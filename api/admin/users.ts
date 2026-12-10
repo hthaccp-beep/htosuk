@@ -1,3 +1,5 @@
+import {withServerReadLog} from '../../server/read-log-service.ts';
+import {db as readLogDb} from '../firebase-admin.ts';
 import { getAdmin } from '../firebase-admin.ts';
 import {auditSuccessfulResponse} from '../../server/admin-audit.ts';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
@@ -143,7 +145,7 @@ const handler = createUserAdminHandler({
   },
 });
 
-export default async function usersAdminHandler(req: VercelRequest, res: VercelResponse) {
+async function usersAdminHandler(req: VercelRequest, res: VercelResponse) {
   auditSuccessfulResponse(req,res,'USER');
   try {
     return await handler(req, res);
@@ -154,3 +156,4 @@ export default async function usersAdminHandler(req: VercelRequest, res: VercelR
     }
   }
 }
+export default withServerReadLog('users',usersAdminHandler,()=>readLogDb);

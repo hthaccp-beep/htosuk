@@ -1,3 +1,5 @@
+import {withServerReadLog} from '../../server/read-log-service.ts';
+import {db as readLogDb} from '../firebase-admin.ts';
 import { isTrustedOrigin, trustedOrigins } from '../../server/cors-policy.ts';
 import {databaseErrorMessage,isDatabaseQuotaError} from '../../shared/database-errors.ts';
 import { getAdmin } from '../firebase-admin.ts';
@@ -340,7 +342,7 @@ const handler = createBranchEmailSettingsHandler({
 
 export { handler as defaultBranchEmailHandler };
 
-export default async function branchEmailSettings(req: VercelRequest, res: VercelResponse) {
+async function branchEmailSettings(req: VercelRequest, res: VercelResponse) {
   auditSuccessfulResponse(req,res,'BRANCH');
   try {
     return await handler(req, res);
@@ -351,3 +353,4 @@ export default async function branchEmailSettings(req: VercelRequest, res: Verce
     }
   }
 }
+export default withServerReadLog('branch-email',branchEmailSettings,()=>readLogDb);
