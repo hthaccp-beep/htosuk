@@ -9,6 +9,16 @@
  */
 type PricedProduct = { casePrice?: unknown; packPrice?: unknown; [key: string]: unknown };
 
+/**
+ * The workspace owner (CREATOR) and the General Manager (GM) set prices on
+ * existing products directly when they save Bulk edit or a supplier file; the
+ * change is recorded in price history instead of waiting in Price approvals.
+ * They can also remove a price. Everyone else proposes prices for approval.
+ */
+export function canSetPricesDirectly(user: { role?: string; active?: boolean } | null | undefined): boolean {
+  return !!user && user.active !== false && (user.role === 'CREATOR' || user.role === 'GM');
+}
+
 export function newProductPricesNeedApproval(user: { role?: string } | null | undefined): boolean {
   return user?.role !== 'CREATOR';
 }

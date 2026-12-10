@@ -79,12 +79,12 @@ test('batch values accept zero, inactive and decimal prices; reject unsupported 
  assert.equal(bulkProductValue('casePrice','0'),0);assert.equal(bulkProductValue('active','false'),false);assert.equal(bulkProductValue('packPrice','12.50'),12.5);
  for(const [field,value] of [['name','Duplicate name'],['casePrice',''],['casePrice','-1'],['vatRate','20'],['active','maybe']])assert.throws(()=>bulkProductValue(field,value));
 });
-test('owner bulk prices are immediate with history; non-owner prices remain pending',()=>{
- for(const role of ['CREATOR','GM']){
-  const user={id:'u',active:true,role};const body={supplierId:'s',requestId:'r',rows:[{id:p.id,expected:productFingerprint(p),values:{casePrice:12,packPrice:0}}]};
+test('owner and GM bulk prices are immediate with history; other editors\' prices remain pending',()=>{
+ for(const role of ['CREATOR','GM','EDITOR']){
+  const user=role==='EDITOR'?{id:'u',active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']}:{id:'u',active:true,role};const body={supplierId:'s',requestId:'r',rows:[{id:p.id,expected:productFingerprint(p),values:{casePrice:12,packPrice:0}}]};
   const changes=planProductChanges(user,{},body,[p],categories,branches.map(b=>b.id));
   const history=applyOwnerProductPrices(user,body,[p],changes);
-  if(role==='CREATOR'){assert.equal(changes.updates[0].changes.casePrice,12);assert.equal(changes.updates[0].changes.packPrice,0);assert.equal(history[0].previousCasePrice,0);assert.equal(history[0].newCasePrice,12);assert.equal(changes.notices.length,0);}
+  if(role!=='EDITOR'){assert.equal(changes.updates[0].changes.casePrice,12);assert.equal(changes.updates[0].changes.packPrice,0);assert.equal(history[0].previousCasePrice,0);assert.equal(history[0].newCasePrice,12);assert.equal(changes.notices.length,0);}
   else{assert.equal(history.length,0);assert.equal(changes.updates.length,0);assert.equal(changes.notices[0].status,'PENDING');}
  }
  assert.equal(p.casePrice,0);

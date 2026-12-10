@@ -5,6 +5,8 @@ import {parseStrictPrice} from './price-change-service.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {hasSupplierScope} from '../shared/order-scope.ts';
 import {applyOwnerProductPrices} from './owner-product-prices.ts';
+import {canSetPricesDirectly} from '../shared/new-product-pricing.ts';
+import {FieldValue} from 'firebase-admin/firestore';
 
 // Retire catalogue entries; historical order snapshots and permanent IDs are retained.
 export async function removeSelectedProducts(db:any,uid:string,body:any){
@@ -68,12 +70,16 @@ export function planProductChanges(user:any,roles:any,body:any,products:Product[
   }
   if(sequence){changes.cataloguePosition=sequence.indexOf(old.id)+1;changes.displayOrder=changes.cataloguePosition;}
   const casePrice=parseStrictPrice(row.values.casePrice,'Case price'),packPrice=parseStrictPrice(row.values.packPrice,'Unit price');
-  if((casePrice!==undefined&&casePrice!==old.casePrice)||(packPrice!==undefined&&packPrice!==old.packPrice)){
+  // A cleared cell arrives as null and removes that price. Leaving the field
+  // out keeps the current price. Only the owner or GM can remove a price.
+  const clearCase=row.values.casePrice===null&&old.casePrice!=null,clearPack=row.values.packPrice===null&&old.packPrice!=null;
+  if((clearCase||clearPack)&&!canSetPricesDirectly(user))throw new Error(`Only the owner or GM can remove a price (${old.name}). Type the new price instead.`);
+  if(clearCase||clearPack||(casePrice!==undefined&&casePrice!==old.casePrice)||(packPrice!==undefined&&packPrice!==old.packPrice)){
    const notice:any={id:`pcn_${body.requestId}_${old.id}`,productId:old.id,productName:changes.name||old.name,itemCode:changes.itemCode??old.itemCode??'',supplierId:old.supplierId,supplierName:body.supplierName||old.supplierId,invoiceNumber:body.reference||'Reviewed product update',invoiceDate:now.slice(0,10),detectedDate:now,effectiveDate:now.slice(0,10),status:'PENDING',uploadedByUserId:user.id,uploadedByUserName:user.displayName||user.id};
    if(old.casePrice!==undefined)notice.oldCasePrice=old.casePrice;
    if(old.packPrice!==undefined)notice.oldPackPrice=old.packPrice;
-   if(casePrice!==undefined)notice.newCasePrice=casePrice;else if(old.casePrice!==undefined)notice.newCasePrice=old.casePrice;
-   if(packPrice!==undefined)notice.newPackPrice=packPrice;else if(old.packPrice!==undefined)notice.newPackPrice=old.packPrice;
+   if(clearCase)notice.clearCasePrice=true;else if(casePrice!==undefined)notice.newCasePrice=casePrice;else if(old.casePrice!==undefined)notice.newCasePrice=old.casePrice;
+   if(clearPack)notice.clearPackPrice=true;else if(packPrice!==undefined)notice.newPackPrice=packPrice;else if(old.packPrice!==undefined)notice.newPackPrice=old.packPrice;
    notices.push(notice);
   }
   if(Object.keys(changes).length)updates.push({id:old.id,changes,before:Object.fromEntries(Object.keys(changes).map(k=>[k,(old as any)[k]??null]))});
@@ -87,6 +93,13 @@ export function planProductChanges(user:any,roles:any,body:any,products:Product[
   if(code)codes.set(code,product);
  }
  return {updates,notices};
+}
+
+/** A removed price is planned as null; store it as a deleted field, like products that never had that price. */
+export function withPriceRemovals(changes:any,remove:()=>unknown=()=>FieldValue.delete()){
+ const out={...changes};
+ for(const key of ['casePrice','packPrice'])if(Object.hasOwn(out,key)&&out[key]===null)out[key]=remove();
+ return out;
 }
 
 export async function saveProductWorkbench(db:any,uid:string,body:any){
@@ -105,10 +118,10 @@ export async function saveProductWorkbench(db:any,uid:string,body:any){
   const plan=planProductChanges(user,roles.data()?.map,{...body,supplierName:supplier.data().name},products.docs.map((d:any)=>({...d.data(),id:d.id})),categories.docs.map((d:any)=>({...d.data(),id:d.id})),branches.docs.map((d:any)=>d.id));
   const priceHistory=applyOwnerProductPrices(user,{...body,supplierName:supplier.data().name},products.docs.map((d:any)=>({...d.data(),id:d.id})),plan);
   if(plan.updates.length+plan.notices.length+priceHistory.length+2>490)throw new Error('Save a smaller selection of products.');
-  for(const u of plan.updates)tx.update(db.collection('products').doc(u.id),u.changes);
+  for(const u of plan.updates)tx.update(db.collection('products').doc(u.id),withPriceRemovals(u.changes));
   for(const n of plan.notices)tx.create(db.collection('price_change_notices').doc(n.id),n);
   for(const h of priceHistory)tx.create(db.collection('price_history').doc(h.id),h);
-  const result={updated:plan.updates.length,proposed:plan.notices.length,pricesApplied:priceHistory.length,immediatePrices:user.role==='CREATOR'};
+  const result={updated:plan.updates.length,proposed:plan.notices.length,pricesApplied:priceHistory.length,immediatePrices:canSetPricesDirectly(user)};
   tx.create(db.collection('_product_operations').doc(body.requestId),{userId:uid,supplierId:body.supplierId,payloadHash,result,timestamp:new Date().toISOString()});
   tx.create(db.collection('_audit_logs').doc(body.requestId),{id:body.requestId,userId:uid,userName:user.displayName||'',entityType:'PRODUCT',entityId:body.supplierId,action:'PRODUCT_BULK_REVIEW',timestamp:new Date().toISOString(),details:{updates:plan.updates,priceProposals:plan.notices.map(n=>n.id)}});
   return result;

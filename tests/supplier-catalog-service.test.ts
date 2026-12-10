@@ -228,7 +228,7 @@ test('choosing a product twice fails safely; choosing two existing duplicates se
 });
 
 test('CSV choices preserve approval permissions and cannot bypass the bulk code rule',async()=>{
- const f=conflictingFixture();f.data.set('users/owner',{role:'GM',active:true});const body=await chooseConflict(f);
+ const f=conflictingFixture();f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});const body=await chooseConflict(f);
  const result:any=await supplierCatalogImport(f.db,'owner',body);assert.equal(result.proposed,1);assert.equal(result.pricesApplied,0);assert.equal(f.data.get('products/p').casePrice,10);
  const g=conflictingFixture(),p={...g.data.get('products/p'),id:'p'};g.data.get('products/duplicate').active=true;
  await assert.rejects(saveProductWorkbench(g.db,'owner',{supplierId:'s',requestId:'strict',keepExistingDuplicateCodes:true,rows:[{id:'p',expected:productFingerprint(p),values:{name:'Changed'}}]}),/Duplicate supplier code/);
@@ -249,6 +249,8 @@ test('quota failure uses one read-only preview or one commit attempt, without re
  }
 });
 
+// Like Firestore: FieldValue.delete() removes the field.
+function applyUpdate(current:any,value:any){const next={...current};for(const [k,v] of Object.entries(value))if((v as any)?.methodName==='FieldValue.delete')delete next[k];else next[k]=structuredClone(v);return next;}
 function fixture(){
  const data=new Map<string,any>(Object.entries({
   'users/owner':{role:'CREATOR',active:true,displayName:'Owner'},
@@ -268,7 +270,7 @@ function fixture(){
   const result=await fn({get:async(ref:any)=>{reads.push(ref.path||ref.name);if(ref.path)return snapshot(ref.path);return {docs:[...data.keys()].filter(p=>p.startsWith(ref.name+'/')&&(!ref.key||data.get(p)[ref.key]===ref.value)).map(snapshot)};},create:(ref:any,value:any)=>writes.push({kind:'create',path:ref.path,value}),update:(ref:any,value:any)=>writes.push({kind:'update',path:ref.path,value})});
   if(fail){fail=false;throw new Error('Connection failed');}
   for(const w of writes){if(w.kind==='create'&&data.has(w.path))throw new Error('Duplicate create');}
-  for(const w of writes)data.set(w.path,w.kind==='update'?{...data.get(w.path),...structuredClone(w.value)}:structuredClone(w.value));
+  for(const w of writes)data.set(w.path,w.kind==='update'?applyUpdate(data.get(w.path),w.value):structuredClone(w.value));
   return result;
  }};
  const body={action:'catalog-preview',supplierId:'s',requestId:'test',removeMissing:false,csv:'SystemID,ItemCode,Name,PackSize,PriceBox,DisplayOrder\np,001,Brown rice,20kg,12,7\n,003,New noodles,6x2kg,15,8'};
@@ -385,15 +387,15 @@ test('bulk owner save writes prices and history atomically; failed retry and rep
  await assert.rejects(saveProductWorkbench(f.db,'owner',{...body,rows:[{...body.rows[0],values:{casePrice:30}}]}),/already used/);
 });
 
-test('bulk GM save cannot bypass approval; concurrent edits cannot be overwritten',async()=>{
- const f=fixture(),product={...f.data.get('products/p'),id:'p'};f.data.set('users/owner',{role:'GM',active:true});
+test('bulk save by a product editor cannot bypass approval; concurrent edits cannot be overwritten',async()=>{
+ const f=fixture(),product={...f.data.get('products/p'),id:'p'};f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});
  const body={supplierId:'s',requestId:'bulk2',immediatePrices:true,role:'CREATOR',rows:[{id:'p',expected:productFingerprint(product),values:{casePrice:20}}]};
  const result=await saveProductWorkbench(f.db,'owner',body);assert.equal(result.proposed,1);assert.equal(result.pricesApplied,0);assert.equal(f.data.get('products/p').casePrice,10);
  f.data.set('products/p',{...f.data.get('products/p'),name:'Changed elsewhere'});const saved=structuredClone(f.data);
  await assert.rejects(saveProductWorkbench(f.db,'owner',{...body,requestId:'bulk3'}),/changed after/);assert.deepEqual(f.data,saved);
 });
-test('GM imports still require approval even if request claims owner privileges',async()=>{
- const f=fixture();f.data.set('users/owner',{role:'GM',active:true});
+test('product editor imports still require approval even if request claims owner privileges',async()=>{
+ const f=fixture();f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});
  const preview:any=await supplierCatalogImport(f.db,'owner',{...f.body,immediatePrices:true,role:'CREATOR'});
  assert.equal(preview.immediatePrices,false);assert.equal(preview.proposed,1);
  await supplierCatalogImport(f.db,'owner',{...f.body,action:'catalog-commit',expected:preview.expected,immediatePrices:true});
@@ -407,8 +409,8 @@ test('owner price-only import accepts zero, preserves blank prices and is unchan
  const repeated:any=await supplierCatalogImport(f.db,'owner',{...f.body,requestId:'another'});
  assert.equal(repeated.pricesApplied,0);assert.equal(repeated.unchanged,1);
 });
-test('owner role changed to GM between preview and commit requires a fresh review',async()=>{
- const f=fixture();const preview:any=await supplierCatalogImport(f.db,'owner',f.body);f.data.set('users/owner',{role:'GM',active:true});
+test('owner role changed to product editor between preview and commit requires a fresh review',async()=>{
+ const f=fixture();const preview:any=await supplierCatalogImport(f.db,'owner',f.body);f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});
  await assert.rejects(supplierCatalogImport(f.db,'owner',{...f.body,action:'catalog-commit',expected:preview.expected}),/changed after/);
  assert.equal(f.data.get('products/p').casePrice,10);
 });
@@ -463,10 +465,10 @@ test('price file cannot add, remove, rename, alter packs or update foreign produ
   const f=fixture(),before=structuredClone(f.data);await assert.rejects(supplierCatalogImport(f.db,'owner',{...f.body,mode:'prices',csv:'SystemID,PriceBox\np,15',...overrides}));assert.deepEqual(f.data,before);
  }
 });
-test('catalogue price warnings require acknowledgement; GM price files retain approval',async()=>{
+test('catalogue price warnings require acknowledgement; product editor price files retain approval',async()=>{
  const f=fixture(),body={...f.body,mode:'catalogue',newProductDefaults:{categoryId:'c',branchScope:'ALL'}};const preview:any=await supplierCatalogImport(f.db,'owner',body);
  await assert.rejects(supplierCatalogImport(f.db,'owner',{...body,action:'catalog-commit',expected:preview.expected}),/price warnings/);
- f.data.set('users/owner',{role:'GM',active:true});const priceBody={...f.body,mode:'prices',csv:'SystemID,PriceBox\np,15'};const gm:any=await supplierCatalogImport(f.db,'owner',priceBody);
+ f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});const priceBody={...f.body,mode:'prices',csv:'SystemID,PriceBox\np,15'};const gm:any=await supplierCatalogImport(f.db,'owner',priceBody);
  await supplierCatalogImport(f.db,'owner',{...priceBody,action:'catalog-commit',expected:gm.expected,reviewed:true});assert.equal(f.data.get('products/p').casePrice,10);assert.equal(f.data.get('price_change_notices/pcn_ci_test_p').status,'PENDING');
 });
 
@@ -496,9 +498,9 @@ test('matched supplier rename-only works and retains concurrent-edit protection'
  await supplierCatalogImport(f.db,'owner',{...body,action:'catalog-commit',expected:fresh.expected,reviewed:true});assert.equal(f.data.get('products/p').name,'Brown rice');assert.equal(f.data.get('products/p').casePrice,10);
 });
 
-test('matched supplier imports cannot add, remove, alter packs, use foreign IDs or bypass GM approval',async()=>{
+test('matched supplier imports cannot add, remove, alter packs, use foreign IDs or bypass approval',async()=>{
  for(const overrides of [{removeMissing:true},{csv:'SystemID,Name,PackSize\np,New,12kg'},{csv:'SystemID,Name\n,New'},{csv:'SystemID,Name\nother,New'}]){const f=fixture(),before=structuredClone(f.data);await assert.rejects(supplierCatalogImport(f.db,'owner',{...f.body,mode:'supplier-file',csv:'SystemID,Name\np,New',...overrides}));assert.deepEqual(f.data,before);}
- const f=fixture();f.data.set('users/owner',{role:'GM',active:true});const body={...f.body,mode:'supplier-file',csv:'SystemID,Name,PriceBox\np,Brown rice,15'};
+ const f=fixture();f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});const body={...f.body,mode:'supplier-file',csv:'SystemID,Name,PriceBox\np,Brown rice,15'};
  const preview:any=await supplierCatalogImport(f.db,'owner',body);await supplierCatalogImport(f.db,'owner',{...body,action:'catalog-commit',expected:preview.expected,reviewed:true});assert.equal(f.data.get('products/p').name,'Brown rice');assert.equal(f.data.get('products/p').casePrice,10);assert.equal(f.data.get('price_change_notices/pcn_ci_test_p').status,'PENDING');
 });
 
@@ -534,4 +536,37 @@ test('unchanged modern export commit performs no writes, receipts or audit entri
  const preview:any=await supplierCatalogImport(f.db,'owner',body);assert.equal(preview.updated,0);assert.equal(preview.unchanged,2);
  await supplierCatalogImport(f.db,'owner',{...body,action:'catalog-commit',expected:preview.expected});assert.deepEqual(f.data,before);
  assert.equal(f.reads.some(p=>p.startsWith('orders')),false);
+});
+
+// 9.67: the owner and GM set prices directly in Bulk edit and supplier files, and can clear a price.
+test('GM bulk save applies a typed price immediately with history, like the owner',async()=>{
+ const f=fixture(),product={...f.data.get('products/p'),id:'p'};f.data.set('users/owner',{role:'GM',active:true,displayName:'GM'});
+ const result=await saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'gm1',rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:2.5}}]});
+ assert.equal(result.pricesApplied,1);assert.equal(result.proposed,0);assert.equal(result.immediatePrices,true);
+ assert.equal(f.data.get('products/p').packPrice,2.5);assert.equal(f.data.get('products/p').casePrice,10);
+ assert.equal(f.data.get('price_history/ph_pcn_gm1_p').newPackPrice,2.5);assert.equal(f.data.get('price_history/ph_pcn_gm1_p').approvedByUserName,'GM');
+ assert.equal([...f.data.keys()].some(k=>k.startsWith('price_change_notices/')),false);
+});
+test('GM supplier price file applies immediately',async()=>{
+ const f=fixture();f.data.set('users/owner',{role:'GM',active:true});const body={...f.body,mode:'prices',csv:'SystemID,PriceBox\np,15'};
+ const preview:any=await supplierCatalogImport(f.db,'owner',body);assert.equal(preview.immediatePrices,true);
+ await supplierCatalogImport(f.db,'owner',{...body,action:'catalog-commit',expected:preview.expected,reviewed:true});
+ assert.equal(f.data.get('products/p').casePrice,15);assert.equal(f.data.get('price_history/ph_pcn_ci_test_p').source,'OWNER_SUPPLIER_FILE');
+});
+test('a cleared unit price (null) is removed for owner and GM; a missing field still keeps the price',async()=>{
+ for(const role of ['CREATOR','GM']){
+  const f=fixture(),product={...f.data.get('products/p'),id:'p'};f.data.set('users/owner',{role,active:true});
+  const kept=await saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'keep'+role,rows:[{id:'p',expected:productFingerprint(product),values:{name:'Rice'}}]});
+  assert.equal(kept.pricesApplied,0);assert.equal(f.data.get('products/p').packPrice,2);
+  const result=await saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'clear'+role,rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:null}}]});
+  assert.equal(result.pricesApplied,1);assert.equal(result.proposed,0);
+  assert.equal(f.data.get('products/p').casePrice,10);assert.equal(f.data.get('products/p').packPrice==null,true,role);
+  const history=f.data.get('price_history/ph_pcn_clear'+role+'_p');assert.equal(history.removedPackPrice,true);assert.equal(history.previousPackPrice,2);assert.equal(history.newCasePrice,10);
+ }
+});
+test('a product editor without direct prices cannot remove a price',async()=>{
+ const f=fixture(),product={...f.data.get('products/p'),id:'p'},before=structuredClone(f.data);
+ f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});
+ await assert.rejects(saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'clear3',rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:null}}]}),/Only the owner or GM can remove a price/);
+ assert.deepEqual(f.data.get('products/p'),before.get('products/p'));
 });
