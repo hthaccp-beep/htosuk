@@ -327,6 +327,10 @@ export interface OrderRecord {
   supplierNameSnapshot: string;
   orderedByUserId: string;
   orderedByNameSnapshot: string;
+  /** Who pressed Send. Set by the server when the order is placed; may differ from the draft's creator. */
+  sentByUserId?: string;
+  sentByNameSnapshot?: string;
+  sentAt?: string; // ISO
   // Department Support
   departmentId?: string;
   departmentNameSnapshot?: string;

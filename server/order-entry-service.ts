@@ -67,6 +67,7 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     });
     const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
     order.minimumOrderCheck=orderMinimum(supplier,input.branchId,items,manualItems);
+    if(order.status==='PLACED'){order.sentByUserId=uid;order.sentByNameSnapshot=user.displayName||'';order.sentAt=offline?offline.queuedAt:now.toISOString();}
     if(offline){order.createdAt=offline.queuedAt;order.offlineDispatch=offline;}
     tx.set(ref,order);
     return {success:true,order:visible(order)};

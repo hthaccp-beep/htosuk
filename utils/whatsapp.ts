@@ -1,4 +1,5 @@
 import {orderReference} from '../shared/order-reference.ts';
+import {orderedByText} from '../shared/order-people.ts';
 
 import type { OrderRecord, Branch, Product } from '../types.ts';
 import { getCaseUnitLabel, getPackUnitLabel } from '../types.ts';
@@ -37,7 +38,9 @@ export const generateWhatsAppLink = (
   let text = `*NEW ORDER: ${branch.name}*\n`;
   text += `_Date: ${dateStr} ${timeStr}_\n`;
   text += `_Delivery: ${deliveryStr}_\n`;
-  text += `_PO Ref: ${orderReference(order.id)}_\n\n`;
+  text += `_PO Ref: ${orderReference(order.id)}_\n`;
+  if (orderedByText(order)) text += `_Ordered by: ${orderedByText(order)}_\n`;
+  text += `\n`;
   
   text += `*ITEMS:*\n`;
   
