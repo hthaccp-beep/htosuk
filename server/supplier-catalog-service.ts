@@ -3,6 +3,8 @@ import {catalogueReviewDetails} from '../shared/catalogue-review.ts';
 import {createHash} from 'node:crypto';
 import {parseSupplierCatalogCSV, planSupplierCatalogImport} from '../utils/supplierCatalogImport.ts';
 import {planProductChanges} from './product-workbench-service.ts';
+import {applyOwnerProductPrices} from './owner-product-prices.ts';
+import {canSetPricesDirectly} from '../shared/new-product-pricing.ts';
 import {productFingerprint} from '../shared/product-workbench.ts';
 import {restoreFingerprint} from './configuration-restore-service.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -39,21 +41,7 @@ export function prepareSupplierCatalog(user:any, roles:any, body:any, products:a
   entry.changes[field]=update.changes[field];
   entry.before[field]=products.find(p=>p.id===update.id)[field]??null;
  }
- const priceHistory:any[]=[];
- if(user.role==='CREATOR'){
-  for(const notice of changes.notices){
-   const original=products.find(p=>p.id===notice.productId);
-   let update=changes.updates.find(u=>u.id===notice.productId);
-   if(!update){update={id:notice.productId,changes:{},before:{}};changes.updates.push(update);}
-   const history:any={id:`ph_${notice.id}`,productId:notice.productId,productName:notice.productName,itemCode:notice.itemCode,supplierId:body.supplierId,supplierName:body.supplierName||body.supplierId,effectiveDate:notice.effectiveDate,detectedDate:notice.detectedDate,approvedAt:notice.detectedDate,approvedByUserId:user.id,approvedByUserName:user.displayName||user.id,status:'ACTIVE',source:['prices','supplier-file'].includes(body.mode)?'OWNER_SUPPLIER_FILE':'OWNER_CSV_IMPORT',changeType:'PRICE_UPDATE',reason:'Owner confirmed supplier file import',fileSource:body.fileSource||{}};
-   for(const [field,oldKey,newKey] of [['casePrice','previousCasePrice','newCasePrice'],['packPrice','previousPackPrice','newPackPrice']]){
-    if(original[field]!==undefined)history[oldKey]=original[field];
-    if(notice[newKey]!==undefined){history[newKey]=notice[newKey];if(notice[newKey]!==original[field]){update.changes[field]=notice[newKey];update.before[field]=original[field]??null;}}
-   }
-   priceHistory.push(history);
-  }
-  changes.notices=[];
- }
+ const priceHistory=applyOwnerProductPrices(user,{supplierName:body.supplierName||body.supplierId},products,changes,{source:['prices','supplier-file'].includes(body.mode)?'OWNER_SUPPLIER_FILE':'OWNER_CSV_IMPORT',reason:'Owner confirmed supplier file import',fileSource:body.fileSource||{}});
  const count=plan.categories.length+plan.creates.length+changes.updates.length+changes.notices.length+priceHistory.length+(body.removeMissing?missing.length:0)+2;
  if(count>450)throw new Error(replacement?'This complete catalogue exceeds the safe transaction limit. Nothing was saved. Use bulk editing for partial updates; do not split a replacement file.':'Too many changes for one safe import. Use a smaller update file without removing missing products.');
  return {plan,missing,changes,priceHistory,selections:resolution.selections};
@@ -92,7 +80,7 @@ export async function supplierCatalogImport(db:any,uid:string,body:any) {
   if(!supplier.exists)throw new Error('Supplier not found.');
   const records=(snapshot:any):any[]=>snapshot.docs.map((d:any)=>({...d.data(),id:d.id})).sort((a:any,b:any)=>a.id.localeCompare(b.id));
   const products=records(productDocs),categories=records(categoryDocs),branches=records(branchDocs);
-  const expected=restoreFingerprint({products,categories,branches,supplier:supplier.data(),immediatePrices:user.role==='CREATOR'});
+  const expected=restoreFingerprint({products,categories,branches,supplier:supplier.data(),immediatePrices:canSetPricesDirectly(user)});
   if(choices.length&&body.conflictExpected!==expected)throw new Error('The catalogue changed after the product comparison. Cancel and select the CSV again. Nothing was saved.');
   const resolution=body.mode==='replace-catalogue'?{unresolved:[],conflicts:[]}:resolveCatalogueConflicts(inputRows,body.supplierId,products,choices);
   if(resolution.unresolved.length){
@@ -114,7 +102,7 @@ export async function supplierCatalogImport(db:any,uid:string,body:any) {
    }
   }
   const {plan,missing,changes,priceHistory,selections}=prepareSupplierCatalog(user,roles,{...body,supplierName:supplier.data().name},products,categories,branches);
-  const summary={added:plan.creates.length,updated:plan.updates.length,proposed:changes.notices.length,pricesApplied:priceHistory.length,immediatePrices:user.role==='CREATOR',removed:body.removeMissing?missing.length:0,unchanged:plan.unchanged};
+  const summary={added:plan.creates.length,updated:plan.updates.length,proposed:changes.notices.length,pricesApplied:priceHistory.length,immediatePrices:canSetPricesDirectly(user),removed:body.removeMissing?missing.length:0,unchanged:plan.unchanged};
   const prices=[...plan.updates.map(u=>({before:products.find(p=>p.id===u.id),after:u.changes})),...plan.creates.map(p=>({before:{name:p.name,itemCode:p.itemCode},after:p}))].filter(p=>(['casePrice','packPrice'] as const).some(k=>p.after[k]!==undefined&&p.after[k]!==p.before[k])).map(p=>({name:p.before.name,itemCode:p.before.itemCode||'',before:{casePrice:p.before.casePrice??null,packPrice:p.before.packPrice??null},after:{casePrice:p.after.casePrice??p.before.casePrice??null,packPrice:p.after.packPrice??p.before.packPrice??null},flags:priceWarnings(p.before,p.after)}));
   const matchedItems=body.mode==='supplier-file'?plan.updates.map(u=>{const old=products.find(p=>p.id===u.id);return {id:u.id,fingerprint:productFingerprint(old),itemCode:old.itemCode||'',before:{name:old.name,casePrice:old.casePrice??null,packPrice:old.packPrice??null},after:{name:u.changes.name??old.name,casePrice:u.changes.casePrice??old.casePrice??null,packPrice:u.changes.packPrice??old.packPrice??null},flags:priceWarnings(old,u.changes)};}):undefined;
   if(body.action==='catalog-preview')return {expected,...summary,prices,selections,...(matchedItems?{matchedItems}:{}),missing:missing.map(p=>({id:p.id,name:p.name,itemCode:p.itemCode||''})),details:catalogueReviewDetails(plan,products,categories),orderPreview:plan.orderPreview,unchangedItems:inputRows.filter((_,i)=>!plan.updates.some(u=>plan.rowNumbers?.[u.id]===i+2)&&!plan.creates.some(p=>plan.rowNumbers?.[p.id]===i+2)).map(r=>({name:decodeCSVText(r.Name||products.find(p=>p.id===r.SystemID)?.name||r.ItemCode||'Product')}))};
