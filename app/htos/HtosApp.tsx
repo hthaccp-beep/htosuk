@@ -68,9 +68,12 @@ function Session() {
   // Signed out or switched account: drop kept page data at once (it is kept up to 10 minutes otherwise).
   useEffect(()=>{if(!user)releaseIdleListeners();},[user?.id]);
   useReadLogFlush(!!user);
-  useEffect(()=>{let stopProfile:(()=>void)|undefined;let generation=0; const stopAuth=onAuthStateChanged(auth,account=>{
+  useEffect(()=>{let stopProfile:(()=>void)|undefined;let generation=0,lastAccount=''; const stopAuth=onAuthStateChanged(auth,account=>{
     const current=++generation;stopProfile?.();setUser(null);useDatabaseStatus.getState().reset();
     if(!account){setReady(true);return;}
+    // Lists stay in memory for a while to save reads. A different person signing in on this device starts from a fresh page.
+    if(lastAccount&&lastAccount!==account.uid&&typeof window!=='undefined'){window.location.reload();return;}
+    lastAccount=account.uid;
     if(typeof navigator!=='undefined'&&!navigator.onLine&&openFromOrderPack(account.uid))setReady(true);
     stopProfile=shareFirestore('profile:'+account.uid,'profile',(next,error)=>onSnapshot(doc(db,'users',account.uid),countedSnapshot('profile',(snapshot:any)=>next(snapshot.exists()?snapshot.data():snapshot.metadata?.fromCache?OFFLINE_PROFILE:null)),error),(profile:any)=>{
       if(current!==generation)return;

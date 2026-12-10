@@ -44,7 +44,7 @@ export function SetupGuide({branchId,branchName,setup,inSetup,page,go,onChanged}
     :'Tick the H&T workbook checklists this branch uses, or make your own.',
    action:canManage?<Button variant={next===2?'primary':'secondary'} onClick={()=>setPicking(true)}>Set up checklists</Button>:null},
   {n:3,title:'Take your first record',done:s.record,
-   detail:s.record?'The first record for this branch is saved.':'Open Daily tasks and start the AM walk-round.',
+   detail:s.record?'The first record for this branch is saved.':'Open Daily tasks and record the first AM check.',
    action:canRecord?<Button variant={next===3?'primary':'secondary'} onClick={()=>go({tab:'today',step:''})}>Open Daily tasks</Button>:null},
  ];
  return <section className="ks-guide" aria-label="Set up HACCP">
