@@ -22,8 +22,10 @@ function Figures({item}:{item:InvoiceIssueItem}){
  </dl>;
 }
 
-export function InvoiceCheckResult({list,locked,busy,lines,memory,proposed,onMark,onConfirm,onProposePrice,onForget,onOpenScan}:{
+export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,proposed,onMark,onConfirm,onProposePrice,onForget,onOpenScan}:{
  list:IssueList;
+ /** The one claim figure used on the whole page, the same as the Prepare claim button (10 Dec 2026). */
+ claimPence:number;
  locked:boolean;
  busy:boolean;
  lines:{id:string;name:string;unit:string}[];
@@ -41,8 +43,8 @@ export function InvoiceCheckResult({list,locked,busy,lines,memory,proposed,onMar
   {list.allMatched?null:<>
    <p className="ic-result-summary">
     {list.openCount>0
-     ?<><strong>{list.openCount} {list.openCount===1?'problem':'problems'} to follow up</strong>{list.estimatePence>0&&<> · estimated claim <strong>{money(list.estimatePence/100)}</strong></>}</>
-     :<strong>All problems accepted</strong>}
+     ?<><strong>{list.openCount} to decide</strong>{claimPence>0&&<> · claim <strong>{money(claimPence/100)}</strong></>}</>
+     :<><strong>Nothing left to decide</strong>{claimPence>0&&<> · claim <strong>{money(claimPence/100)}</strong></>}</>}
     {list.acceptedCount>0&&list.openCount>0&&<> · {list.acceptedCount} accepted</>}
    </p>
    {list.groups.map(g=>{
@@ -95,7 +97,7 @@ export function InvoiceCheckResult({list,locked,busy,lines,memory,proposed,onMar
      </ul>
     </section>;
    })}
-   <p className="ic-step-note">Accept means the difference is fine. Follow up keeps it open, and money differences go into the supplier claim.</p>
+   <p className="ic-step-note">Accept means the difference is fine. Follow up asks the supplier: money differences on ordered items go into the claim. Items not on the order are never in the claim; Follow up keeps them on hold for you to ask the supplier.</p>
   </>}
   {!!uniqueMemory.length&&<details className="ic-memory">
    <summary>Remembered supplier wording for this order's items ({uniqueMemory.length})</summary>

@@ -1,15 +1,17 @@
 import {invoiceStatusPresentation} from '../../shared/invoice-review-status';
 import type {OrderRecord} from '../../types';
-import {uploadSummaryLabel,type InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
+import {staffInvoiceStatus,uploadSummaryLabel,type InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
 export const invoiceHistoryFilters=[['ALL','All orders'],['NOT_UPLOADED','Not uploaded'],['UPLOAD_DRAFT','Uploaded · report to submit'],['REVIEW','Needs Accounts review'],['HOLD','On hold'],['CREDIT','Credit follow-up'],['APPROVED','Invoice approved'],['DRAFT','Order drafts'],['CANCELLED','Cancelled'],['ARCHIVED','Archived']] as const;
-export function historyInvoiceStatus(order:OrderRecord,summary:InvoiceReceiptSummary|undefined,enabled:boolean,loading=false):{label:string;tone:''|'amber'|'green'|'red';detail?:string}{
+/** accounts=false: staff wording (With Accounts, Credit being chased) instead of Accounts' own steps. */
+export function historyInvoiceStatus(order:OrderRecord,summary:InvoiceReceiptSummary|undefined,enabled:boolean,loading=false,accounts=true):{label:string;tone:''|'amber'|'green'|'red';detail?:string}{
  if(order.archived)return {label:'Archived',tone:''};
  if(order.status==='DRAFT')return {label:'Order draft',tone:'amber'};
  if(order.status==='CANCELLED')return {label:'Cancelled',tone:''};
  if(order.invoiceVerification||order.deliveryCheck||order.supplierCase)return {label:'Previous check · open details',tone:''};
  if(!enabled)return {label:'Order placed',tone:''};
  if(!summary)return {label:loading?'Loading invoice status…':'Status unavailable',tone:''};
- return {label:uploadSummaryLabel(summary),tone:invoiceStatusPresentation(summary.status,summary.progress).tone,...((summary.documents||0)>0?{detail:summary.documents+' document'+(summary.documents===1?'':'s')+' uploaded'}:{})};
+ const staff=staffInvoiceStatus(summary);
+ return {label:accounts?uploadSummaryLabel(summary):staff.label,tone:accounts?invoiceStatusPresentation(summary.status,summary.progress).tone:staff.tone,...((summary.documents||0)>0?{detail:summary.documents+' document'+(summary.documents===1?'':'s')+' uploaded'}:{})};
 }
 export function matchesInvoiceHistoryStatus(order:OrderRecord,summary:InvoiceReceiptSummary|undefined,status:string){
  if(['ALL','DRAFT','PLACED','OPEN','PROCESSED','CANCELLED','ARCHIVED'].includes(status))return true; // Order lifecycle filters already applied by the scoped list.

@@ -466,6 +466,8 @@ export function summarizeInvoiceChecklist(
   openClaimPence:number;
   hasPendingLaterDelivery:boolean;
   claimableCount:number;
+  /** Items still to Accept or Follow up in the Check result: the page's one count (10 Dec 2026). */
+  decideCount?:number;
  },
 ):SimpleInvoiceChecklist {
  const readingProblems=approvalProblems.filter(p=>{
@@ -502,7 +504,9 @@ export function summarizeInvoiceChecklist(
   target:'TOTALS',
  };
 
- const step2Summary=readingProblems.length>0
+ const step2Summary=(options.decideCount??0)>0
+  ? `${options.decideCount} to decide`
+  : readingProblems.length>0
   ? `${readingActionCount} scan check${readingActionCount===1?'':'s'}`
   : options.pendingExtraCount>0
    ? `${options.pendingExtraCount} extra item${options.pendingExtraCount===1?'':'s'}`

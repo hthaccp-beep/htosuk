@@ -5,12 +5,18 @@ import {canSaveInvoiceScan,defaultScanOptions,wholePageCorners,type ScanOptions}
 import './invoice-scan.css';
 
 const cornerNames=['Top left','Top right','Bottom right','Bottom left'];
-export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample photo',disabled=false,onConfirmed,onDirty,autoStart=false,saveLabel='Save checked scan',saveNote='Saving does not start AI reading or approve the invoice.',savedNote='Scan saved. AI reading is a separate step.'}:{sampleFile?:()=>Promise<File>;sourceLabel?:string;disabled?:boolean;onConfirmed:(photo:PreparedPhoto)=>void|boolean|Promise<void|boolean>;onDirty?:(dirty:boolean)=>void;autoStart?:boolean;saveLabel?:string;saveNote?:string;savedNote?:string}){
+export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample photo',disabled=false,onConfirmed,onDirty,autoStart=false,saveLabel='Save checked scan',saveNote='Saving does not start AI reading or approve the invoice.',savedNote='Scan saved. AI reading is a separate step.',onPrepared}:{sampleFile?:()=>Promise<File>;sourceLabel?:string;disabled?:boolean;onConfirmed?:(photo:PreparedPhoto)=>void|boolean|Promise<void|boolean>;onDirty?:(dirty:boolean)=>void;autoStart?:boolean;saveLabel?:string;saveNote?:string;savedNote?:string;
+ /** Staff mode (10 Dec 2026): no readability questions or save button here. The latest prepared scan is handed up and saved when staff submit; they confirm readability once in their report. */
+ onPrepared?:(photo:PreparedPhoto)=>void}){
+ const simple=!!onPrepared;
  const running=useRef(false),loading=useRef(false),svg=useRef<SVGSVGElement>(null),drag=useRef<number|null>(null);
  const [loadingOriginal,setLoadingOriginal]=useState(false),[file,setFile]=useState<File|null>(null),[photo,setPhoto]=useState<PreparedPhoto|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [options,setOptions]=useState<ScanOptions>({...defaultScanOptions}),[changed,setChanged]=useState(false),[confirmed,setConfirmed]=useState(false),[checked,setChecked]=useState(false),[readability,setReadability]=useState(''),[selected,setSelected]=useState(0),[sectionLines,setSectionLines]=useState(false),[view,setView]=useState<'photo'|'scan'>('scan');
  useEffect(()=>()=>{if(photo)URL.revokeObjectURL(photo.originalUrl);},[photo]);
- useEffect(()=>{onDirty?.(busy||loadingOriginal||!!photo&&!confirmed);return()=>onDirty?.(false);},[photo,confirmed,busy,loadingOriginal,onDirty]);
+ useEffect(()=>{onDirty?.(busy||loadingOriginal||!simple&&!!photo&&!confirmed);return()=>onDirty?.(false);},[photo,confirmed,busy,loadingOriginal,onDirty,simple]);
+ useEffect(()=>{if(simple&&photo)onPrepared!({...photo,plan:{...photo.plan,confirmed:true}});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[photo,simple]);
  const locked=disabled||busy||loadingOriginal||confirmed;
  const edit=(next:ScanOptions)=>{if(locked)return;setOptions(next);setChanged(true);setChecked(false);setReadability('');setError('');};
  const prepare=async(next:File,settings:ScanOptions={...defaultScanOptions})=>{
@@ -29,8 +35,8 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[autoStart,disabled]);
  return <section className="ic-section ic-scan" aria-label="Document scan preview">
-  <div className="ic-scan-heading"><div><h3>Preview your document</h3><p>Prepared automatically. Check that the whole page is clear. Your original stays unchanged.</p></div>
-   {sampleFile?<Button busy={busy||loadingOriginal} disabled={disabled||confirmed||!!photo} onClick={load}>{sourceLabel}</Button>:<label className="h-field"><span>Choose photo · JPEG or PNG, up to 3 MB</span><input type="file" accept="image/jpeg,image/png" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void prepare(f);}}/></label>}
+  <div className="ic-scan-heading"><div><h3>Preview your document</h3><p>{simple?'Cropped and cleaned up automatically for the AI. Your original stays unchanged. Adjust it only if part of the page is cut off.':'Prepared automatically. Check that the whole page is clear. Your original stays unchanged.'}</p></div>
+   {sampleFile?!simple&&<Button busy={busy||loadingOriginal} disabled={disabled||confirmed||!!photo} onClick={load}>{sourceLabel}</Button>:<label className="h-field"><span>Choose photo · JPEG or PNG, up to 3 MB</span><input type="file" accept="image/jpeg,image/png" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void prepare(f);}}/></label>}
   </div>
   {(busy||loadingOriginal)&&<p role="status">{loadingOriginal&&!busy?'Opening saved photo…':'Preparing scan…'}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
@@ -63,6 +69,7 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
      <label>Straighten ({options.angle}°)<input type="range" min="-10" max="10" step="0.5" value={options.angle} onChange={e=>edit({...options,angle:Number(e.target.value)})}/></label>
      </div></details><Button disabled={!changed} onClick={()=>file&&void prepare(file,options)}>Apply adjustments</Button><p className="ic-scan-help">Include the heading and totals. Use Photo & crop to adjust the corners. Rotation finds the edges again.</p>
    <label className="ic-scan-toggle"><input type="checkbox" checked={sectionLines} onChange={e=>setSectionLines(e.target.checked)}/>Show reading section lines</label>{photo.flags.some(f=>f.code==='sections')&&<small>Check section breaks; the full page is also kept for reading.</small>}</fieldset></details>
+   {simple?<div className="ic-scan-review" aria-live="polite">{changed?<p><strong>Press Apply adjustments</strong> to use your changes.</p>:photo.flags.filter(f=>f.code!=='sections').length>0?<ul>{photo.flags.filter(f=>f.code!=='sections').map(f=><li key={f.code}><strong>{f.title}.</strong> {f.action}</li>)}</ul>:<p>The page looks complete. The AI reads this cleaned-up scan after you submit.</p>}</div>:<>
    <div className="ic-scan-review" aria-live="polite"><h4>{changed?'Apply changes before checking':'Check before saving'}</h4>
     {!changed&&photo.flags.length>0&&<ul>{photo.flags.filter(f=>f.code!=='sections').map(f=><li key={f.code}><strong>{f.title}.</strong> {f.action}</li>)}</ul>}
     {!changed&&!photo.flags.length&&<p>No obvious image warning detected. This does not confirm that every figure is readable.</p>}
@@ -76,9 +83,10 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
     <label className="ic-scan-toggle"><input type="checkbox" disabled={locked||changed||readability!=='yes'} checked={checked} onChange={e=>setChecked(e.target.checked)}/>I checked the warnings and the full page is included, upright and readable.</label>
    </div>
    <div className="ic-scan-save"><Button busy={busy} disabled={!allowSave} onClick={async()=>{
-    if(!allowSave||running.current)return;running.current=true;setBusy(true);setError('');try{const result=await onConfirmed({...photo,plan:{...photo.plan,confirmed:true}});if(result!==false)setConfirmed(true);else setError('The scan was not saved. Check the message above before trying again.');}catch(e){setError((e as Error).message);}finally{running.current=false;setBusy(false);}
+    if(!allowSave||running.current)return;running.current=true;setBusy(true);setError('');try{const result=await onConfirmed?.({...photo,plan:{...photo.plan,confirmed:true}});if(result!==false)setConfirmed(true);else setError('The scan was not saved. Check the message above before trying again.');}catch(e){setError((e as Error).message);}finally{running.current=false;setBusy(false);}
    }}>{saveLabel}</Button><span>{confirmed?savedNote:saveNote}</span></div>
    {confirmed&&<p role="status">The original and prepared scan are kept separately. Accounts must still check the extracted details.</p>}
+  </>}
   </>}
  </section>;
 }

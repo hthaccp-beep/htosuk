@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {buildSimpleInvoiceTable,computeClaimSummaryMetrics,computeTableTotalsCheck,formatInvoiceWorkspaceTitle,formatSupplierItemCode,formatSupplierOptionLabel,summarizeInvoiceChecklist,type ChecklistJumpTarget,type SimpleIssueTheme,type SimpleOrderedRow,type SimpleTableMark} from '../../shared/simple-invoice-table';
 import {canApproveInvoiceCredits,caseStatusLabels,claimPreparedBy,creditRecordedBy,invoiceApprovalProblems,outstandingClaim,receiptStatusLabels,type CreditNote,type InvoiceCase} from '../../shared/invoice-case';
-import {invoiceExtractionDraft} from '../../shared/invoice-extraction';
+import {invoiceExtractionDraft,documentIdentityProblems} from '../../shared/invoice-extraction';
 import {invoiceRecordStatus} from '../../shared/invoice-review-status';
 import {canReportLaterDelivery} from '../../shared/later-delivery';
 import {can,useAppStore} from '../../store';
@@ -406,6 +406,8 @@ export function SimpleInvoiceTableWorkspace({
  const locked=record.status==='APPROVED'||(!!record.claim&&['SENT','SENDING','UNCERTAIN'].includes(record.claim.state));
  const claim=record.claim;
  const hasDraft=Boolean(invoiceExtractionDraft(record));
+ const savedReading=invoiceExtractionDraft(record);
+ const identityProblems=savedReading?documentIdentityProblems(record,savedReading.extracted):[];
 
  const followOrderedCount=effectiveOrdered.filter(r=>r.mark==='FOLLOW').length;
  const followUnmatchedCount=effectiveUnmatched.filter(u=>u.mark==='FOLLOW').length;
@@ -442,6 +444,7 @@ export function SimpleInvoiceTableWorkspace({
   openClaimPence,
   hasPendingLaterDelivery:Boolean(record.laterReceipts?.some(r=>r.status==='PENDING')),
   claimableCount:claimableRows.length,
+  decideCount:issueList.openCount,
  });
 
  const jumpToTarget=(target:ChecklistJumpTarget)=>{
@@ -615,6 +618,22 @@ export function SimpleInvoiceTableWorkspace({
   }
  };
 
+ /** Saves "not on the order" for extra invoice rows still without a decision, using the Accept / Follow up choice. */
+ const recordPendingExtras=async(start:InvoiceCase):Promise<InvoiceCase|null>=>{
+  let latest=start;
+  for(const u of effectiveUnmatched.filter(x=>!x.savedDecision)){
+   const result=await run({
+    action:'invoice-case-command',
+    command:{kind:'confirm-extra-row',page:u.page,row:u.row,decision:'LEAVE_UNMATCHED',
+     reason:u.mark==='DONE'?`Not on the order: "${u.receiveProductName}" accepted in the check result`:`Not on the order: "${u.receiveProductName}" kept for follow-up with the supplier`,
+     expectedVersion:latest.version,requestId:crypto.randomUUID()},
+   });
+   if(!result?.record)return null;
+   latest=result.record;
+  }
+  return latest;
+ };
+
  const handlePrepareAndApproveClaim=async()=>{
   setLocalError('');
   if(uploadPending){
@@ -625,15 +644,16 @@ export function SimpleInvoiceTableWorkspace({
    if(!matchingVerified||!totalsVerified){
     throw new Error('Tick both verification check boxes on 1. Invoice Check before preparing a claim.');
    }
-   if(effectiveUnmatched.some(u=>!u.savedDecision)){
-    throw new Error('Confirm each extra item in the comparison table (Match supplier item or Leave unmatched) first.');
-   }
    if(claimableRows.length===0){
-    throw new Error('Mark at least one item with a price, missing or damage difference as Follow before preparing a credit claim.');
+    throw new Error('Mark at least one item with a price, missing or damage difference as Follow up before preparing a credit claim.');
    }
 
-   let latest=record;
-   let expectedVer=record.version;
+   // Items not on the order are decided in the Check result (Accept / Follow up); record them here
+   // instead of sending Accounts to the full table first (10 Dec 2026).
+   const recorded=await recordPendingExtras(record);
+   if(!recorded)return;
+   let latest:InvoiceCase=recorded;
+   let expectedVer=latest.version;
    if(dirty||!latest.claim||latest.totalsVerified!==totalsVerified||latest.matchingVerified!==matchingVerified){
     const saved=await run({
      action:'invoice-case-command',
@@ -662,7 +682,7 @@ export function SimpleInvoiceTableWorkspace({
    }
    syncFromRecord(latest,false);
    const claimTotal=(latest.claim?.lines.reduce((s,l)=>s+l.netPence,0)??0)/100;
-   setNotice(latest.claim?.state==='APPROVED'?`Claim prepared & approved (${money(claimTotal)} net). Review supplier email below.`:`Claim prepared (${money(claimTotal)} net) and sent to a manager for approval.`);
+   setNotice(latest.claim?.state==='APPROVED'?`Claim prepared & approved (${money(claimTotal)} net). Review supplier email below.`:`Claim prepared (${money(claimTotal)} net) and sent to an approver (GM or a named approver).`);
   }catch(e:any){
    setLocalError(e?.message||'Could not prepare credit claim.');
   }
@@ -763,7 +783,7 @@ export function SimpleInvoiceTableWorkspace({
     }
    }
    syncFromRecord(recorded,false);
-   setNotice(`Credit note ${creditRef.trim()} recorded and sent to a manager for approval.`);
+   setNotice(`Credit note ${creditRef.trim()} recorded and sent to an approver (GM or a named approver).`);
   }catch(e:any){
    setLocalError(e?.message||'Could not record credit note.');
   }
@@ -776,11 +796,13 @@ export function SimpleInvoiceTableWorkspace({
    return;
   }
   try{
-   let expectedVer=record.version;
-   if(!locked&&dirty){
+   const current=locked?record:await recordPendingExtras(record);
+   if(!current)return;
+   let expectedVer=current.version;
+   if(!locked&&(dirty||current.version!==record.version)){
     const saved=await run({
      action:'invoice-case-command',
-     command:{...buildSavePayload(record),kind:'save-review',expectedVersion:expectedVer,requestId:crypto.randomUUID()},
+     command:{...buildSavePayload(current),kind:'save-review',expectedVersion:expectedVer,requestId:crypto.randomUUID()},
     });
     if(!saved?.record)return;
     expectedVer=saved.record.version;
@@ -817,7 +839,7 @@ export function SimpleInvoiceTableWorkspace({
   : claim
    ? `Claim ${claim.state.toLowerCase()}`
    : claimableRows.length>0
-    ? `${claimableRows.length} to claim`
+    ? `Claim ${money(estimatedFollowPence/100)}`
     : 'None';
 
  const notesRequired=record.receipt.statuses.includes('OTHER')||Boolean(notes.trim());
@@ -826,7 +848,8 @@ export function SimpleInvoiceTableWorkspace({
   <div className="ic-toolbar ic-simple-topbar">
    <div className="ic-simple-topbar-left">
     <Button variant="secondary" onClick={closeWorkspace}>← Invoice inbox</Button>
-    <Tag tone={statusInfo.tone}>{statusInfo.label}</Tag>
+    {/* One count on the whole page (10 Dec 2026): the header uses the same "to decide" number as the Check result. */}
+    <Tag tone={statusInfo.tone}>{['REVIEW','CHECKING'].includes(record.status)&&issueList.openCount>0?`${issueList.openCount} to decide`:statusInfo.label}</Tag>
    </div>
    <div className="ic-simple-topbar-right">
     {record.documents.length>0&&(
@@ -895,7 +918,7 @@ export function SimpleInvoiceTableWorkspace({
         className="ic-simple-text-toggle"
         aria-expanded={showAllChecks}
         onClick={()=>setShowAllChecks(v=>!v)}>
-        {showAllChecks?'Hide checklist':`Checklist (${approvalProblems.length})`}
+        {showAllChecks?'Hide what is left':`Before approving (${approvalProblems.length})`}
         {showAllChecks?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
        </button>
       )}
@@ -925,7 +948,7 @@ export function SimpleInvoiceTableWorkspace({
       onClick={()=>setActiveTab('CHECK')}>
       <span className="ic-simple-tab-label">Invoice Check</span>
       <span className={`ic-simple-tab-meta ${followCount>0?'warn':'ok'}`}>
-       {followCount>0?`${followCount} to check`:'Ready'}
+       {issueList.openCount>0?`${issueList.openCount} to decide`:'Nothing to decide'}
       </span>
      </button>
      <button
@@ -976,6 +999,8 @@ export function SimpleInvoiceTableWorkspace({
        </div>
        <div className="ic-simple-card-body">
         {issueList.allMatched&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
+        {/* Wrong document warnings sit at the very top (10 Dec 2026), not inside scan review. */}
+        {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)} Check the scan. If it belongs to another order, put this invoice on hold and tell the branch.</div>}
         {duplicate&&<p role="alert" className="h-notice error">Invoice {duplicate.reference} from this supplier is already recorded on order {duplicate.caseId}. Check it is not a duplicate before going further.</p>}
         <TotalsLine
          invoiceNetPence={netPence}
@@ -985,6 +1010,7 @@ export function SimpleInvoiceTableWorkspace({
         {checkSettings.autoApprove&&!locked&&!issueList.allMatched&&<p className="ic-step-note">Automatic approval is on, but this invoice has differences, so it needs your check.</p>}
         <InvoiceCheckResult
          list={issueList}
+         claimPence={estimatedFollowPence}
          locked={locked}
          busy={busy}
          lines={record.lines.map(l=>({id:l.id,name:l.name,unit:l.unit}))}
@@ -1300,7 +1326,7 @@ export function SimpleInvoiceTableWorkspace({
                 disabled={locked}
                 aria-pressed={r.mark===choice}
                 onClick={()=>{setDirty(true);setEdits(prev=>({...prev,[r.id]:{...prev[r.id],mark:choice}}));}}>
-                {choice==='DONE'?'Done':'Follow'}
+                {choice==='DONE'?'Accept':'Follow up'}
                </button>
               ))}
              </div>
@@ -1370,7 +1396,7 @@ export function SimpleInvoiceTableWorkspace({
                 disabled={locked}
                 aria-pressed={u.mark===choice}
                 onClick={()=>{setDirty(true);setEdits(prev=>({...prev,[u.id]:{...prev[u.id],mark:choice}}));}}>
-                {choice==='DONE'?'Done':'Follow'}
+                {choice==='DONE'?'Accept':'Follow up'}
                </button>
               ))}
              </div>
@@ -1551,7 +1577,7 @@ export function SimpleInvoiceTableWorkspace({
           </ul>
           {claim.state==='DRAFT'&&(canApproveClaim(record)
            ?<Button busy={busy} disabled={dirty} onClick={()=>void act('approve-claim')}>Approve claim</Button>
-           :<p className="ic-step-note" role="status">Waiting for a manager to approve this claim. The supplier email can be sent once it is approved.</p>
+           :<p className="ic-step-note" role="status">Waiting for an approver (GM or a named approver) to approve this claim. The supplier email can be sent once it is approved.</p>
           )}
           <InvoiceClaimEmail
            record={record}
@@ -1586,7 +1612,7 @@ export function SimpleInvoiceTableWorkspace({
              <Tag tone={n.status==='APPROVED'?'green':'amber'}>{n.status==='APPROVED'?'Credit approved':'Awaiting credit approval'}</Tag>
             </div>
             <CaseDocuments record={record} ids={[n.documentId]}/>
-            {n.status==='DRAFT'&&(canApproveCredit(record,n)?<Button busy={busy} onClick={()=>void act('approve-credit',{creditId:n.id})}>Approve this credit note</Button>:<p className="ic-step-note" role="status">Waiting for a manager to approve this credit note.</p>)}
+            {n.status==='DRAFT'&&(canApproveCredit(record,n)?<Button busy={busy} onClick={()=>void act('approve-credit',{creditId:n.id})}>Approve this credit note</Button>:<p className="ic-step-note" role="status">Waiting for an approver (GM or a named approver) to approve this credit note.</p>)}
            </article>
           ))}
 
