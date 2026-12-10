@@ -91,7 +91,7 @@ try{
  await page.goto(base+'/?ordering=1#/new-order?draft=qa-draft');
  await page.getByRole('dialog').waitFor();
  await page.getByLabel('3 · Delivery date',{exact:true}).fill(new Date(Date.now()+86400000*2).toISOString().slice(0,10));
- await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();
+ await page.getByRole('button',{name:'Choose products',exact:true}).click();
  await page.locator('.h-order-card').first().waitFor();
  assert.equal(await page.locator('.h-product-grid').first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),3);
  results.push(engine+': desktop table and three-column product checklist retained');

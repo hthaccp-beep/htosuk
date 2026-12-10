@@ -75,7 +75,7 @@ try{
   const dates=await date.locator('option').evaluateAll(es=>es.map(e=>e.value).filter(Boolean));
   assert(dates.length>0);assert(dates.every(d=>d>='2026-11-03'&&d<='2026-11-09'));assert(!dates.includes('2026-11-10'));
   await date.selectOption('2026-11-04');await shot('date-options');
-  await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();
+  await page.getByRole('button',{name:'Choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();
   for(const width of [320,375,390,414,430]){
    await page.setViewportSize({width,height:844});await fits('products '+width);
    assert.equal(await page.locator('.h-order-details-bar').evaluate(e=>getComputedStyle(e).position),'static');
@@ -114,10 +114,10 @@ try{
   assert.equal(draft.items[0].caseQty,3);assert.equal(draft.items[0].packQty,2);assert.equal(draft.manualItems[0].description,'Sample custom item');
   // Reopen within the same in-memory session (no page navigation resets the fixture).
   await page.getByRole('link',{name:'Edit draft',exact:true}).click();await date.waitFor();
-  await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();assert.equal(await qty.inputValue(),'3');
+  await page.getByRole('button',{name:'Choose products',exact:true}).click();assert.equal(await qty.inputValue(),'3');
   await page.getByRole('button',{name:/Review order ·/}).click();assert.equal(await page.getByLabel(/^Note to supplier/).inputValue(),'Synthetic mobile note');
-  await page.getByRole('checkbox',{name:/I have checked/}).check();await page.getByRole('button',{name:/Confirm details & review email/}).click();
-  await page.getByRole('button',{name:'Confirm & Send',exact:true}).click();await page.getByRole('button',{name:'View saved order',exact:true}).waitFor();
+  await page.getByRole('checkbox',{name:/I have checked/}).check();await page.getByRole('button',{name:/Review email/}).click();
+  await page.getByRole('button',{name:'Send order',exact:true}).click();await page.getByRole('button',{name:'View saved order',exact:true}).waitFor();
   const placed=await page.evaluate(id=>JSON.parse(window.__mobileFixture.snapshot()).orders.filter(o=>o.id===id),draft.id);assert.equal(placed.length,1);assert.equal(placed[0].status,'PLACED');assert.equal(placed[0].emailStatus,'SENT');
   results.push(engine+': branch/supplier/date setup, search, category, checklist, quantities/£60 total, custom item, rotation, draft/reopen, review and synthetic submission passed');
   for(const route of ['/','/deliveries','/checks']){

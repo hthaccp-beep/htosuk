@@ -92,7 +92,7 @@ export function DatabaseUsageBadge({usage}:{usage:Usage|null}){
  const pct=Math.round(usageShare(usage)*100),tone=pct>=100?'is-over':pct>=80?'is-near':'',peak=Math.max(1,...usage.hourlyReads.map(h=>h.reads));
  const pence=extraCostPence(usage);
  return <div className="h-usage" ref={ref}>
-  <button type="button" className={`h-usage-pill ${tone}`} aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(!open)} title="Database use today (owner only)"><i/>Database {pct}%</button>
+  <button type="button" className={`h-usage-pill ${tone}`} aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(!open)} title="Database use today (owner only)"><i/><span className="h-usage-word">Database </span>{pct}%</button>
   {open&&<div className="h-usage-panel" role="dialog" aria-label="Database use today">
    <header><span className="h-eyebrow">OWNER ONLY</span><h3>Database use today</h3><p>Since 8:00. The free allowance resets at {time(usage.resetsAt)}.</p></header>
    <Meter label="Reads" used={usage.totals.reads} free={usage.free.reads}/>

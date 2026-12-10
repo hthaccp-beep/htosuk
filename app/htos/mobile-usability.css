@@ -184,3 +184,27 @@
   .h-dialog.h-order-details .h-order-details-body { overflow:visible; }
   .h-dialog.h-order-details .h-detail-actions { max-height:none; }
 }
+
+/* Orders flow study (9.76): Review order says what is still missing; phone layout fixes for Orders only. */
+.h-order-ready { margin:10px 0 0; font-size:14px; line-height:1.4; display:flex; align-items:center; gap:6px; }
+.h-order-ready.todo { color:#8a5d00; font-weight:600; }
+.h-order-ready.done { color:var(--green,#3d6b35); font-weight:600; }
+.h-dialog-foot>.h-order-ready { flex:1 1 100%; order:-2; margin:0 0 2px; }
+.h-order-ready.todo.tried { color:#b3261e; background:#fdecea; border-radius:6px; padding:8px 10px; }
+.h-order-review input,.h-order-review textarea,.h-order-review .h-order-confirm-check { scroll-margin:24px 0 160px; }
+@media screen and (max-width:620px), screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px) {
+  /* Basket bar with Review order stays in view while scrolling products. */
+  .h-app .h-composer.h-composer-compact .h-basket-dock { position:sticky; bottom:calc(var(--mobile-nav-height,72px) + env(safe-area-inset-bottom) + 6px); z-index:6; box-shadow:0 -4px 18px #17392f26; padding:10px; }
+  .h-app .h-composer.h-composer-compact .h-basket-dock .h-basket-note,
+  .h-app .h-composer.h-composer-compact .h-basket-dock .h-minimum-warning { display:none; }
+  /* Cut-off note on its own full-width line under the delivery date. */
+  .h-app .h-composer .h-order-details-bar>div:not(.h-order-details-actions) { flex-wrap:wrap; }
+  .h-app .h-composer .h-order-details-bar small.h-cutoff-inline { flex:1 1 100%; margin:2px 0 0; font-size:13px; line-height:1.4; }
+  /* Review order: main button full width on top, the other two side by side under it. */
+  .h-dialog.h-order-review .h-dialog-foot { display:flex; flex-wrap:wrap; gap:8px; }
+  .h-dialog.h-order-review .h-dialog-foot>.h-button { flex:1 1 40%; white-space:nowrap; }
+  .h-dialog.h-order-review .h-dialog-foot>.h-button:last-child:not(:first-child) { flex-basis:100%; order:-1; }
+  /* Owner's database pill: one line on phones. */
+  .h-app .h-usage-pill { white-space:nowrap; }
+  .h-app .h-usage-pill .h-usage-word { display:none; }
+}

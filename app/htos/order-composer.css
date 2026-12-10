@@ -59,3 +59,8 @@
 .h-order-details-bar small.h-cutoff-inline {margin:4px 0 0;font-size:11px}
 .h-order-details-bar small.h-cutoff-inline.approaching {color:#8a5d00;font-weight:600}
 .h-order-details-bar small.h-cutoff-inline.urgent,.h-order-details-bar small.h-cutoff-inline.passed {color:#b3261e;font-weight:600}
+/* Quick picks for the next open delivery dates on computers (flow study 9.76); phones already get a list. */
+.h-date-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-6px 0 14px}
+.h-date-quick small {font-size:12px;color:var(--muted);margin-right:2px}
+.h-date-quick button {font:inherit;font-size:13px;padding:5px 10px;min-height:32px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--forest);cursor:pointer}
+.h-date-quick button.on,.h-date-quick button:hover {border-color:var(--forest);background:var(--ht-leaf)}

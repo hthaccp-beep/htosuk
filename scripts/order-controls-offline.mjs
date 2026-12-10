@@ -71,7 +71,7 @@ try{
   await page.getByLabel(/^1 · Ordering branch/).selectOption('qa-b');
   await page.getByLabel(/^2 · Supplier/).selectOption('qa-s');
   await page.getByLabel(/^3 · Delivery date/).fill('2026-11-05');
-  await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();
+  await page.getByRole('button',{name:'Choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();
   assert.equal(await page.getByRole('button',{name:'Checklist',exact:true}).count(),0);
   const before=await page.evaluate(()=>window.__controlsFixture.snapshot());
   const qty=page.getByLabel('Sample rice Box quantity',{exact:true}).first();
@@ -87,7 +87,7 @@ try{
   await page.waitForFunction(()=>JSON.parse(window.__controlsFixture.snapshot()).orders.some(o=>o.comments==='Offline controls test note'));
   const saved=await page.evaluate(()=>JSON.parse(window.__controlsFixture.snapshot()).orders.find(o=>o.comments==='Offline controls test note'));
   assert.equal(saved.items[0].caseQty,20);assert.equal(saved.items[0].packQty,20);assert.equal(saved.manualItems[0].caseQty,20);assert.equal(saved.manualItems[0].packQty,20);
-  await page.getByRole('link',{name:'Edit draft',exact:true}).click();await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();assert.equal(await qty.inputValue(),'20');
+  await page.getByRole('link',{name:'Edit draft',exact:true}).click();await page.getByRole('button',{name:'Choose products',exact:true}).click();assert.equal(await qty.inputValue(),'20');
   results.push(engine+': quantity limits/clearing, review preserves work, draft save and reopen passed');
   await page.goto(base+'/?orders=1#/orders');await page.setViewportSize({width:1440,height:1000});await page.locator('.h-minimum-flag:visible').first().waitFor();
   const historyBefore=await page.evaluate(()=>window.__controlsFixture.snapshot());
