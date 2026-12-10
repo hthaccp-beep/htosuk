@@ -105,11 +105,11 @@ test('read meter counts documents per request, one for an empty query, and nothi
  assert.equal(reads,3+1+2+4);
  const [a,b]=await Promise.all([metered(()=>stub.get(7)),metered(()=>stub.get(1))]);assert.deepEqual([a.reads,b.reads],[7,1],'parallel requests are kept apart');
 });
-test('home page (workspace choice) reads no orders, products or price notices; the Overview does',async()=>{
+test('home page (workspace choice) reads no orders, products or price notices; the Overview reads price notices but not the order list',async()=>{
  const {syncDemand}=await import('../shared/sync-demand.ts');
  const home=syncDemand('/'),overview=syncDemand('/overview');
  assert.equal(home.orders,false);assert.equal(home.priceNotices,false);assert.equal(home.productExists,false);
- assert.equal(overview.orders,true);assert.equal(overview.priceNotices,true);assert.equal(overview.productExists,true);
+ assert.equal(overview.orders,false,'the light Overview asks the server for counts instead');assert.equal(overview.priceNotices,true);assert.equal(overview.productExists,true);
 });
 test('read log: each area is listed once (HACCP sub-pages and Settings tabs grouped)',async()=>{
  const {readsByArea}=await import('../app/htos/DatabaseUsage.tsx');
