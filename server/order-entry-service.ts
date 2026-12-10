@@ -71,7 +71,8 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     });
     const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,deliverySlot,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
     order.minimumOrderCheck=orderMinimum(supplier,input.branchId,items,manualItems);
-    if(order.status==='PLACED'){order.sentByUserId=uid;order.sentByNameSnapshot=user.displayName||'';order.sentAt=offline?offline.queuedAt:now.toISOString();}
+    if(order.status==='PLACED'){// Older app versions and orders kept offline before 9.65 have no typed name: keep them working with the login name.
+const typed=readEnteredName(input.orderedByEnteredName);if(typed)order.orderedByEnteredName=typed;order.sentByUserId=uid;order.sentByNameSnapshot=user.displayName||'';order.sentAt=offline?offline.queuedAt:now.toISOString();}
     if(offline){order.createdAt=offline.queuedAt;order.offlineDispatch=offline;}
     tx.set(ref,order);
     return {success:true,order:visible(order)};
@@ -92,4 +93,12 @@ export function readOfflineDetails(value:any,now:Date){
     Object.assign(out,{method:value.method,at:new Date(at).toISOString(),byName:value.byName.trim()});
   }
   return out;
+}
+
+/** The name typed on Review order. Plain text only, at most 80 characters. */
+export function readEnteredName(value:unknown){
+  if(typeof value!=='string')return '';
+  const name=value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+  if(name.length>80)throw new Error('Your name must be at most 80 characters.');
+  return name;
 }
