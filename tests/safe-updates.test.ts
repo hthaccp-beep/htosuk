@@ -10,8 +10,16 @@ test('updates are safe on the idle overview for any role, with no role or price 
   assert.equal(updateHold({...clean,signedIn:false}), '');
 });
 test('every unfinished-work signal independently prevents automatic and manual reload', () => {
-  for (const patch of [{ready:false},{pending:1},{drafts:true},{protectedWork:1},{editorOpen:true},{enteredText:true},{path:'/new-order'},{path:'/settings'},{path:'/checks'},{path:'/unknown'}])
+  for (const patch of [{ready:false},{pending:1},{drafts:true,path:'/new-order'},{protectedWork:1},{editorOpen:true},{enteredText:true},{path:'/new-order'},{path:'/settings'},{path:'/checks'},{path:'/unknown'}])
     assert.ok(updateHold({...clean,...patch}),JSON.stringify(patch));
+});
+test('Overview (/overview) is a safe landing screen, and a saved basket no longer holds the update there', () => {
+  assert.equal(updateHold({...clean,path:'/overview'}), '');
+  assert.equal(updateHold({...clean,path:'/overview',drafts:true}), '');
+  assert.equal(updateHold({...clean,path:'/',drafts:true}), '');
+  for (const patch of [{pending:1},{protectedWork:1},{editorOpen:true},{enteredText:true}])
+    assert.ok(updateHold({...clean,path:'/overview',...patch}),JSON.stringify(patch));
+  assert.ok(updateHold({...clean,path:'/new-order',drafts:true}));
 });
 test('nested work protection is released independently and cleanup is idempotent', () => {
   const first=protectUpdate(), second=protectUpdate();
