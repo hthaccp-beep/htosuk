@@ -18,7 +18,8 @@ const ProductCard=memo(function ProductCard({product,item,qty}:{product:Product;
   return <article className={`h-order-card ${item?'selected':''}`}>
     <div className="h-product-description"><strong>{product.name}</strong>{product.chineseName&&<small lang="zh" className="h-chinese-name">{product.chineseName}</small>}</div>
     <div className="h-card-quantities">{(['caseQty','packQty'] as const).map(unit=>{
-      if(unit==='caseQty'?!isCaseQtyAllowed(product):!isPackQtyAllowed(product))return null;
+      // Two fixed slots (box/case left, unit right) so every name and box lines up, even when only one is sold.
+      if(unit==='caseQty'?!isCaseQtyAllowed(product):!isPackQtyAllowed(product))return <span key={unit} className="h-quantity h-quantity-empty" aria-hidden/>;
       const label=unit==='caseQty'?getCaseUnitLabel(product):getPackUnitLabel(product);
       return <label key={unit} className={`h-quantity ${item?.[unit]?'has-quantity':''}`}>{label}<OrderQuantityInput label={`${product.name} ${label} quantity`} value={item?.[unit]||0} onChange={value=>qty(product,unit,value)}/></label>;
     })}</div>
