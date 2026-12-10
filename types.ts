@@ -338,6 +338,8 @@ export interface OrderRecord {
   sentByUserId?: string;
   sentByNameSnapshot?: string;
   sentAt?: string; // ISO
+  /** Name the person typed on Review order before sending (owner asked staff to key in their name). */
+  orderedByEnteredName?: string;
   // Department Support
   departmentId?: string;
   departmentNameSnapshot?: string;

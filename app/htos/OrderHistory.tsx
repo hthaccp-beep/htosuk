@@ -23,7 +23,7 @@ import {RefundRequest} from './RefundRequest';
 import {generateCreditClaimPdf} from '../../utils/creditClaimPdf';
 import {dispatchDeliveryNoteNotification} from '../../utils/deliveryCommunication';
 import {generateWhatsAppLink} from '../../utils/whatsapp';
-import {orderPeople,orderedByText} from '../../shared/order-people';
+import {orderOwner,orderPeople,orderedByText} from '../../shared/order-people';
 import {sendEmail} from '../../utils/sendEmail';
 import {Button,Field,Empty,Tag,Modal,day,today,shortId,useAction,api} from './ui';
 import {withDeliverySlot} from '../../utils/deliveryScheduler';
@@ -133,9 +133,11 @@ function OrderDetails({order,onClose}:{order:OrderRecord;onClose:()=>void}){
 
 /** Who started the order and who pressed Send, saved from each person's own login. */
 function OrderPeople({order}:{order:OrderRecord}){
-  const {createdBy,sentBy}=orderPeople(order);
-  if(!createdBy)return null;
+  const owner=orderOwner(order);
+  if(!owner.name)return null;
   const sentAt=order.sentAt?new Date(order.sentAt).toLocaleString('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  if(owner.typed)return <div><small>ORDERED BY</small><strong>{owner.name}</strong>{owner.signedInAs&&<small>Signed in as {owner.signedInAs}</small>}{owner.startedBy&&<small>Draft started by {owner.startedBy}</small>}{sentAt&&<small>Sent {sentAt}</small>}</div>;
+  const {createdBy,sentBy}=orderPeople(order);
   return <><div><small>{order.status==='DRAFT'?'STARTED BY':sentBy?'CREATED BY':'ORDERED BY'}</small><strong>{createdBy}</strong></div>{sentBy&&<div><small>SENT BY</small><strong>{sentBy}</strong>{sentAt&&<small>{sentAt}</small>}</div>}</>;
 }
 

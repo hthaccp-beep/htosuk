@@ -53,6 +53,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const [date,setDate]=useState(''),[slot,setSlot]=useState<DeliverySlot|undefined>(),[notes,setNotes]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState('');
   useOrderDataRequest(supplierId,sourceId||'');
   const [items,setItems]=useState<OrderItem[]>([]),[manual,setManual]=useState<ManualOrderItem[]>([]);
+  const [staffName,setStaffName]=useState('');
   const [checked,setChecked]=useState(false),[route,setRoute]=useState<OrderEmailRoute|null>(null),[saved,setSaved]=useState<OrderRecord|null>(null);
   const identity=useRef({id:crypto.randomUUID(),createdAt:new Date().toISOString()});
   const action=useAction(),online=useOnline();
@@ -75,6 +76,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     const item:OrderItem={productId:product.id,productNameSnapshot:product.name,chineseNameSnapshot:product.chineseName,itemCodeSnapshot:product.itemCode,caseQty:0,packQty:0,casePriceSnapshot:product.casePrice,packPriceSnapshot:product.packPrice,caseUnitSnapshot:getCaseUnitLabel(product),packUnitSnapshot:getPackUnitLabel(product),vatRate:product.vatRate||0,...found,[unit]:number};
     return [...current.filter(i=>i.productId!==product.id),item].filter(i=>i.caseQty>0||i.packQty>0);
   });},[action.setError]);
+  const needName=()=>{const name=staffName.trim();if(!name)throw new Error('Type your name in "Your name" so everyone can see whose order this is.');if(name.length>80)throw new Error('Your name must be at most 80 characters.');};
   const validate=()=>{
     validateOrderLines(items,manual);
     if(!branch||!supplier)throw new Error('Choose an available branch and supplier.');
@@ -82,19 +84,19 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     if(items.some(i=>!eligibleProducts.some(p=>p.id===i.productId)))throw new Error('An item is no longer available. Remove it before continuing.');
   };
   const beginReview=()=>{try{validate();action.setError('');setChecked(false);setRoute(null);setStep(2);}catch(e){action.setError((e as Error).message);}};
-  const previewEmail=()=>action.run(async()=>{validate();if(!checked)throw new Error('Please double-check the order details first.');setRoute(null);setStep(3);setRoute(await email.preview(branchId,supplierId));},'');
-  const makeOrder=(status:'DRAFT'|'PLACED',captured:OrderItem[]):OrderRecord=>clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,deliverySlot:slot,items:captured,manualItems:manual,comments:notes,minimumOrderCheck:orderMinimum(supplier,branchId,captured,manual),emailTo:supplier!.email,status,emailStatus:'SKIPPED',receivedStatus:'NEW'});
+  const previewEmail=()=>action.run(async()=>{validate();needName();if(!checked)throw new Error('Please double-check the order details first.');setRoute(null);setStep(3);setRoute(await email.preview(branchId,supplierId));},'');
+  const makeOrder=(status:'DRAFT'|'PLACED',captured:OrderItem[]):OrderRecord=>clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,deliverySlot:slot,items:captured,manualItems:manual,comments:notes,minimumOrderCheck:orderMinimum(supplier,branchId,captured,manual),emailTo:supplier!.email,status,...(status==='PLACED'?{orderedByEnteredName:staffName.trim()}:{}),emailStatus:'SKIPPED',receivedStatus:'NEW'});
   // No internet: the order is kept on this phone as Pending (offline) and sent another way. HTOS never sends it by itself.
   const confirmOffline=()=>action.run(async()=>{
     if(saved||pending)throw new Error('This order is already kept on this phone.');
     if(editing)throw new Error('Drafts from the order book need the internet. Start a new order instead.');
     if(!can(user,'submit_orders'))throw new Error('Your role cannot perform this action.');
-    validate();
+    validate();needName();
     if(!checked)throw new Error('Please double-check the order details first.');
     const entry=addPending(localStorage,user.id,makeOrder('PLACED',captureCurrentPrices(items,store.products)));
     useOfflineState.getState().refresh();
     leave.saved();setPending(entry);
-    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
+    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);setStaffName('');
     setStep(5);
   },'Order kept on this phone as Pending (offline).');
   const save=(status:'DRAFT'|'PLACED')=>action.run(async()=>{
@@ -102,6 +104,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     if(!navigator.onLine)throw new Error('Reconnect before saving. Your selections are still here.');
     if(!can(user,status==='PLACED'?'submit_orders':editing?'edit_drafts':'create_orders'))throw new Error('Your role cannot perform this action.');
     validate();
+    if(status==='PLACED')needName();
     if(status==='PLACED'&&(!checked||!route?.ready))throw new Error('Review the order details and email recipients before sending.');
     if(editing&&(!source||source.status!=='DRAFT'))throw new Error('This draft is no longer available for editing.');
     const captured=captureCurrentPrices(items,store.products);
@@ -111,7 +114,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     const persisted=useAppStore.getState().orders.find(o=>o.id===order.id)||order;
     leave.saved();
     setSaved(persisted);
-    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
+    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);setStaffName('');
     if(status==='PLACED'){
       // The record already exists: failure must never create a second order or silently resend.
       setStep(4);
@@ -123,7 +126,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const confirmDetails=(next:OrderDetails)=>{
     const basket=basketAfterDetailsChange(currentDetails,next,items,manual,store.products);
     setItems(basket.items);setManual(basket.manual);setBranch(next.branchId);setSupplier(next.supplierId);setDate(next.date);setSlot(next.slot);
-    setSearch('');setCategory('');setChecked(false);setRoute(null);action.setError('');setStep(1);setDetailsOpen(false);
+    setSearch('');setCategory('');setChecked(false);setRoute(null);setStaffName('');action.setError('');setStep(1);setDetailsOpen(false);
   };
   return <div className={`h-composer h-composer-compact ${step>0?'is-building':''}`}>
     {leave.dialog}
@@ -148,11 +151,11 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
       {step>=2&&<Modal title={step===5?'Pending (offline) · not sent yet':step===2?'Review order':step===3?'Review order & email':action.busy?'Sending your order…':action.error?'Order saved · email needs attention':'Order placed'} onClose={closeReview} wide>
         {step===5&&pending&&<><p className="h-notice">No internet, so HTOS has kept this order on this phone. It has <strong>not</strong> gone to {pending.order.supplierNameSnapshot}. Send it another way now. When the internet is back, HTOS records it in the order book and never sends it twice.</p><SendAnotherWay pending={pending} onMarked={()=>navigate('/new-order',{replace:true})}/></>}
         {step===2&&!online&&<p className="h-notice error">You’re offline. Confirming keeps this order on this phone as Pending (offline), then you send it by text, phone, print, WhatsApp or email.</p>}
-        {step<4&&<>{meta}<BasketTotal check={minimumCheck} showPrices={showPrices}/>{step===2?<><p className="h-notice">Please check every item and quantity, and confirm the correct branch, supplier and delivery date.</p><BasketContents showPrices={showPrices} items={items} manual={manual} products={store.products} removeItem={id=>{setItems(rows=>rows.filter(i=>i.productId!==id));setChecked(false);}} removeManual={id=>{setManual(rows=>rows.filter(i=>i.id!==id));setChecked(false);}}/><Field label="Note to supplier" hint="Optional. Included in the order email and purchase order."><textarea value={notes} maxLength={3000} onChange={e=>{setNotes(e.target.value);setChecked(false);}} rows={2} placeholder="Add delivery instructions or a message for the supplier"/></Field><label className="h-order-confirm-check"><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/><span>I have checked the items, quantities, ordering branch, supplier and delivery date.</span></label></>:<><p className="h-notice">{items.length+manual.length} items checked. Confirm & Send will save this order and email the purchase order PDF to these recipients.</p>{notes&&<div className="h-notice"><strong>Note to supplier</strong><p className="h-supplier-note-preview">{notes}</p></div>}{route?<EmailRouting route={route}/>:action.busy?<p role="status">Checking saved email recipients…</p>:<p>Email routing could not be loaded. Go back and try again, or save a draft.</p>}</>}</>}
+        {step<4&&<>{meta}<BasketTotal check={minimumCheck} showPrices={showPrices}/>{step===2?<><p className="h-notice">Please check every item and quantity, and confirm the correct branch, supplier and delivery date.</p><BasketContents showPrices={showPrices} items={items} manual={manual} products={store.products} removeItem={id=>{setItems(rows=>rows.filter(i=>i.productId!==id));setChecked(false);}} removeManual={id=>{setManual(rows=>rows.filter(i=>i.id!==id));setChecked(false);}}/><Field label="Note to supplier" hint="Optional. Included in the order email and purchase order."><textarea value={notes} maxLength={3000} onChange={e=>{setNotes(e.target.value);setChecked(false);}} rows={2} placeholder="Add delivery instructions or a message for the supplier"/></Field><Field label="Your name (who is ordering)" hint="Required for every order. Managers see it as Ordered by in Order history. It is not sent to the supplier."><input value={staffName} required maxLength={80} autoComplete="name" onChange={e=>setStaffName(e.target.value)} placeholder="Type your name"/></Field><label className="h-order-confirm-check"><input type="checkbox" checked={checked} onChange={e=>setChecked(e.target.checked)}/><span>I have checked the items, quantities, ordering branch, supplier and delivery date.</span></label></>:<><p className="h-notice">{items.length+manual.length} items checked. Confirm & Send will save this order and email the purchase order PDF to these recipients.</p><p className="h-notice"><strong>Ordered by:</strong> {staffName.trim()} <span className="h-muted">· for Order history only, not shown to the supplier</span></p>{notes&&<div className="h-notice"><strong>Note to supplier</strong><p className="h-supplier-note-preview">{notes}</p></div>}{route?<EmailRouting route={route}/>:action.busy?<p role="status">Checking saved email recipients…</p>:<p>Email routing could not be loaded. Go back and try again, or save a draft.</p>}</>}</>}
         {step===4&&action.busy&&<p role="status">Your order has been saved. Waiting for the mail server…</p>}
         {step===4&&action.error&&<p className="h-notice">Your order is saved once in the order book. Check its email status and the branch inbox before using Resend email.</p>}
         {action.feedback}
-        <div className="h-dialog-foot">{step===5?<><Button variant="secondary" onClick={()=>navigate('/new-order',{replace:true})}>Send later · start new order</Button></>:step===4?<><Button variant="secondary" disabled={action.busy} onClick={closeReview}>View saved order</Button><Button disabled={action.busy} onClick={()=>navigate('/new-order',{replace:true})}>Start new order</Button></>:<><Button variant="secondary" disabled={action.busy} onClick={()=>{action.setError('');if(step===3)setStep(2);else closeReview();}}>{step===3?'Back to details':'Keep editing'}</Button><Button variant="secondary" busy={action.busy} onClick={()=>save('DRAFT')}>Save draft</Button>{step===2&&!online?<Button busy={action.busy} disabled={!checked} onClick={confirmOffline}>Confirm order (offline) <ArrowRight size={16}/></Button>:step===2?<Button busy={action.busy} disabled={!checked} onClick={previewEmail}>Confirm details & review email <ArrowRight size={16}/></Button>:<Button busy={action.busy} disabled={!route?.ready||!checked} onClick={()=>save('PLACED')}>Confirm & Send <Check size={16}/></Button>}</>}</div>
+        <div className="h-dialog-foot">{step===5?<><Button variant="secondary" onClick={()=>navigate('/new-order',{replace:true})}>Send later · start new order</Button></>:step===4?<><Button variant="secondary" disabled={action.busy} onClick={closeReview}>View saved order</Button><Button disabled={action.busy} onClick={()=>navigate('/new-order',{replace:true})}>Start new order</Button></>:<><Button variant="secondary" disabled={action.busy} onClick={()=>{action.setError('');if(step===3)setStep(2);else closeReview();}}>{step===3?'Back to details':'Keep editing'}</Button><Button variant="secondary" busy={action.busy} onClick={()=>save('DRAFT')}>Save draft</Button>{step===2&&!online?<Button busy={action.busy} disabled={!checked||!staffName.trim()} onClick={confirmOffline}>Confirm order (offline) <ArrowRight size={16}/></Button>:step===2?<Button busy={action.busy} disabled={!checked||!staffName.trim()} onClick={previewEmail}>Confirm details & review email <ArrowRight size={16}/></Button>:<Button busy={action.busy} disabled={!route?.ready||!checked||!staffName.trim()} onClick={()=>save('PLACED')}>Confirm & Send <Check size={16}/></Button>}</>}</div>
       </Modal>}
   </div>;
 }
