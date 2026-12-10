@@ -3,6 +3,7 @@ import {useNavigate} from 'react-router-dom';
 import {MessageSquare,Phone,Printer,Send,Mail,Copy} from 'lucide-react';
 import {useAppStore} from '../../store';
 import {Button,Modal,Tag,useAction,day} from './ui';
+import {withDeliverySlot} from '../../utils/deliveryScheduler';
 import {useOfflineState} from './offlineMode';
 import {DISPATCH_LABEL,dispatchLinks,orderSheetHtml,markDispatched,removePending,setPendingError,possibleDuplicates,type DispatchMethod,type PendingOrder} from '../../shared/offline-orders';
 import {orderReference} from '../../shared/order-reference';
@@ -81,7 +82,7 @@ function PendingOrderDialog({pending,online,onClose}:{pending:PendingOrder;onlin
  },'Saved as a draft. Review and send it now.');
  const discard=()=>action.run(async()=>{removePending(localStorage,user.id,pending.order.id);done();},'Removed from this phone.');
  return <Modal title={`Offline order · ${pending.order.supplierNameSnapshot}`} onClose={onClose} wide>
-  <p><strong>{dispatchSummary(pending)}</strong>. Confirmed {time(pending.queuedAt)} for delivery {day(pending.order.deliveryDate||'')}.</p>
+  <p><strong>{dispatchSummary(pending)}</strong>. Confirmed {time(pending.queuedAt)} for delivery {withDeliverySlot(day(pending.order.deliveryDate||''),pending.order.deliverySlot)}.</p>
   {duplicates.length>0&&<div className="h-notice error">Possible duplicate: the order book already has {duplicates.length} placed order{duplicates.length===1?'':'s'} for this supplier, branch and delivery day. Check before sending.</div>}
   {online&&!pending.dispatch&&<div className="h-notice"><p>The internet is back. This order has <strong>not</strong> been sent by HTOS. Did it already go another way?</p>
    <div className="h-offline-send-buttons"><Button busy={action.busy} onClick={sendNow}>Not sent: send it now</Button></div>

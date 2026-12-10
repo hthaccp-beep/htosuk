@@ -1,5 +1,6 @@
 import type {OrderRecord,Branch,Supplier} from '../types.ts';
 import {orderReference} from './order-reference.ts';
+import {withDeliverySlot} from '../utils/deliveryScheduler.ts';
 import {orderedByText} from './order-people.ts';
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
@@ -35,7 +36,7 @@ ${orderedByText(order)?`<div><strong>Ordered by:</strong> ${escape(orderedByText
 <div><strong>Telephone:</strong> ${escape(branch?.contactPhone||'N/A')}</div>
 <div><strong>Email:</strong> ${escape(email)}</div></td>
 <td class="po-meta" width="50%" valign="top" style="padding-left:16px;border-left:1px solid #e3e8dd;overflow-wrap:anywhere;">
-<div><strong>Delivery Date:</strong> ${escape(delivery)}</div>
+<div><strong>Delivery Date:</strong> ${escape(withDeliverySlot(delivery,order.deliverySlot,true))}</div>
 <div><strong>Supplier:</strong> ${escape(supplierName)}</div>
 <div><strong>Supplier Contact:</strong> ${escape([supplier?.contactName,supplier?.contactPhone].filter(Boolean).join(' | ')||'N/A')}</div>
 ${account?`<div><strong>Account No:</strong> ${escape(account)}</div>`:''}</td></tr></table>

@@ -3,11 +3,11 @@ import React, {useCallback,useDeferredValue,useEffect,useMemo,useRef,useState} f
 import {Link,useNavigate,useLocation} from 'react-router-dom';
 import {ArrowRight,Check} from 'lucide-react';
 import {can,useAppStore} from '../../store';
-import type {OrderRecord,OrderItem,ManualOrderItem,Product} from '../../types';
+import type {OrderRecord,OrderItem,ManualOrderItem,Product,DeliverySlot} from '../../types';
 import {getCaseUnitLabel,getPackUnitLabel} from '../../types';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
 import {calculateOrderTotals} from '../../utils/orderPricing';
-import {validateDeliveryDate} from '../../utils/deliveryScheduler';
+import {resolveDeliverySlots,validateDeliveryDate,withDeliverySlot} from '../../utils/deliveryScheduler';
 import {computeFulfillmentStatus,canUserProcessFulfillment,STANDARD_SHORTAGE_REASONS} from '../../utils/fulfillmentEngine';
 import {Button,Field,Heading,Panel,Modal,money,day,clean,useAction} from './ui';
 import {captureCurrentPrices,canEditOutgoing,deliveryUpdate} from './orderModel';
@@ -15,7 +15,7 @@ import {orderMinimum} from '../../shared/order-minimum';
 import {BasketTotal} from './OrderMinimum';
 import {ProductPicker,BasketContents} from './OrderBuilderParts';
 import {orderQuantity,MAX_ORDER_QUANTITY} from './orderingHelpers';
-import {OrderDetailsDialog} from './OrderDetailsDialog';
+import {OrderDetailsDialog,CutoffCountdownNote} from './OrderDetailsDialog';
 import {basketAfterDetailsChange,type OrderDetails} from './orderDetails';
 import './order-composer.css';
 import {useOrderDataRequest} from '../../hooks/syncRequests';
@@ -50,7 +50,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const sourceId=params.get('draft')||params.get('repeat'),source=store.orders.find(o=>o.id===sourceId),editing=!!params.get('draft');
   const storageKey=`htos-composer:${user.id}:${sourceId||'new'}`;
   const [loaded,setLoaded]=useState(false),[step,setStep]=useState(0),[branchId,setBranch]=useState(''),[supplierId,setSupplier]=useState('');
-  const [date,setDate]=useState(''),[notes,setNotes]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState('');
+  const [date,setDate]=useState(''),[slot,setSlot]=useState<DeliverySlot|undefined>(),[notes,setNotes]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState('');
   useOrderDataRequest(supplierId,sourceId||'');
   const [items,setItems]=useState<OrderItem[]>([]),[manual,setManual]=useState<ManualOrderItem[]>([]);
   const [checked,setChecked]=useState(false),[route,setRoute]=useState<OrderEmailRoute|null>(null),[saved,setSaved]=useState<OrderRecord|null>(null);
@@ -59,8 +59,8 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const [pending,setPending]=useState<PendingOrder|null>(null);
   const leave=useOrderLeaveGuard(!saved&&(!!branchId||!!supplierId||!!date||items.length>0||manual.length>0||!!notes),action.busy);
   const [detailsOpen,setDetailsOpen]=useState(true);
-  const currentDetails={branchId,supplierId,date};
-  useEffect(()=>{if(source&&!loaded){setBranch(source.branchId);setSupplier(source.supplierId);setDate(editing?source.deliveryDate||'':'');setNotes(source.comments||'');setItems(editing?source.items:source.items.map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setManual(editing?(source.manualItems||[]):(source.manualItems||[]).map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setLoaded(true);setStep(0);setDetailsOpen(true);}},[source,loaded,editing]);
+  const currentDetails={branchId,supplierId,date,slot};
+  useEffect(()=>{if(source&&!loaded){setBranch(source.branchId);setSupplier(source.supplierId);setDate(editing?source.deliveryDate||'':'');setSlot(editing?source.deliverySlot:undefined);setNotes(source.comments||'');setItems(editing?source.items:source.items.map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setManual(editing?(source.manualItems||[]):(source.manualItems||[]).map(({sentCaseQty:_sc,sentPackQty:_sp,shortageReason:_sr,...item})=>item));setLoaded(true);setStep(0);setDetailsOpen(true);}},[source,loaded,editing]);
   useEffect(()=>{try{sessionStorage.removeItem(storageKey);}catch{}},[storageKey]);
   const branches=store.branches.filter(b=>b.active&&isUserAuthorizedForBranch(user,b.id));
   const suppliers=store.suppliers.filter(s=>isSupplierEligibleForOrder(user,s,branchId,undefined,can(user,'create_orders')));
@@ -78,12 +78,12 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const validate=()=>{
     validateOrderLines(items,manual);
     if(!branch||!supplier)throw new Error('Choose an available branch and supplier.');
-    const delivery=validateDeliveryDate(date,supplier,branchId);if(!delivery.valid)throw new Error(delivery.error);
+    if(resolveDeliverySlots(supplier,branchId).length&&!slot)throw new Error('Choose AM or PM delivery under Change details.');const delivery=validateDeliveryDate(date,supplier,branchId,new Date(),slot);if(!delivery.valid)throw new Error(delivery.error);
     if(items.some(i=>!eligibleProducts.some(p=>p.id===i.productId)))throw new Error('An item is no longer available. Remove it before continuing.');
   };
   const beginReview=()=>{try{validate();action.setError('');setChecked(false);setRoute(null);setStep(2);}catch(e){action.setError((e as Error).message);}};
   const previewEmail=()=>action.run(async()=>{validate();if(!checked)throw new Error('Please double-check the order details first.');setRoute(null);setStep(3);setRoute(await email.preview(branchId,supplierId));},'');
-  const makeOrder=(status:'DRAFT'|'PLACED',captured:OrderItem[]):OrderRecord=>clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,items:captured,manualItems:manual,comments:notes,minimumOrderCheck:orderMinimum(supplier,branchId,captured,manual),emailTo:supplier!.email,status,emailStatus:'SKIPPED',receivedStatus:'NEW'});
+  const makeOrder=(status:'DRAFT'|'PLACED',captured:OrderItem[]):OrderRecord=>clean({id:editing?source!.id:identity.current.id,branchId,branchNameSnapshot:branch!.name,supplierId,supplierNameSnapshot:supplier!.name,orderedByUserId:editing?source!.orderedByUserId:user.id,orderedByNameSnapshot:editing?source!.orderedByNameSnapshot:user.displayName,createdAt:editing?source!.createdAt:identity.current.createdAt,deliveryDate:date,deliverySlot:slot,items:captured,manualItems:manual,comments:notes,minimumOrderCheck:orderMinimum(supplier,branchId,captured,manual),emailTo:supplier!.email,status,emailStatus:'SKIPPED',receivedStatus:'NEW'});
   // No internet: the order is kept on this phone as Pending (offline) and sent another way. HTOS never sends it by itself.
   const confirmOffline=()=>action.run(async()=>{
     if(saved||pending)throw new Error('This order is already kept on this phone.');
@@ -94,7 +94,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     const entry=addPending(localStorage,user.id,makeOrder('PLACED',captureCurrentPrices(items,store.products)));
     useOfflineState.getState().refresh();
     leave.saved();setPending(entry);
-    setBranch('');setSupplier('');setDate('');setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
+    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
     setStep(5);
   },'Order kept on this phone as Pending (offline).');
   const save=(status:'DRAFT'|'PLACED')=>action.run(async()=>{
@@ -111,7 +111,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     const persisted=useAppStore.getState().orders.find(o=>o.id===order.id)||order;
     leave.saved();
     setSaved(persisted);
-    setBranch('');setSupplier('');setDate('');setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
+    setBranch('');setSupplier('');setDate('');setSlot(undefined);setNotes('');setItems([]);setManual([]);setSearch('');setCategory('');setChecked(false);setRoute(null);
     if(status==='PLACED'){
       // The record already exists: failure must never create a second order or silently resend.
       setStep(4);
@@ -119,10 +119,10 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     }else navigate('/orders?order='+order.id);
   },status==='PLACED'?'Order saved. The mail server accepted your order email and PDF.':'Draft saved.');
   const closeReview=()=>{if(action.busy)return;if(pending){navigate('/new-order',{replace:true});return;}if(saved)navigate('/orders?order='+saved.id);else{setStep(1);setChecked(false);action.setError('');}};
-  const meta=<div className="h-review-meta"><div><small>ORDERING BRANCH</small><strong>{branch?.name}</strong></div><div><small>SUPPLIER</small><strong>{supplier?.name}</strong></div><div><small>DELIVERY DATE</small><strong>{day(date)}</strong></div></div>;
+  const meta=<div className="h-review-meta"><div><small>ORDERING BRANCH</small><strong>{branch?.name}</strong></div><div><small>SUPPLIER</small><strong>{supplier?.name}</strong></div><div><small>DELIVERY DATE</small><strong>{withDeliverySlot(day(date),slot,true)}</strong></div></div>;
   const confirmDetails=(next:OrderDetails)=>{
     const basket=basketAfterDetailsChange(currentDetails,next,items,manual,store.products);
-    setItems(basket.items);setManual(basket.manual);setBranch(next.branchId);setSupplier(next.supplierId);setDate(next.date);
+    setItems(basket.items);setManual(basket.manual);setBranch(next.branchId);setSupplier(next.supplierId);setDate(next.date);setSlot(next.slot);
     setSearch('');setCategory('');setChecked(false);setRoute(null);action.setError('');setStep(1);setDetailsOpen(false);
   };
   return <div className={`h-composer h-composer-compact ${step>0?'is-building':''}`}>
@@ -135,7 +135,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
       <section className="h-order-details-bar" aria-label="Confirmed order details">
         <div><small>Ordering branch</small><strong>{branch?.name||'Branch unavailable'}</strong></div>
         <div><small>Supplier</small><strong>{supplier?.name||'Supplier unavailable'}</strong></div>
-        <div><small>Delivery date</small><strong>{day(date)}</strong></div>
+        <div><small>Delivery date</small><strong>{withDeliverySlot(day(date),slot,true)}</strong><CutoffCountdownNote supplier={supplier} branchId={branchId} date={date} slot={slot}/></div>
         <div className="h-order-details-actions">
         <Button variant="secondary" onClick={()=>{setStep(1);setDetailsOpen(true);}}><span className="h-desktop-edit-label">Change details</span><span className="h-phone-edit-label">Edit</span></Button>
         </div>
@@ -173,7 +173,7 @@ export function ReceiveOrder({order,onClose}:{order:OrderRecord;onClose:()=>void
   const close=()=>{if(!action.busy)onClose();};
   return <Modal title={order.receivedStatus==='PROCESSED'?'Review dispatch':'Process order'} onClose={close} className="h-process-order" wide>
     <div className="h-process-body">
-      <div className="h-process-meta"><div><small>ORDERING BRANCH</small><strong>{order.branchNameSnapshot}</strong></div><div><small>SUPPLIER</small><strong>{order.supplierNameSnapshot}</strong></div><div><small>DELIVERY</small><strong>{day(order.deliveryDate)}</strong></div></div>
+      <div className="h-process-meta"><div><small>ORDERING BRANCH</small><strong>{order.branchNameSnapshot}</strong></div><div><small>SUPPLIER</small><strong>{order.supplierNameSnapshot}</strong></div><div><small>DELIVERY</small><strong>{withDeliverySlot(day(order.deliveryDate),order.deliverySlot,true)}</strong></div></div>
       <p className="h-muted">Check each item and confirm the quantities you are sending. Reduce the quantity and add a reason for anything short.</p>
       <div className={`h-notice ${status.hasShortages?'h-shortage-summary':''}`} role="status">{status.hasShortages?`${status.shortItemCount} item${status.shortItemCount===1?'':'s'} short — check the highlighted rows.`:'All items ready to send in full.'}</div>
       <p className="h-process-scroll-hint">Swipe across the table to see all quantities and shortage reasons.</p>

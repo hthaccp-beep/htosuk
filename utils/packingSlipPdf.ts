@@ -1,4 +1,5 @@
 import {orderReference} from '../shared/order-reference.ts';
+import {withDeliverySlot} from './deliveryScheduler.ts';
 import type { OrderRecord } from '../types.ts';
 import { createHtosPdf,pdfForest,pdfInk,pdfMuted } from './pdfTheme.ts';
 import {validCalendarDate} from '../shared/calendar-date.ts';
@@ -25,7 +26,7 @@ export function generatePackingSlipPDF(order:OrderRecord,receiverName:string):st
       ?new Date(order.deliveryDate+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'Europe/London'})
       :order.deliveryDate||'ASAP';
     const panels=[{label:'ORDERING BRANCH',value:order.branchNameSnapshot,x:left,w:branchWidth},
-      {label:'DELIVERY DATE',value:delivery,x:deliveryX,w:right-deliveryX}];
+      {label:'DELIVERY DATE',value:withDeliverySlot(delivery,order.deliverySlot),x:deliveryX,w:right-deliveryX}];
     doc.setFont('DMSans','bold');doc.setFontSize(17);
     const wrapped=panels.map(panel=>({...panel,lines:doc.splitTextToSize(panel.value,panel.w-10) as string[]}));
     const lineHeight=17*25.4/72*1.15,panelHeight=16+Math.max(...wrapped.map(panel=>panel.lines.length))*lineHeight;

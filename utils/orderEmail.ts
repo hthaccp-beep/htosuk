@@ -1,6 +1,7 @@
 import {renderPurchaseOrderEmail} from '../shared/order-email-template.ts';
 import {orderedByText} from '../shared/order-people.ts';
 import {orderReference} from '../shared/order-reference.ts';
+import {withDeliverySlot} from './deliveryScheduler.ts';
 
 import type { OrderRecord, Branch, Product, Supplier, CreditNoteClaim } from '../types.ts';
 import { getCaseUnitLabel, getPackUnitLabel } from '../types.ts';
@@ -140,14 +141,14 @@ export const generateOrderEmailContent = (
 ): EmailContent => {
   const effectiveBranch = resolveEffectiveBranch(order, branch);
   const effectiveSupplier = resolveEffectiveSupplier(order, supplier);
-  const deliveryDateFormatted = order.deliveryDate ? formatFullDate(order.deliveryDate) : 'ASAP';
+  const deliveryDateFormatted = order.deliveryDate ? withDeliverySlot(formatFullDate(order.deliveryDate), order.deliverySlot, true) : 'ASAP';
   
   // Resolve Account ID
   const accountCode = resolveAccountCode(effectiveSupplier as Supplier, effectiveBranch.id);
   
   let subject = '';
   if (mode === 'ORDER') {
-      subject = `Order PO ${effectiveBranch.name} (Delivery Date: ${order.deliveryDate ? formatShortUkDate(order.deliveryDate) : 'ASAP'})`;
+      subject = `Order PO ${effectiveBranch.name} (Delivery Date: ${order.deliveryDate ? withDeliverySlot(formatShortUkDate(order.deliveryDate), order.deliverySlot) : 'ASAP'})`;
   } else {
       const isShort = order.fulfillmentStatus === 'PARTIAL';
       subject = `Delivery Note: Order #${orderReference(order.id)} - ${effectiveBranch.name} ${isShort ? '[ITEMS OOS]' : ''}`;
@@ -281,7 +282,7 @@ export const generateOrderPDF = async (
   // Standard Helvetica
   doc.setFont("Helvetica", "normal");
 
-  const deliveryDateFormatted = order.deliveryDate ? formatFullDate(order.deliveryDate) : 'ASAP';
+  const deliveryDateFormatted = order.deliveryDate ? withDeliverySlot(formatFullDate(order.deliveryDate), order.deliverySlot, true) : 'ASAP';
   const docTitle = mode === 'ORDER' ? 'Purchase Order' : 'Delivery Note';
   const accountCode = resolveAccountCode(effectiveSupplier as Supplier, effectiveBranch.id);
 

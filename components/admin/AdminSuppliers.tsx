@@ -273,6 +273,8 @@ export const AdminSuppliers: React.FC<{transferOnly?: boolean}> = ({transferOnly
           ...supplierDetails,
           ...(minimumOrderAmount === undefined ? {} : {minimumOrderAmount: minimumOrderAmount === '' ? 0 : minimumOrderAmount}),
           deliverySchedules: cleanSchedules,
+          // Always saved as a whole map, so removing a branch's own times really removes them.
+          deliverySlots: editingSupplier.deliverySlots || {},
           branchAccountCodes: cleanCodes
       };
 

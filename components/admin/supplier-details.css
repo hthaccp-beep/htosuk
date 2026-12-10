@@ -65,3 +65,18 @@
 .h-admin .supplier-editor .h-button {border-radius:8px;font-size:14px;font-weight:600;padding:10px 16px;min-height:42px;background:#3c5c31;color:#fff;border:1px solid #3c5c31}
 .h-admin .supplier-editor .h-button.secondary {background:#fff;color:#35562c;border-color:#c9d3bf}
 .h-admin .supplier-editor .h-button:hover:not(:disabled) {filter:brightness(.96)}
+/* Delivery times and cut-offs (10 Dec 2026) */
+.h-admin .supplier-delivery-times {display:flex;flex-direction:column;gap:8px;margin-top:4px;padding:14px;border:1px solid #dce2d3;border-radius:8px;background:#fbfcf8;font-size:13px}
+.h-admin .supplier-branch-fields .supplier-delivery-times {margin-top:18px}
+.h-admin .supplier-delivery-times>strong {font-size:14px}
+.h-admin .supplier-slots {display:grid;gap:10px}
+.h-admin .supplier-slot {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.h-admin .supplier-slot .supplier-check {min-width:190px}
+.h-admin .supplier-slot-rule {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.h-admin .supplier-slot-rule[aria-disabled=true] {opacity:.5}
+.h-admin .supplier-slot-rule input,.h-admin .supplier-slot-rule select {border:1px solid #c9d3bf;border-radius:8px;background:#fff;color:#243b2f;padding:7px 10px;font:inherit;font-size:14px;min-height:40px}
+.h-admin .supplier-use-note {align-self:flex-start}
+.h-admin .supplier-fields p.supplier-reads-as {margin:4px 0 0;padding:8px 10px;border-radius:6px;background:#eef3e6;color:#243b2f}
+.h-admin .supplier-grid .supplier-slot label.supplier-check,.h-admin .supplier-delivery-times>label.supplier-check {flex-direction:row;align-items:center;font-size:14px}
+.h-admin .supplier-grid .supplier-slot-rule input,.h-admin .supplier-grid .supplier-slot-rule select,.h-admin .supplier-slot-rule input,.h-admin .supplier-slot-rule select {width:auto;min-height:40px}
+.h-admin .supplier-slot-rule input[type=time] {width:140px}
