@@ -12,9 +12,11 @@ const sections: {id: Section; label: string}[] = [
 
 const slotDefaults: Record<DeliverySlot, {cutoff: string; daysBefore: number}> = {AM: {cutoff: '22:00', daysBefore: 1}, PM: {cutoff: '11:00', daysBefore: 0}};
 
-type BranchSlotMode = 'default' | 'own' | 'off';
+type BranchSlotMode = 'default' | 'own' | 'off'; // 'off' = AM only, no PM at this branch
 const offSlots = (): DeliverySlotSettings => ({AM: {enabled: false, ...slotDefaults.AM}, PM: {enabled: false, ...slotDefaults.PM}});
-/** Reuses the per-branch delivery times map: no entry = supplier times, entry with a time on = own times, entry with both off = no AM/PM. */
+/** Stored for a branch without PM delivery; AM keeps following the supplier's times. */
+const noPmSlots = (): DeliverySlotSettings => ({PM: {enabled: false, ...slotDefaults.PM}});
+/** Reuses the per-branch delivery times map: no entry = supplier times, entry with a time on = own times, entry with nothing on = AM only (no PM). */
 const branchSlotMode = (supplier: SupplierDetailsDraft, branchId: string): BranchSlotMode => {
   const own = supplier.deliverySlots?.[branchId];
   return !own ? 'default' : Object.values(own).some(rule => rule?.enabled) ? 'own' : 'off';
@@ -22,7 +24,7 @@ const branchSlotMode = (supplier: SupplierDetailsDraft, branchId: string): Branc
 function setBranchSlotMode(supplier: SupplierDetailsDraft, branchId: string, mode: BranchSlotMode): Partial<SupplierDetailsDraft> {
   const all = {...supplier.deliverySlots};
   if (mode === 'default') delete all[branchId];
-  else if (mode === 'off') all[branchId] = offSlots();
+  else if (mode === 'off') all[branchId] = noPmSlots();
   else {
     const copy: DeliverySlotSettings = JSON.parse(JSON.stringify(all.default || offSlots()));
     if (!Object.values(copy).some(rule => rule?.enabled)) { copy.AM = {enabled: true, ...slotDefaults.AM}; copy.PM = {enabled: true, ...slotDefaults.PM}; }
@@ -100,20 +102,20 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
             <small>Switch on each delivery the supplier offers. Staff can only choose a delivery before its cut-off. Leave both off to keep one next-day delivery.</small>
             <DeliveryTimes label="" value={supplier.deliverySlots?.default || {}} onChange={value => change({deliverySlots: {...supplier.deliverySlots, default: value}})}/>
             {(() => { const found = slotsFromNote(supplier.deliverySchedules?.default); return found && !supplier.deliverySlots?.default ? <button type="button" className="h-button secondary supplier-use-note" onClick={() => change({deliverySlots: {...supplier.deliverySlots, default: found}})}>Use the times in the note above</button> : null; })()}
-            {Object.values(supplier.deliverySlots?.default || {}).some(rule => rule?.enabled) && (() => {
+            {!!supplier.deliverySlots?.default?.PM?.enabled && (() => {
               const listed = branches.filter(b => allBranches || (supplier.availableBranchIds || []).includes(b.id));
               const using = listed.filter(b => branchSlotMode(supplier, b.id) !== 'off');
               return <fieldset className="supplier-slot-branches">
-                <legend>Branches that use AM and PM delivery</legend>
-                <small>Untick a branch to keep its one next-day delivery and single cut-off. {using.length} of {listed.length} branches use AM and PM.</small>
+                <legend>Branches that use PM delivery</legend>
+                <small>Morning (AM) delivery is used at every branch. Untick a branch that cannot have afternoon (PM) delivery. {using.length} of {listed.length} branches use PM.</small>
                 <div>{listed.map(b => {
                   const mode = branchSlotMode(supplier, b.id);
-                  return <label key={b.id} className="supplier-check"><input type="checkbox" aria-label={`Use AM and PM delivery at ${b.name}`} checked={mode !== 'off'} onChange={e => change(setBranchSlotMode(supplier, b.id, e.target.checked ? 'default' : 'off'))}/>{b.name}{mode === 'own' && <small> · own times</small>}</label>;
+                  return <label key={b.id} className="supplier-check"><input type="checkbox" aria-label={`Use PM delivery at ${b.name}`} checked={mode !== 'off'} onChange={e => change(setBranchSlotMode(supplier, b.id, e.target.checked ? 'default' : 'off'))}/>{b.name}{mode === 'own' && <small> · own times</small>}</label>;
                 })}</div>
                 <div className="supplier-slot-branches-actions"><button type="button" className="h-button secondary" onClick={() => change({deliverySlots: Object.fromEntries(Object.entries(supplier.deliverySlots || {}).filter(([key]) => key === 'default' || branchSlotMode(supplier, key) === 'own'))})}>Tick all</button><button type="button" className="h-button secondary" onClick={() => { let next: SupplierDetailsDraft = supplier; for (const b of listed) next = {...next, ...setBranchSlotMode(next, b.id, 'off')}; change({deliverySlots: next.deliverySlots}); }}>Untick all</button></div>
               </fieldset>;
             })()}
-            <p className="supplier-reads-as" role="status"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier)}{Object.values(supplier.deliverySlots?.default || {}).some(rule => rule?.enabled) ? ' (at ticked branches)' : ''}</p>
+            <p className="supplier-reads-as" role="status"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier)}{supplier.deliverySlots?.default?.PM?.enabled ? ' (PM at ticked branches only)' : ''}</p>
           </div>
           <label>Send orders by<select aria-label="Preferred Method" value={supplier.preferredMethod || 'EMAIL'} onChange={e => change({preferredMethod: e.target.value as Supplier['preferredMethod']})}><option value="EMAIL">Email only</option><option value="WHATSAPP">WhatsApp only</option><option value="BOTH">Email and WhatsApp</option></select></label>
           {(supplier.preferredMethod === 'WHATSAPP' || supplier.preferredMethod === 'BOTH') && <label>WhatsApp number<input aria-label="WhatsApp Number (Required)" type="tel" required value={supplier.mobileNumber || ''} onChange={e => change({mobileNumber: e.target.value})}/><small>Required for WhatsApp orders.</small></label>}
@@ -158,10 +160,10 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
                     change({deliveryRules: rules});
                   }}/>{label}</label>)}</div><small>No days ticked means no weekday restriction.</small></fieldset>
                   <div className="supplier-delivery-times">
-                    <label className="supplier-slot-mode">AM and PM delivery<select aria-label={`AM and PM delivery for ${branch.name}`} value={branchSlotMode(supplier, branch.id)} onChange={e => change(setBranchSlotMode(supplier, branch.id, e.target.value as BranchSlotMode))}>
-                      <option value="default">Use the supplier's times</option>
+                    <label className="supplier-slot-mode">Delivery times<select aria-label={`Delivery times for ${branch.name}`} value={branchSlotMode(supplier, branch.id)} onChange={e => change(setBranchSlotMode(supplier, branch.id, e.target.value as BranchSlotMode))}>
+                      <option value="default">Use the supplier's times (AM and PM)</option>
+                      <option value="off">AM only (no PM delivery here)</option>
                       <option value="own">Different times for this branch</option>
-                      <option value="off">Not used here (one next-day delivery)</option>
                     </select></label>
                     {branchSlotMode(supplier, branch.id) === 'own' && <DeliveryTimes label={` for ${branch.name}`} value={branchSlots!} onChange={value => change({deliverySlots: {...supplier.deliverySlots, [branch.id]: value}})}/>}
                     <p className="supplier-reads-as"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier, branch.id)}</p>

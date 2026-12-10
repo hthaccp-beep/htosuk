@@ -77,12 +77,18 @@ test('the slot is shown with the date and survives the no-prices view',()=>{
  assert.equal(orderWithoutPrices({id:'o',deliveryDate:'2026-12-10',deliverySlot:'PM',items:[],manualItems:[]}).deliverySlot,'PM');
 });
 
-test('a branch can be left out of AM/PM and keeps the single next-day cut-off',()=>{
- const off={AM:{enabled:false,cutoff:'22:00',daysBefore:1},PM:{enabled:false,cutoff:'11:00',daysBefore:0}};
- const chosen:Supplier={...supplier,deliverySlots:{...supplier.deliverySlots,ealing:off}};
+test('AM applies at every branch; an unticked branch only loses PM',()=>{
  const now=at('2026-12-10T10:30:00Z');
- assert.equal(validateDeliveryDate('2026-12-10',chosen,'ealing',now,'PM').valid,false);
- assert.equal(validateDeliveryDate('2026-12-11',chosen,'ealing',now).valid,true);
- assert.match(describeDeliveryRules(chosen,'ealing'),/^One delivery time/);
- assert.equal(validateDeliveryDate('2026-12-10',chosen,'brunswick',now,'PM').valid,true);
+ for(const entry of [{PM:{enabled:false,cutoff:'11:00',daysBefore:0}},{AM:{enabled:false,cutoff:'22:00',daysBefore:1},PM:{enabled:false,cutoff:'11:00',daysBefore:0}}]){
+  const chosen:Supplier={...supplier,deliverySlots:{...supplier.deliverySlots,ealing:entry as any}};
+  assert.equal(validateDeliveryDate('2026-12-10',chosen,'ealing',now,'PM').valid,false);
+  assert.equal(validateDeliveryDate('2026-12-11',chosen,'ealing',now,'AM').valid,true);
+  assert.equal(validateDeliveryDate('2026-12-11',chosen,'ealing',now,'PM').valid,false);
+  assert.equal(describeDeliveryRules(chosen,'ealing'),'Morning (AM) delivery: order by 23:59 the day before');
+  assert.equal(validateDeliveryDate('2026-12-10',chosen,'brunswick',now,'PM').valid,true);
+ }
+ // Own times still override slot by slot.
+ const own:Supplier={...supplier,deliverySlots:{...supplier.deliverySlots,putney:{PM:{enabled:true,cutoff:'09:00',daysBefore:0}}}};
+ assert.equal(validateDeliveryDate('2026-12-10',own,'putney',now,'PM').valid,false);
+ assert.equal(validateDeliveryDate('2026-12-11',own,'putney',now,'AM').valid,true);
 });
