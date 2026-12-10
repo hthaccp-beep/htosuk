@@ -28,14 +28,14 @@ export function useColumnWidths(definitions: ColumnDefinitions, storageKey: stri
  return {widths, resize, persist, reset};
 }
 
-export function ResizableColumnHeader({column, definition, width, resize, persist, pinnedClass}: {
- column: string; definition: ColumnDefinition; pinnedClass?: string; width: number; resize: (key: string, width: number) => void; persist: () => void;
+export function ResizableColumnHeader({column, definition, width, resize, persist, pinnedClass, className, showFixed = true}: {
+ column: string; definition: ColumnDefinition; pinnedClass?: string; className?: string; showFixed?: boolean; width: number; resize: (key: string, width: number) => void; persist: () => void;
 }) {
  const [label, defaultWidth, min, max] = definition;
  const drag = useRef<{id: number; x: number; width: number} | null>(null);
  const finish = () => {if (drag.current) {drag.current = null; persist();}};
- return <th scope="col" className={pinnedClass}>
-  <span className="h-column-label">{label}{pinnedClass && <small>Fixed</small>}</span>
+ return <th scope="col" className={[pinnedClass, className].filter(Boolean).join(' ') || undefined}>
+  <span className="h-column-label">{label}{pinnedClass && showFixed && <small>Fixed</small>}</span>
   <div className="h-column-resize" role="separator" tabIndex={0} aria-label={`Resize ${label} column`}
    aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
    title="Drag to resize. Use arrow keys, or double-click to reset."
