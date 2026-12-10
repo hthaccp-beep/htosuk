@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {InvoiceUploadStatus,useInvoiceUploadSummaries} from './InvoiceUploadStatus';
 import './order-list.css';
 import {MinimumFollowUp} from './OrderMinimum';
@@ -28,6 +28,7 @@ import {sendEmail} from '../../utils/sendEmail';
 import {Button,Field,Empty,Tag,Modal,day,today,shortId,useAction,api} from './ui';
 import {withDeliverySlot} from '../../utils/deliveryScheduler';
 
+export const HISTORY_PAGE=25;
 export function OrderBook({incoming=false}:{incoming?:boolean}) {
   const store=useAppStore(),user=store.currentUser!,[params,setParams]=useSearchParams(),action=useAction(),removeAction=useAction();
   const [search,setSearch]=useState(''),[status,setStatus]=useState(params.get('status')||'ALL'),[branchId,setBranch]=useState(''),[internalBranch,setInternalBranch]=useState(''),[tab,setTab]=useState('new'),[from,setFrom]=useState(''),[to,setTo]=useState(today());
@@ -42,13 +43,21 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
     : matchesHistoryFilters(o,{branchId,supplierId,status:['DRAFT','CANCELLED','ARCHIVED','PLACED','OPEN','PROCESSED'].includes(status)?status:'ALL',search:''})
   ).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
   const invoiceStatusesEnabled=!incoming&&import.meta.env.VITE_ENABLE_INVOICE_CASES==='true'&&can(user,'scan_invoices');
-  const uploadIds=invoiceStatusesEnabled?candidates.filter(o=>o.status==='PLACED'&&!o.invoiceVerification&&!o.deliveryCheck&&!o.supplierCase&&canEditOutgoing(user,o)).map(o=>o.id):[];
+  // One page of 25 at a time (owner, 10 Dec 2026). Invoice statuses are checked for the page on screen only,
+  // unless an invoice status filter is chosen, which needs them for every order in the list.
+  const [page,setPage]=useState(0);
+  const invoiceFilter=!['ALL','DRAFT','PLACED','OPEN','PROCESSED','CANCELLED','ARCHIVED'].includes(status);
+  useEffect(()=>setPage(0),[branchId,supplierId,status,search,internalBranch,tab,incoming]);
+  const pageOf=<T,>(list:T[])=>list.slice(page*HISTORY_PAGE,(page+1)*HISTORY_PAGE);
+  const uploadIds=invoiceStatusesEnabled?(invoiceFilter?candidates:pageOf(candidates)).filter(o=>o.status==='PLACED'&&!o.invoiceVerification&&!o.deliveryCheck&&!o.supplierCase&&canEditOutgoing(user,o)).map(o=>o.id):[];
   const {summaries:uploadSummaries,loading:statusLoading,failed:statusFailed,completed:statusCompleted,total:statusTotal,retry:retryStatuses}=useInvoiceUploadSummaries(uploadIds,!!invoice||!!params.get('order'));
   const orders=incoming?candidates:candidates.filter(o=>matchesInvoiceHistoryStatus(o,uploadSummaries[o.id],status));
+  const pages=Math.max(1,Math.ceil(orders.length/HISTORY_PAGE)),shown=incoming?orders:pageOf(orders);
+  useEffect(()=>{if(page>=pages)setPage(pages-1);},[page,pages]);
   const invoiceStatus=(o:OrderRecord)=><InvoiceUploadStatus order={o} summary={uploadSummaries[o.id]} enabled={invoiceStatusesEnabled&&canEditOutgoing(user,o)} loading={statusLoading}/>;
   const hasFilters=Boolean(branchId||supplierId||search||status!=='ALL'||internalBranch);
   const clearFilters=()=>{setBranch('');setSupplier('');setSearch('');setStatus('ALL');setParams(previous=>{const next=new URLSearchParams(previous);next.delete('status');return next;});};
-  const days=incoming?[]:historyDayGroups(orders);
+  const days=incoming?[]:historyDayGroups(shown);
   const [collapsedDays,setCollapsedDays]=useState<Record<string,boolean>>({});
   const [filtersOpen,setFiltersOpen]=useState(false);
   const selected=store.orders.find(o=>o.id===params.get('order'));
@@ -107,7 +116,7 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
      <div className="h-table-wrap h-order-list-scroll h-desktop-history" tabIndex={0} role="region" aria-label={incoming?'Incoming orders table':'Order book table'}>
       <table role="table" className={`h-table h-order-list-table ${incoming?'incoming':'outgoing'}`}>
        <thead role="rowgroup"><tr role="row">{incoming?<><th scope="col">Ordered by</th><th scope="col">Ordered</th><th scope="col">Delivery</th><th scope="col">Supplier</th><th scope="col">Items</th><th scope="col">Status</th><th scope="col">Actions</th></>:<><th scope="col">Ordered</th><th scope="col">Delivery</th><th scope="col">Branch</th><th scope="col">Supplier</th><th scope="col">Invoice / order status</th><th scope="col">Actions</th></>}</tr></thead>
-       <tbody role="rowgroup">{orders.map(o=><tr role="row" key={o.id}>
+       <tbody role="rowgroup">{shown.map(o=><tr role="row" key={o.id}>
         <td role="cell" data-label={incoming?'Ordered by':'Ordered'}>{incoming?<><strong>{o.branchNameSnapshot}</strong><small>#{shortId(o.id)} · {orderedByText(o)}</small></>:<><strong>{day(o.createdAt)}</strong><small>{new Date(o.createdAt).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})} · #{shortId(o.id)}{orderedByText(o)&&<><br/>By {orderedByText(o)}</>}</small></>}</td>
         {incoming&&<td>{day(o.createdAt)}<small>{new Date(o.createdAt).toLocaleTimeString('en-GB',{timeZone:'Europe/London',hour:'2-digit',minute:'2-digit'})}</small></td>}
         <td role="cell" data-label="Delivery">{withDeliverySlot(day(o.deliveryDate),o.deliverySlot)}</td>{!incoming&&<td role="cell" data-label="Branch">{o.branchNameSnapshot}</td>}<td role="cell" data-label="Supplier">{o.supplierNameSnapshot}</td>
@@ -117,6 +126,7 @@ export function OrderBook({incoming=false}:{incoming?:boolean}) {
        </tr>)}</tbody>
       </table>
      </div>
+     {!incoming&&pages>1&&<nav className="h-history-pager" aria-label="Order pages"><Button variant="secondary" disabled={page===0} onClick={()=>setPage(page-1)}>Newer</Button><span role="status">Page {page+1} of {pages} · orders {page*HISTORY_PAGE+1} to {Math.min(orders.length,(page+1)*HISTORY_PAGE)} of {orders.length}</span><Button variant="secondary" disabled={page>=pages-1} onClick={()=>setPage(page+1)}>Older</Button></nav>}
     </>}</section>
     {selected&&<OrderDetails order={selected} onClose={()=>setParams(previous=>{const next=new URLSearchParams(previous);next.delete('order');return next;})}/>} {document&&<OrderDocument {...document} onClose={()=>setDocument(null)}/>} {invoice&&<InvoiceReview order={invoice} onClose={()=>setInvoice(null)}/>} {process&&<ReceiveOrder order={process} onClose={()=>setProcess(null)}/>} {remove&&<Modal title={remove.status==='DRAFT'?'Delete draft?':remove.status==='CANCELLED'?(remove.archived?'Restore to order list?':'Remove from order list?'):'Cancel placed order?'} onClose={closeRemove}><p>{remove.status==='DRAFT'?'This permanently deletes the draft.':remove.status==='CANCELLED'?(remove.archived?'This returns the order to the list. It stays cancelled and no email is sent.':'This hides the cancelled order from the order list and latest activity. You can find and restore it using the Archived filter. No order details are deleted.'):'The order stays in history as cancelled. Contact the supplier separately if it was already sent.'}</p><p>#{shortId(remove.id)} · {remove.supplierNameSnapshot}</p>{removeAction.feedback}<div className="h-dialog-foot"><Button variant="secondary" disabled={removeAction.busy} onClick={closeRemove}>Keep order</Button><Button variant="danger" busy={removeAction.busy} onClick={()=>removeAction.run(async()=>{if(remove.status==='DRAFT')await store.deleteOrder(remove.id);else await api('/api/admin/order-action',{action:remove.status==='CANCELLED'?(remove.archived?'restore':'archive'):'cancel',orderId:remove.id});setRemove(null);},'Order updated.')}>Confirm {remove.status==='DRAFT'?'delete':remove.status==='CANCELLED'?(remove.archived?'restore':'removal'):'cancellation'}</Button></div></Modal>}
   </div>;

@@ -6,6 +6,7 @@ import {removePriceRecords} from '../../server/price-record-removal-service.ts';
 import {PriceOperationError} from '../../server/price-change-service.ts';
 import {serviceReadiness} from '../../server/service-readiness.ts';
 import {secureRead} from '../../server/secure-read-service.ts';
+import {overviewDashboard} from '../../server/overview-service.ts';
 import {OrderAuthorizationError} from '../../server/order-authorization.ts';
 import nodemailer from 'nodemailer';
 import {helpAction} from '../../server/help-service.ts';
@@ -100,6 +101,10 @@ async function handle(req:VercelRequest,res:VercelResponse){
   if(action==='price-record-delete'){
    try{return res.status(200).json(await removePriceRecords(db,uid,req.body));}
    catch(e){return res.status(e instanceof PriceOperationError?e.status:503).json({error:e instanceof PriceOperationError?e.message:'Deletion could not be completed. Retry the same selection.'});}
+  }
+  if(action==='overview-dashboard'){
+   try{return res.status(200).json(await overviewDashboard(db,uid));}
+   catch(e){return res.status(e instanceof OrderAuthorizationError?e.status:503).json({error:e instanceof OrderAuthorizationError?e.message:databaseErrorMessage(e,'The Overview could not be loaded. Please retry.')});}
   }
   if(action==='data-read'){
    try{return res.status(200).json(await secureRead(db,uid,req.body));}

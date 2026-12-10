@@ -20,6 +20,7 @@ export function syncDemand(location:string){
   priceNoticesPendingOnly:!all&&!approvals&&overview,
   priceHistory:all||approvals,
   newItems:all||approvals,
-  orders:all||['/overview','/orders','/deliveries','/checks','/reports'].includes(path),
+  // The Overview asks the server for counts and the latest orders (10 Dec 2026), so it no longer loads the order list.
+  orders:all||['/orders','/deliveries','/checks','/reports'].includes(path),
  };
 }
