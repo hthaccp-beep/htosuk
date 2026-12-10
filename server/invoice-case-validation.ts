@@ -3,9 +3,13 @@ import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forge
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
 import {canApproveInvoiceCredits,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
+import {cleanTypedName} from '../shared/order-people.ts';
 
 export class InvoiceCaseError extends Error {readonly status:number;constructor(message:string,status=400){super(message);this.status=status;}}
 function fail(message:string):never{throw new InvoiceCaseError(message);}
+export const CHECKED_BY_REQUIRED='Type your name in "Checked by" before submitting. If you can\u2019t see that box, press Update now to get the latest HTOS.';
+/** Same rules as the Ordered by name (9.65): plain text, at most 80 characters. */
+function readCheckedBy(value:unknown){const name=cleanTypedName(value);if(name.length>80)fail('Checked by must be at most 80 characters.');return name;}
 const text=(value:unknown,max=2000)=>typeof value==='string'?value.trim().slice(0,max):'';
 const number=(value:unknown,label:string,integer=false):number=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100000000&&(!integer||Number.isSafeInteger(value))?value:fail(`Enter a valid ${label}.`);
 const required=(value:unknown,label:string)=>text(value)||fail(`Enter ${label}.`);
@@ -51,7 +55,9 @@ export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):Rec
  if(!unique(documentIds)||documentIds.some((id:string)=>!record.documents.some(d=>d.id===id&&['INVOICE','DELIVERY'].includes(d.kind))))fail('Choose valid invoice or delivery documents.');
  if(submit&&(!statuses.length||!documentIds.length||input.readable!==true))fail('Upload the document, check all pages are readable and choose a delivery status.');
  if(submit&&statuses.some((s:string)=>s!=='RECEIVED'&&!issues.some((i:any)=>i.kind===s)))fail('Add an item or description for each selected status.');
- return {statuses,issues,documentIds,readable:input.readable===true,notes:text(input.notes),version:record.receipt.version+1};
+ const checkedByName=submit?readCheckedBy(input.checkedByName):'';
+ if(submit&&!checkedByName)fail(CHECKED_BY_REQUIRED);
+ return {statuses,issues,documentIds,readable:input.readable===true,notes:text(input.notes),...(checkedByName?{checkedByName}:{}),version:record.receipt.version+1};
 }
 export type CaseCommand={kind:string;requestId:string;expectedVersion:number;[key:string]:any};
 export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user:any,roles:any,at:string):InvoiceCase {

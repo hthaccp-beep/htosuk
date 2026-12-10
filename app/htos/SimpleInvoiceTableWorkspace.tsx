@@ -851,6 +851,7 @@ export function SimpleInvoiceTableWorkspace({
    <p className="ic-simple-report-meta">
     <span>Delivery report: <strong>{record.receipt.statuses.length?record.receipt.statuses.map(s=>receiptStatusLabels[s]).join(' · '):'Pending'}</strong></span>
     {record.receipt.notes&&<span> — {record.receipt.notes}</span>}
+    {record.receipt.checkedByName&&<span> · Checked by <strong>{record.receipt.checkedByName}</strong></span>}
    </p>
   </div>
 

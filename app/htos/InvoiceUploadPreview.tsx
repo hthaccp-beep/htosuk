@@ -1,4 +1,5 @@
 import React,{useCallback,useEffect,useId,useRef,useState} from 'react';
+import {Camera,Upload} from 'lucide-react';
 import {Button} from './ui';
 import {validateInvoiceUploadFile,canUploadInvoicePreview} from '../../shared/invoice-upload-preview';
 import {beginPendingWork} from '../../shared/pending-work';
@@ -23,16 +24,25 @@ export function InvoiceUploadPreview({label,evidence=false,upload,onPendingChang
   if(needsPhotoShrink(picked)){setShrinking(true);try{next=await shrinkPhotoForUpload(picked);}catch(e){setError((e as Error).message);return;}finally{setShrinking(false);}}
   try{validateInvoiceUploadFile(next,evidence);setFile(next);setQuality([]);if(!evidence)void checkPhotoQuality(next).then(setQuality);}catch(e){setError((e as Error).message);}};
  return <div className="ic-upload-preview">
-  <div className="ic-row ic-camera-row"><Button type="button" variant="secondary" disabled={busy||shrinking} onClick={()=>camera.current?.click()}>Take photo</Button><input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-hidden="true" tabIndex={-1} onChange={e=>{const next=e.target.files?.[0];e.target.value='';if(next)void select(next);}}/></div>
+  {/* One upload area (owner, 10 Dec 2026): label, then Take photo and Upload file side by side. The browser's own file box stays hidden. */}
+  <div className="h-field ic-upload-pick" role="group" aria-labelledby={`${id}-label`}>
+   <span id={`${id}-label`}>{label}</span>
+   <div className="ic-upload-buttons">
+    <Button type="button" variant="secondary" disabled={busy||shrinking} onClick={()=>camera.current?.click()}><Camera size={17} aria-hidden="true"/> Take photo</Button>
+    <Button type="button" variant="secondary" disabled={busy||shrinking} onClick={()=>input.current?.click()}><Upload size={17} aria-hidden="true"/> Upload file</Button>
+   </div>
+   <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-hidden="true" tabIndex={-1} onChange={e=>{const next=e.target.files?.[0];e.target.value='';if(next)void select(next);}}/>
+   <input ref={input} type="file" accept={evidence?'image/*':'image/*,application/pdf'} hidden aria-label={`${label}: choose a file`} onChange={e=>{const next=e.target.files?.[0];e.target.value='';if(next)void select(next);}}/>
+   <small>{evidence?'JPEG or PNG':'JPEG, PNG or PDF'} · up to 3 MB · preview before upload</small>
+  </div>
   {shrinking&&<p role="status" className="ic-step-note">Preparing photo…</p>}
-  <label className="h-field"><span>{label}</span><input ref={input} type="file" accept={evidence?'image/*':'image/*,application/pdf'} disabled={busy||shrinking} onChange={e=>{const next=e.target.files?.[0];e.target.value='';if(next)void select(next);}}/><small>{evidence?'JPEG or PNG':'JPEG, PNG or PDF'} · up to 3 MB · preview before upload</small></label>
   {error&&<p className="h-notice error" role="alert">{error}</p>}
   {file&&<section className="ic-upload-selected" aria-label="Preview before upload">
    <div className="ic-row"><strong>{file.name}</strong><span className="h-tag">Not uploaded yet</span></div>
    {url&&(file.type==='application/pdf'?<p>PDF selected. <a href={url} target="_blank" rel="noreferrer">Open every page for checking</a></p>:<a href={url} target="_blank" rel="noreferrer" aria-label="Open selected photo full size"><img src={url} alt="Selected photo before upload"/></a>)}
    {!!quality.length&&<div className="h-notice warning ic-photo-quality" role="status"><p>This photo may be hard for the AI to read: {quality.map(q=>photoProblemText[q]).join(', ')}. If you can, retake it flat, in good light, with no shadow and the whole page in view.</p><Button type="button" variant="secondary" disabled={busy} onClick={()=>camera.current?.click()}>Retake photo</Button></div>}
    <label className="h-check"><input type="checkbox" checked={checked} disabled={busy} onChange={e=>setChecked(e.target.checked)}/>{evidence?'This photo clearly shows the damage.':'The whole document is visible and every page is readable.'}</label>
-   <div className="ic-row"><Button variant="secondary" disabled={busy} onClick={()=>{setFile(null);setChecked(false);setError('');input.current?.focus();}}>Cancel selection</Button><Button busy={busy} disabled={!canUploadInvoicePreview(!!file,checked,busy)} onClick={async()=>{if(running.current||!canUploadInvoicePreview(!!file,checked,busy))return;running.current=true;setBusy(true);setError('');try{if(await upload(file)){setFile(null);setChecked(false);}else setError('Upload was not confirmed. Your selected file is still here; check the message above.');}catch(e){setError((e as Error).message);}finally{running.current=false;setBusy(false);}}}>Upload original</Button></div>
+   <div className="ic-row"><Button variant="secondary" disabled={busy} onClick={()=>{setFile(null);setChecked(false);setError('');}}>Cancel selection</Button><Button busy={busy} disabled={!canUploadInvoicePreview(!!file,checked,busy)} onClick={async()=>{if(running.current||!canUploadInvoicePreview(!!file,checked,busy))return;running.current=true;setBusy(true);setError('');try{if(await upload(file)){setFile(null);setChecked(false);}else setError('Upload was not confirmed. Your selected file is still here; check the message above.');}catch(e){setError((e as Error).message);}finally{running.current=false;setBusy(false);}}}>Upload original</Button></div>
    <p className="ic-step-note" role="status">{busy?'Uploading — keep this screen open…':evidence?'Saved as evidence for Accounts.':'Check the preview, then upload the original.'}</p>
   </section>}
  </div>;

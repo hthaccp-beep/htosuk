@@ -29,7 +29,7 @@ test('offline full flow: locked missing/damage report, separate and combined rep
  const originalOrder=structuredClone(memory.data.get('orders/'+draft.id));
  const uploaded=await upload('INVOICE','SAMPLE-ORIGINAL',sampleStaff.id);
  const receipt={...draft.receipt,documentIds:[uploaded.documentId]};
- await command('submit-receipt',{receipt},sampleStaff.id);
+ await command('submit-receipt',{receipt:{...receipt,checkedByName:'Mei'}},sampleStaff.id);
  const originalReceipt=structuredClone(get().receipt);
  const originalDocument=structuredClone(memory.data.get('_invoice_case_documents/'+uploaded.documentId+'/parts/0'));
  assert.ok(originalDocument);

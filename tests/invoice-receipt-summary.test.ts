@@ -8,8 +8,8 @@ function fixture(){const r=sampleDraft();const f=invoiceMemoryStore([['users/'+s
 const list=(id=sampleOrder.id)=>({action:'invoice-case-receipt-summaries',orderIds:[id]});
 test('submission is reflected in staff list and locked original without exposing Accounts figures',async()=>{
  const f=fixture();assert.equal((await f.run(list())).summaries[0].receipt,'DRAFT');
- await f.run({action:'invoice-case-command',caseId:f.r.id,command:{kind:'submit-receipt',receipt:f.r.receipt,expectedVersion:0,requestId:'summary-submit'}});
- const {summaries}=await f.run(list());assert.deepEqual(summaries,[{id:f.r.id,receipt:'SUBMITTED',status:'REVIEW',progress:{stage:'NOT_READ'},documents:f.r.documents.filter(d=>['INVOICE','DELIVERY'].includes(d.kind)).length}]);
+ await f.run({action:'invoice-case-command',caseId:f.r.id,command:{kind:'submit-receipt',receipt:{...f.r.receipt,checkedByName:'Mei'},expectedVersion:0,requestId:'summary-submit'}});
+ const {summaries}=await f.run(list());assert.deepEqual(summaries,[{id:f.r.id,receipt:'SUBMITTED',status:'REVIEW',progress:{stage:'NOT_READ'},checkedBy:'Mei',documents:f.r.documents.filter(d=>['INVOICE','DELIVERY'].includes(d.kind)).length}]);
  assert.deepEqual(receiptSummaryLabels(summaries[0] as InvoiceReceiptSummary),{delivery:'Submitted for checking',invoice:'Accounts review pending'});
  const opened=await f.run({action:'invoice-case-get',caseId:f.r.id});assert.ok(opened.record.receipt.submittedAt);assert.equal(opened.record.lines[0].expectedPrice,undefined);
  assert.deepEqual(f.data.get('orders/'+f.r.id),sampleOrder);
@@ -20,3 +20,13 @@ test('case scope, removed permission and inactive users are each enforced',async
 test('legacy checks are preserved without consulting the new case',async()=>{const f=fixture();f.data.set('orders/'+f.r.id,{...sampleOrder,deliveryCheck:{version:1}});assert.deepEqual((await f.run(list())).summaries,[]);assert.ok(!f.reads.includes('_invoice_cases/'+f.r.id));});
 test('bounded identifiers reject invalid requests and deduplicate reads',async()=>{const f=fixture();for(const orderIds of [null,Array(101).fill(f.r.id),['../secret']])await assert.rejects(()=>f.run({action:'invoice-case-receipt-summaries',orderIds}),/100|reference/);assert.equal((await f.run({...list(),orderIds:[f.r.id,f.r.id]})).summaries.length,1);assert.deepEqual((await f.run({...list(),orderIds:[]})).summaries,[]);});
 test('approval stays separate and an unavailable summary is never labelled not checked',()=>{assert.equal(receiptSummaryLabels(undefined).delivery,'Status unavailable');assert.equal(receiptSummaryLabels({id:'x',receipt:'SUBMITTED',status:'APPROVED'}).invoice,'Invoice approved');});
+
+test('Checked by is required to submit, saved trimmed, capped at 80 and never kept on a draft save',async()=>{
+ const f=fixture(),cmd=(kind:string,receipt:any,requestId:string)=>f.run({action:'invoice-case-command',caseId:f.r.id,command:{kind,receipt,expectedVersion:0,requestId}});
+ await assert.rejects(()=>cmd('submit-receipt',f.r.receipt,'no-name-1'),/Checked by/);
+ await assert.rejects(()=>cmd('submit-receipt',{...f.r.receipt,checkedByName:'   '},'blank-name-1'),/Checked by/);
+ await assert.rejects(()=>cmd('submit-receipt',{...f.r.receipt,checkedByName:'x'.repeat(81)},'long-name-1'),/80 characters/);
+ const draft=await cmd('save-receipt',{...f.r.receipt,checkedByName:'Ken'},'draft-name-1');assert.equal(draft.record.receipt.checkedByName,undefined);
+ await f.run({action:'invoice-case-command',caseId:f.r.id,command:{kind:'submit-receipt',receipt:{...f.r.receipt,checkedByName:'  Mei\n Chan '},expectedVersion:draft.record.version,requestId:'ok-name-1'}});
+ const opened=await f.run({action:'invoice-case-get',caseId:f.r.id});assert.equal(opened.record.receipt.checkedByName,'Mei Chan');
+});

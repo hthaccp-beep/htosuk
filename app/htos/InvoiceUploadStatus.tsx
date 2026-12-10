@@ -27,5 +27,5 @@ export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
 }
 export function InvoiceUploadStatus({order,summary,enabled,loading}:{order:OrderRecord;summary?:InvoiceReceiptSummary;enabled:boolean;loading:boolean}){
  const status=historyInvoiceStatus(order,summary,enabled,loading);
- return <span className="h-history-invoice-status"><Tag tone={status.tone}>{status.label}</Tag>{status.detail&&<small>{status.detail}</small>}</span>;
+ return <span className="h-history-invoice-status"><Tag tone={status.tone}>{status.label}</Tag>{status.detail&&<small>{status.detail}</small>}{enabled&&summary?.checkedBy&&<small>Checked by {summary.checkedBy}</small>}</span>;
 }
