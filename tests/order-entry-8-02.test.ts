@@ -31,7 +31,7 @@ test('London calendar bounds survive spring/autumn DST and UTC midnight differen
 });
 test('supplier closed days and cutoff remain enforced inside the seven-day window',()=>{
  assert.equal(validateDeliveryDate('2026-10-18',undefined,'branch',now).valid,false);
- assert.match(validateDeliveryDate('2026-10-12',supplier,'branch',new Date('2026-10-11T22:30:00Z')).error!,/cutoff/);
+ assert.match(validateDeliveryDate('2026-10-12',supplier,'branch',new Date('2026-10-11T22:30:00Z')).error!,/cut-?off/);
 });
 test('missing names and quantities fail before review; valid Chinese names work',()=>{
  assert.throws(()=>validateOrderLines([item],[{id:'c',description:' ',caseQty:1,packQty:0}]),/Custom item 1: enter a name/);

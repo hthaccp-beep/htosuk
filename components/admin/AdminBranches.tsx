@@ -1,3 +1,4 @@
+import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 
 import React, { useState, useMemo, useCallback } from 'react';
@@ -100,9 +101,9 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                           addedCount++;
                       }
                   }
-                  alert(`Processed Branches. Added: ${addedCount}, Updated: ${updatedCount}`);
+                  notify(`Branches imported: ${addedCount} added, ${updatedCount} updated.`,'success');
               } catch (err: any) {
-                  alert("CSV Error: " + err.message);
+                  notify('The CSV file could not be read: ' + err.message);
               } finally {
                   setIsProcessing(false);
                   if (fileInputRef.current) fileInputRef.current.value = '';
@@ -183,7 +184,7 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
          </div>
          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
              
-             <button onClick={() => setEditingBranch({ id: crypto.randomUUID(), name: '', code: '', active: true, actsAsSupplier: false, displayOrder: 0 })} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add Branch</button>
+             <button onClick={() => setEditingBranch({ id: crypto.randomUUID(), name: '', code: '', active: true, actsAsSupplier: false, displayOrder: 0 })} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add branch</button>
          </div>
        </div>
        
@@ -232,14 +233,14 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
           </DragDropContext>
        </div>
 
-       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={async()=>{await confirmAction();}} closeOnConfirm={false} title="Delete Branch" message="Are you sure? This will affect history." />
+       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={async()=>{await confirmAction();}} closeOnConfirm={false} title="Delete branch" message="Are you sure? This will affect history." />
        {canManageEmail && emailBranch && <BranchEmailSettingsModal key={emailBranch.id} branch={emailBranch} onClose={closeEmailSettings} />}
 
        {editorClose.confirmation}
        <Modal isOpen={!!editingBranch} onClose={editorClose.requestClose} className="max-w-lg p-6">
           {editingBranch && (
             <>
-              <h3 className="font-bold text-xl mb-6 text-gray-900">Branch Details</h3>
+              <h3 className="font-bold text-xl mb-6 text-gray-900">Branch details</h3>
               <form onSubmit={handleBranchSave} className="space-y-5">
                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Name</label><input aria-label="Name" type="text" required value={editingBranch.name} onChange={e => setEditingBranch({...editingBranch, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
@@ -250,7 +251,7 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Manager/Contact</label><input aria-label="Manager/Contact" type="text" value={editingBranch.contactPerson || ''} onChange={e => setEditingBranch({...editingBranch, contactPerson: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Phone</label><input aria-label="Phone" type="text" value={editingBranch.contactPhone || ''} onChange={e => setEditingBranch({...editingBranch, contactPhone: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  </div>
-                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch Email</label><input aria-label="Branch Email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch email</label><input aria-label="Branch email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Contact Email (Internal)</label><input aria-label="Contact Email (Internal)" type="email" value={editingBranch.contactEmail || ''} onChange={e => setEditingBranch({...editingBranch, contactEmail: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  
                  <BranchDays branch={editingBranch} onChange={setEditingBranch} />

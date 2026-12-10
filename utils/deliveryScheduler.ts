@@ -177,12 +177,16 @@ export function resolveSupplierSchedule(
   };
 }
 
+/** "Fri 11 Dec" for a yyyy-mm-dd date. */
+export function friendlyDay(dateStr: string): string {
+  const d = new Date(`${dateStr}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? dateStr : d.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
+}
+
 export function formatCutoffTime(hour: number, minute: number): string {
   if (hour === 23 && minute >= 55) return 'Midnight (23:59)';
-  const period = hour >= 12 ? 'PM' : 'AM';
-  const displayHour = hour > 12 ? hour - 12 : hour === 0 ? 12 : hour;
-  const displayMinute = minute > 0 ? `:${String(minute).padStart(2, '0')}` : ':00';
-  return `${displayHour}${displayMinute} ${period}`;
+  // 24-hour clock, the same style as the cut-off countdown (flow study 9.76).
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 export interface CutoffStatus {
@@ -400,7 +404,7 @@ export function validateDeliveryDate(
     const nextAvail = getNextAvailableDeliveryDate(supplier, branchId, now);
     return {
       valid: false,
-      error: `The daily ordering cutoff for delivery on ${deliveryDateStr} was today at ${cutoffTimeStr}. Earliest available delivery is ${nextAvail.dayLabel} (${nextAvail.dateStr}).`,
+      error: `Ordering for delivery on ${friendlyDay(deliveryDateStr)} closed at today's ${cutoffTimeStr} cut-off. Earliest available delivery is ${nextAvail.dayLabel}.`,
     };
   }
 
@@ -564,7 +568,7 @@ export function cutoffCountdown(supplier?: Supplier | null, branchId?: string, d
   }
   const london = getLondonDateTime(now);
   const at = chosen.deadline.date === london.dateStr ? `${chosen.deadline.time} today` : chosen.deadline.date === addDays(london.dateStr, 1) ? `${chosen.deadline.time} tomorrow` : `${chosen.deadline.time} on ${dayName(chosen.deadline.date)}`;
-  const what = dateStr ? 'this delivery' : chosen.label.charAt(0).toLowerCase() + chosen.label.slice(1);
+  const what = dateStr ? 'this delivery' : /^(Today|Tomorrow)\b/.test(chosen.label) ? chosen.label.charAt(0).toLowerCase() + chosen.label.slice(1) : chosen.label;
   const minutesLeft = Math.max(1, chosen.minutesLeft);
   const urgency = minutesLeft <= 30 ? 'URGENT' : minutesLeft <= 120 ? 'APPROACHING' : 'NORMAL';
   return { text: `Order within ${duration(minutesLeft)} for ${what} (cut-off ${at}).`, urgency, minutesLeft };

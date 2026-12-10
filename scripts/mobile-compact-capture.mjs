@@ -37,7 +37,7 @@ try{
  await page.goto(base+'/?ordering=1#/new-order?draft=qa-draft');await page.getByRole('dialog').waitFor();
  await page.getByLabel('3 · Delivery date',{exact:true}).fill('2026-11-04');
  await page.screenshot({path:output+'/'+phase+'-desktop-date.png',animations:'disabled'});
- await page.getByRole('button',{name:'Confirm & choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();await page.evaluate(()=>document.fonts.ready);
+ await page.getByRole('button',{name:'Choose products',exact:true}).click();await page.locator('.h-order-card').first().waitFor();await page.evaluate(()=>document.fonts.ready);
  await page.screenshot({path:output+'/'+phase+'-desktop-products.png',animations:'disabled'});
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:output+'/'+phase+'-mobile-products.png',animations:'disabled'});
  await page.goto(base+'/?ordering=1&daily=1#/orders');await page.locator('.h-mobile-history').waitFor();await page.screenshot({path:output+'/'+phase+'-mobile-history.png',animations:'disabled'});

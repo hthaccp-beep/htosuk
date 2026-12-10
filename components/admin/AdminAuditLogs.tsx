@@ -89,7 +89,7 @@ export const AdminAuditLogs: React.FC<Props> = ({ auditLogs = [] }) => {
           <option value="USER">User accounts</option>
           <option value="PRICE">Price updates</option>
           <option value="ORDER">Orders</option>
-          <option value="CREDIT_CLAIM">Credit Claims</option>
+          <option value="CREDIT_CLAIM">Credit claims</option>
           <option value="BRANCH">Branches</option>
           <option value="SYSTEM">System & Settings</option>
         </select>
@@ -161,7 +161,7 @@ export const AdminAuditLogs: React.FC<Props> = ({ auditLogs = [] }) => {
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200">
             <div className="flex justify-between items-center pb-4 border-b border-gray-100">
-              <h4 className="font-bold text-gray-900">Audit Record Details</h4>
+              <h4 className="font-bold text-gray-900">Audit record details</h4>
               <button
                 onClick={() => setSelectedLog(null)}
                 className="text-gray-400 hover:text-gray-600 font-bold"
@@ -184,7 +184,7 @@ export const AdminAuditLogs: React.FC<Props> = ({ auditLogs = [] }) => {
                   <span className="text-gray-800">{selectedLog.userName} ({selectedLog.userEmail})</span>
                 </div>
                 <div>
-                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Target Record</span>
+                  <span className="text-gray-400 uppercase font-bold block text-[10px]">Target record</span>
                   <span className="text-gray-800 font-mono">{selectedLog.entityType}: {selectedLog.entityId}</span>
                 </div>
               </div>

@@ -53,7 +53,7 @@ export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):Rec
  for(const line of record.lines){const total=issues.filter((i:any)=>i.lineId===line.id).reduce((s:number,i:any)=>s+(i.quantity||0),0);if(total>line.ordered)fail(`${line.name}: missing, out-of-stock, damaged and incorrect quantities overlap or exceed the order.`);}
  const documentIds=Array.isArray(input.documentIds)?input.documentIds:[];
  if(!unique(documentIds)||documentIds.some((id:string)=>!record.documents.some(d=>d.id===id&&['INVOICE','DELIVERY'].includes(d.kind))))fail('Choose valid invoice or delivery documents.');
- if(submit&&(!statuses.length||!documentIds.length||input.readable!==true))fail('Upload the document, check all pages are readable and choose a delivery status.');
+ if(submit&&(!statuses.length||!documentIds.length||input.readable!==true))fail(`Still to do: ${[!documentIds.length&&'upload the invoice or delivery note',input.readable!==true&&'tick “I have checked all pages”',!statuses.length&&'choose what arrived (Received or the issues)'].filter(Boolean).join(' · ')}.`);
  if(submit&&statuses.some((s:string)=>s!=='RECEIVED'&&!issues.some((i:any)=>i.kind===s)))fail('Add an item or description for each selected status.');
  const checkedByName=submit?readCheckedBy(input.checkedByName):'';
  if(submit&&!checkedByName)fail(CHECKED_BY_REQUIRED);

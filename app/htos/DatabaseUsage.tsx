@@ -58,7 +58,7 @@ function Meter({label,used,free}:{label:string;used:number;free:number}){
  return <div className="h-usage-meter"><div><span>{label}</span><strong>{n(used)}</strong><small>of {n(free)} free</small></div><i><b style={{width:`${Math.min(100,pct)}%`}} className={pct>=100?'is-over':pct>=80?'is-near':''}/></i></div>;
 }
 
-const SCREEN:Record<string,string>={home:'Home (workspace choice)',overview:'Overview',orders:'Order history',deliveries:'Incoming orders',checks:'Delivery checks','new-order':'Place an order',checklists:'Order checklist',settings:'Settings',haccp:'HACCP',kitchen:'HACCP',menu:'Menu',stock:'Stock & waste',cron:'Automatic jobs',reports:'Reports','catalogue-prices':'Price approvals',catalogue:'Catalogue',prices:'Prices'};
+const SCREEN:Record<string,string>={home:'Home (workspace choice)',overview:'Overview',orders:'Order history',deliveries:'Incoming orders',checks:'Delivery checks','new-order':'Place order',checklists:'Order checklist',settings:'Settings',haccp:'HACCP',kitchen:'HACCP',menu:'Menu',stock:'Stock & waste',cron:'Automatic jobs',reports:'Reports','catalogue-prices':'Price approvals',catalogue:'Catalogue',prices:'Prices'};
 const screenName=(s:string)=>SCREEN[s]||SCREEN[s.split('-')[0]]||(s.startsWith('settings-')?'Settings · '+s.slice(9).replace(/-/g,' '):s.replace(/-/g,' '));
 /** One line per area: HACCP's sub-pages (kitchen, kitchen-daily, haccp…) and Settings' tabs each count once. */
 export const areaName=(s:string)=>screenName(s).split(' · ')[0];
@@ -92,7 +92,7 @@ export function DatabaseUsageBadge({usage}:{usage:Usage|null}){
  const pct=Math.round(usageShare(usage)*100),tone=pct>=100?'is-over':pct>=80?'is-near':'',peak=Math.max(1,...usage.hourlyReads.map(h=>h.reads));
  const pence=extraCostPence(usage);
  return <div className="h-usage" ref={ref}>
-  <button type="button" className={`h-usage-pill ${tone}`} aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(!open)} title="Database use today (owner only)"><i/>Database {pct}%</button>
+  <button type="button" className={`h-usage-pill ${tone}`} aria-expanded={open} aria-haspopup="dialog" onClick={()=>setOpen(!open)} title="Database use today (owner only)"><i/><span className="h-usage-word">Database </span>{pct}%</button>
   {open&&<div className="h-usage-panel" role="dialog" aria-label="Database use today">
    <header><span className="h-eyebrow">OWNER ONLY</span><h3>Database use today</h3><p>Since 8:00. The free allowance resets at {time(usage.resetsAt)}.</p></header>
    <Meter label="Reads" used={usage.totals.reads} free={usage.free.reads}/>

@@ -76,7 +76,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
        saveLabel="Use this scan" saveNote="The AI reads this cleaned-up scan after you submit." savedNote="Scan ready. The AI will read it when you submit."
        onConfirmed={photo=>{setScans(old=>({...old,[p.documentId]:photo.plan}));return true;}}/>
      </div>)}
-     <label className="h-check"><input type="checkbox" checked={draft.readable} onChange={e=>change({readable:e.target.checked})}/>I have checked all pages are complete and readable.</label>
+     {draft.documentIds.length>0?<label className="h-check"><input type="checkbox" checked={draft.readable} onChange={e=>change({readable:e.target.checked})}/>I have checked all pages are complete and readable.</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
     </section>
     <section className="ic-section">
      <h3>2. Tell Accounts what arrived</h3>
@@ -113,7 +113,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanBusy&&'⏳ '}{scanStatus}</p>}
-   {!locked&&<section className="ic-section ic-checked-by"><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time. Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   {!locked&&<section className="ic-section ic-checked-by"><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time, also after Save draft (the name is not kept in a draft). Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy} disabled={uploadPending} onClick={()=>void save(true)}>Submit for checking</Button></>}</div>
   </>}
  </Modal>;

@@ -189,7 +189,7 @@ try{
 
  await page.goto(origin+'/?view=catalogue#catalogue');
  await page.getByLabel('Catalogue supplier',{exact:true}).selectOption('s');
- await page.getByRole('button',{name:'Expand All',exact:true}).click();
+ await page.getByRole('button',{name:'Expand all',exact:true}).click();
  assert.deepEqual(await page.getByRole('button',{name:/^Edit /}).evaluateAll((els:any[])=>els.map(e=>e.getAttribute('aria-label'))),['Edit Kept product','Edit Test rice']);
  await page.getByLabel('Show inactive products',{exact:true}).check();
  assert.deepEqual(await page.getByRole('button',{name:/^Edit /}).evaluateAll((els:any[])=>els.map(e=>e.getAttribute('aria-label'))),['Edit Kept product','Edit Test rice','Edit Inactive noodles']);

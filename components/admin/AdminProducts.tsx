@@ -1,3 +1,4 @@
+import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 import { NEW_PRODUCT_PRICE_PENDING_MESSAGE } from '../../shared/new-product-pricing';
 
@@ -103,11 +104,11 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
   const handleProductSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct || isSavingProduct) return;
-    if(!catalogue.ready){alert(catalogue.error||'Wait for this supplier’s products to finish loading.');return;}
-    if(!editingProduct.supplierId||!editingProduct.categoryId){alert('Select supplier and category before saving.');return;}
+    if(!catalogue.ready){notify(catalogue.error||'Wait for this supplier’s products to finish loading.','info');return;}
+    if(!editingProduct.supplierId||!editingProduct.categoryId){notify('Choose a supplier and a category before saving.');return;}
 
     if (productAvailabilityMode === 'SPECIFIC' && editingProduct.allowedBranchIds.length === 0) {
-      alert("Please select at least one branch or switch to 'Available to All Branches'.");
+      notify('Choose at least one branch, or switch on Available to all branches.');
       return;
     }
 
@@ -121,7 +122,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
         (x.itemCode || '').trim().toUpperCase() === cleanCode
       );
       if (duplicate) {
-        alert(`Duplicate product code: "${cleanCode}" is already assigned to "${duplicate.name}". Each code must be unique within a supplier.`);
+        notify(`Duplicate product code: "${cleanCode}" is already assigned to "${duplicate.name}". Each code must be unique within a supplier.`);
         return;
       }
     }
@@ -140,19 +141,19 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
       if (existing) {
         if(existing.supplierId!==p.supplierId)throw new Error('Keep the existing supplier. Create a separate product for a different supplier.');
         if ((existing as any).version && (editingProduct as any)._initialVersion && (existing as any).version !== (editingProduct as any)._initialVersion) {
-          alert(`Conflict: Product was updated by another user (current version v${(existing as any).version}). Form preserved.`);
+          notify('Someone else changed this product while you were editing. Your changes are still in the form: check them and save again.');
           return;
         }
         await api('/api/admin/workspace',{action:'product-bulk',requestId:crypto.randomUUID(),supplierId:existing.supplierId,rows:[{id:p.id,expected:productFingerprint(existing),values:p}]});
-        if(p.casePrice!==existing.casePrice||p.packPrice!==existing.packPrice)alert('Details saved. Price changes await approval in Catalogue → Price approvals.');
+        if(p.casePrice!==existing.casePrice||p.packPrice!==existing.packPrice)notify('Details saved. The new price now waits for approval in Settings › Catalogue › Price approvals.','info');
       } else {
         const saved = await addProduct(p);
-        if (saved?.pendingApproval) alert(NEW_PRODUCT_PRICE_PENDING_MESSAGE);
+        if (saved?.pendingApproval) notify(NEW_PRODUCT_PRICE_PENDING_MESSAGE,'info');
       }
       setEditingProduct(null);resetSelection();
     } catch (err: any) {
       console.error('Failed to save product:', err);
-      alert(`Save failed: ${err.message || 'Network or database error'}. Your edits have been preserved.`);
+      notify(`Not saved: ${err.message || 'connection or database problem'}. Your changes are still in the form.`);
     } finally {
       setIsSavingProduct(false);
     }
@@ -188,7 +189,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
     if (!destination) return;
 
     if (source.droppableId !== destination.droppableId) {
-        alert("You can only reorder items within the same category. To change categories, edit the product.");
+        notify('You can only move products within the same category. To change category, edit the product.','info');
         return;
     }
 
@@ -207,10 +208,10 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
 
   const saveSequence=async(sequence:string[])=>{
     if(isProcessing)return;
-    if(fullSequence.length>240){alert('Rearranging more than 240 products needs a larger catalogue review. Nothing was saved.');return;}
+    if(fullSequence.length>240){notify('Rearranging more than 240 products needs a larger catalogue review. Nothing was saved.');return;}
     setIsProcessing(true);
     try{await api('/api/admin/workspace',{action:'product-bulk',supplierId:productFilterSupplier,requestId:crypto.randomUUID(),sequence,rows:fullSequence.map(p=>({id:p.id,expected:productFingerprint(p),values:{}}))});}
-    catch(e:any){alert('Could not save product order: '+e.message);}
+    catch(e:any){notify('Could not save the new product order: '+e.message);}
     finally{setIsProcessing(false);}
   };
   const handleResequence = async (_catId:string,_items:Product[]) => {
@@ -230,7 +231,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
 
   const handleBulkDelete = async () => {
     if (selectedProductIds.size === 0) return;
-    if (!can(currentUser, 'manage_products')) { alert("Permission denied"); return; }
+    if (!can(currentUser, 'manage_products')) { notify('You do not have permission to delete products. Ask the owner or a GM.'); return; }
     setConfirmAction(() => async () => {
         setIsProcessing(true);
         try {
@@ -239,8 +240,8 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
           selectedProductIds.forEach(id => { if (count < 490) { batch.delete(doc(db, 'products', id)); count++; } });
           await batch.commit();
           setSelectedProductIds(new Set());
-          alert(`Deleted ${count} items.`);
-        } catch (err: any) { alert("Error: " + err.message); } finally { setIsProcessing(false); }
+          notify(`Deleted ${count} ${count===1?'product':'products'}.`,'success');
+        } catch (err: any) { notify('Could not delete: ' + err.message); } finally { setIsProcessing(false); }
     });
     setConfirmOpen(true);
   };
@@ -292,7 +293,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
             {onBulk&&<button onClick={onBulk} className="h-button secondary"><Sliders size={16}/> Bulk edit & files</button>}
             {onReadSupplier&&<button onClick={onReadSupplier} className="h-button secondary"><Upload size={16}/> Read supplier file</button>}
 
-            <button disabled={!catalogue.ready} onClick={handleAddNewProduct} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add Product</button>
+            <button disabled={!catalogue.ready} onClick={handleAddNewProduct} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add product</button>
          </div>
        </div>
 
@@ -313,8 +314,8 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
 
        <div className="flex gap-2 mb-4">
           <label className="flex items-center gap-2 mr-auto text-sm"><input type="checkbox" checked={showInactive} onChange={e=>setShowInactive(e.target.checked)}/>Show inactive products</label>
-          <button onClick={expandAll} className="text-xs font-bold text-gray-500 hover:text-gray-800 bg-white border border-gray-200 px-3 py-1.5 rounded-lg shadow-sm">Expand All</button>
-          <button onClick={collapseAll} className="text-xs font-bold text-gray-500 hover:text-gray-800 bg-white border border-gray-200 px-3 py-1.5 rounded-lg shadow-sm">Collapse All</button>
+          <button onClick={expandAll} className="text-xs font-bold text-gray-500 hover:text-gray-800 bg-white border border-gray-200 px-3 py-1.5 rounded-lg shadow-sm">Expand all</button>
+          <button onClick={collapseAll} className="text-xs font-bold text-gray-500 hover:text-gray-800 bg-white border border-gray-200 px-3 py-1.5 rounded-lg shadow-sm">Collapse all</button>
        </div>
 
        <DragDropContext onDragEnd={onDragEnd}>
@@ -424,13 +425,13 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
        </DragDropContext>
        </>}
 
-       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete Product" message="Are you sure you want to delete this product?" />
+       <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={() => { confirmAction(); setConfirmOpen(false); }} title="Delete product" message="Are you sure you want to delete this product?" />
 
        {editorClose.confirmation}
        <Modal isOpen={!!editingProduct} onClose={editorClose.requestClose} className="max-w-lg p-6">
           {editingProduct && (
             <>
-              <h3 className="font-bold text-xl mb-6 text-gray-900">Product Details</h3>
+              <h3 className="font-bold text-xl mb-6 text-gray-900">Product details</h3>
               <form onSubmit={handleProductSave} className="space-y-5">
 
                 {neighborhood && (
@@ -470,11 +471,11 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                    <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Name</label><input aria-label="Name" type="text" required value={editingProduct.name} onChange={e => setEditingProduct({...editingProduct, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
-                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Chinese Name</label><input aria-label="Chinese Name" type="text" value={editingProduct.chineseName || ''} onChange={e => setEditingProduct({...editingProduct, chineseName: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Chinese name</label><input aria-label="Chinese name" type="text" value={editingProduct.chineseName || ''} onChange={e => setEditingProduct({...editingProduct, chineseName: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Item Code</label><input aria-label="Item Code" type="text" value={editingProduct.itemCode || ''} onChange={e => setEditingProduct({...editingProduct, itemCode: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
-                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Pack Size</label><input aria-label="Pack Size" type="text" value={editingProduct.packSize || ''} onChange={e => setEditingProduct({...editingProduct, packSize: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Item code</label><input aria-label="Item code" type="text" value={editingProduct.itemCode || ''} onChange={e => setEditingProduct({...editingProduct, itemCode: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Pack size</label><input aria-label="Pack size" type="text" value={editingProduct.packSize || ''} onChange={e => setEditingProduct({...editingProduct, packSize: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                    <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Box Price (£)</label><input aria-label="Box Price (£)" type="number" step="0.01" value={editingProduct.casePrice} onChange={e => setEditingProduct({...editingProduct, casePrice: parseFloat(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
@@ -484,9 +485,9 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                 <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-4">
                    <div>
                      <label className="text-xs font-bold text-gray-700 uppercase mb-1.5 block">
-                       Ordering Unit Support
+                       Ordering unit support
                      </label>
-                     <select aria-label="Ordering Unit Support"
+                     <select aria-label="Ordering unit support"
                        value={editingProduct.unitType || 'DUAL'}
                        onChange={e => setEditingProduct({...editingProduct, unitType: e.target.value as any})}
                        className="w-full border border-gray-300 rounded-xl p-3 text-sm bg-white font-medium outline-none focus:ring-2 focus:ring-brand-500"
@@ -503,9 +504,9 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                    <div className="grid grid-cols-2 gap-4">
                      <div>
                        <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">
-                         Box Unit Label
+                         Box unit label
                        </label>
-                       <input aria-label="Box Unit Label"
+                       <input aria-label="Box unit label"
                          type="text"
                          placeholder="Box (or Case, Tub, Crate)"
                          value={editingProduct.caseUnitName || ''}
@@ -515,9 +516,9 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                      </div>
                      <div>
                        <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">
-                         Single Unit Label
+                         Single unit label
                        </label>
-                       <input aria-label="Single Unit Label"
+                       <input aria-label="Single unit label"
                          type="text"
                          placeholder="Unit (or Pack, Bottle, Kg)"
                          value={editingProduct.packUnitName || ''}
@@ -546,7 +547,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                 </div>
 
                 <div className="space-y-3">
-                  <label className="text-xs font-bold text-gray-500 uppercase block">Branch Availability</label>
+                  <label className="text-xs font-bold text-gray-500 uppercase block">Branch availability</label>
 
                   <div className="border border-gray-200 rounded-xl overflow-hidden bg-white shadow-sm">
                       <div className="p-3 border-b border-gray-100 bg-gray-50/50 flex items-center gap-2">

@@ -213,7 +213,7 @@ describe('Delivery Scheduler and Cutoff Clock (Issue 9)', () => {
       const now = new Date('2026-02-10T22:30:00.000Z'); // Tuesday 10:30 PM (Past 10pm cutoff)
       const res = validateDeliveryDate('2026-02-11', jfcSupplier, undefined, now);
       assert.equal(res.valid, false);
-      assert.ok(res.error?.includes('daily ordering cutoff'));
+      assert.ok(res.error?.includes('cut-off'));
       assert.ok(res.error?.includes('Earliest available delivery'));
     });
 
