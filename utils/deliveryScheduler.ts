@@ -424,7 +424,10 @@ const minutesOf = (time: string) => { const m = TIME.exec(time); return m ? Numb
 export function resolveDeliverySlots(supplier?: Supplier | null, branchId?: string): ResolvedDeliverySlot[] {
   const all = supplier?.deliverySlots;
   if (!all) return [];
-  const settings = (branchId && all[branchId]) || all.default;
+  const own = branchId ? all[branchId] : undefined;
+  const ownOn = !!own && DELIVERY_SLOTS.some(slot => own[slot]?.enabled);
+  // Owner, 10 Dec 2026: AM delivery applies at every branch; a branch entry with nothing switched on means "no PM here".
+  const settings: DeliverySlotSettings | undefined = !own ? all.default : ownOn ? { ...all.default, ...own } : { AM: all.default?.AM };
   if (!settings) return [];
   return DELIVERY_SLOTS.flatMap(slot => {
     const rule = settings[slot];
