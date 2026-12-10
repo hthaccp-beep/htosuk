@@ -1,4 +1,5 @@
 import {orderReference} from '../shared/order-reference.ts';
+import {withDeliverySlot} from './deliveryScheduler.ts';
 
 import type { OrderRecord, Branch, Product } from '../types.ts';
 import { getCaseUnitLabel, getPackUnitLabel } from '../types.ts';
@@ -32,7 +33,7 @@ export const generateWhatsAppLink = (
 ): string => {
   const dateStr = new Date(order.createdAt).toLocaleDateString('en-GB');
   const timeStr = new Date(order.createdAt).toLocaleTimeString('en-GB', {hour: '2-digit', minute:'2-digit'});
-  const deliveryStr = order.deliveryDate ? new Date(order.deliveryDate).toLocaleDateString('en-GB') : 'ASAP';
+  const deliveryStr = order.deliveryDate ? withDeliverySlot(new Date(order.deliveryDate).toLocaleDateString('en-GB'), order.deliverySlot, true) : 'ASAP';
   
   let text = `*NEW ORDER: ${branch.name}*\n`;
   text += `_Date: ${dateStr} ${timeStr}_\n`;

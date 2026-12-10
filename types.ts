@@ -71,6 +71,11 @@ export interface Branch {
   closedDates?: string[];
 }
 
+export type DeliverySlot = 'AM' | 'PM';
+/** One delivery time: orders close at `cutoff` (HH:mm, London time) `daysBefore` days before delivery (0 = same day). */
+export interface DeliverySlotRule { enabled: boolean; cutoff: string; daysBefore: number; }
+export type DeliverySlotSettings = Partial<Record<DeliverySlot, DeliverySlotRule>>;
+
 export interface Supplier {
   displayOrder?: number;
   minimumOrderAmount?: number; // GBP excluding VAT; default for all ordering branches.
@@ -81,6 +86,8 @@ export interface Supplier {
   active: boolean;
   deliveryRules: Record<string, number[]>; // branchId -> [0,1,2...] days of week
   deliverySchedules: Record<string, string>; // 'default' | branchId -> text
+  /** Delivery times with their own order cut-offs (owner, 10 Dec 2026). 'default' | branchId; a branch entry replaces the default. Missing = the older single cut-off read from the delivery instructions text. */
+  deliverySlots?: Record<string, DeliverySlotSettings>;
   // New Fields
   contactName?: string;
   contactPhone?: string;
@@ -331,6 +338,8 @@ export interface OrderRecord {
   departmentId?: string;
   departmentNameSnapshot?: string;
   createdAt: string; // ISO
+  /** AM or PM delivery, when the supplier has delivery times set. */
+  deliverySlot?: DeliverySlot;
   deliveryDate?: string; // YYYY-MM-DD
   items: OrderItem[];
   manualItems: ManualOrderItem[];

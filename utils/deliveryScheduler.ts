@@ -9,7 +9,7 @@
  * - Validation of requested delivery dates to prevent placing orders for invalid or missed dates.
  */
 
-import type { Supplier } from '../types.ts';
+import type { DeliverySlot, DeliverySlotRule, DeliverySlotSettings, Supplier } from '../types.ts';
 
 export const UK_BANK_HOLIDAYS = new Set([
   // 2025
@@ -326,8 +326,11 @@ export function validateDeliveryDate(
   deliveryDateStr: string,
   supplier?: Supplier | null,
   branchId?: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  slot?: DeliverySlot | null
 ): ValidationResult {
+  // Suppliers with AM/PM delivery times use their own cut-offs; others keep the older single cut-off below.
+  if (resolveDeliverySlots(supplier, branchId).length) return validateSlotDelivery(deliveryDateStr, supplier!, branchId, now, slot);
   if (!deliveryDateStr) {
     return { valid: false, error: 'Delivery date is required.' };
   }
@@ -403,3 +406,181 @@ export function validateDeliveryDate(
 
   return { valid: true };
 }
+
+// ---------------------------------------------------------------------------
+// AM / PM delivery times with their own cut-offs (owner, 10 Dec 2026)
+// ---------------------------------------------------------------------------
+
+export const DELIVERY_SLOTS: DeliverySlot[] = ['AM', 'PM'];
+export const deliverySlotNames: Record<DeliverySlot, string> = { AM: 'Morning (AM)', PM: 'Afternoon (PM)' };
+
+export interface ResolvedDeliverySlot extends DeliverySlotRule { slot: DeliverySlot; }
+
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export const isDeliverySlot = (value: unknown): value is DeliverySlot => value === 'AM' || value === 'PM';
+const minutesOf = (time: string) => { const m = TIME.exec(time); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+
+/** The branch's own delivery times when it has them, otherwise the supplier default. Only switched-on, complete slots count. */
+export function resolveDeliverySlots(supplier?: Supplier | null, branchId?: string): ResolvedDeliverySlot[] {
+  const all = supplier?.deliverySlots;
+  if (!all) return [];
+  const settings = (branchId && all[branchId]) || all.default;
+  if (!settings) return [];
+  return DELIVERY_SLOTS.flatMap(slot => {
+    const rule = settings[slot];
+    if (!rule?.enabled || minutesOf(rule.cutoff) == null) return [];
+    const daysBefore = Math.max(0, Math.min(6, Math.floor(Number(rule.daysBefore) || 0)));
+    return [{ slot, enabled: true, cutoff: rule.cutoff, daysBefore }];
+  });
+}
+
+const addDays = (dateStr: string, days: number) => {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+const dayName = (dateStr: string) => new Date(`${dateStr}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** When ordering closes for this delivery: a London date and HH:mm. */
+export function slotDeadline(deliveryDateStr: string, rule: Pick<DeliverySlotRule, 'cutoff' | 'daysBefore'>) {
+  return { date: addDays(deliveryDateStr, -rule.daysBefore), time: rule.cutoff };
+}
+
+/** Minutes until a London date/time, negative once it has passed. */
+function minutesUntil(deadline: { date: string; time: string }, now: Date) {
+  const london = getLondonDateTime(now);
+  const [y, m, d] = deadline.date.split('-').map(Number);
+  const days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(london.year, london.month - 1, london.day)) / 86400000);
+  return days * 1440 + (minutesOf(deadline.time) ?? 0) - (london.hour * 60 + london.minute);
+}
+
+/** Describes when a slot closes, in plain words: "11:00 the same day", "23:59 the day before". */
+export function describeSlotCutoff(rule: Pick<DeliverySlotRule, 'cutoff' | 'daysBefore'>) {
+  const when = rule.daysBefore === 0 ? 'the same day' : rule.daysBefore === 1 ? 'the day before' : `${rule.daysBefore} days before`;
+  return `${rule.cutoff} ${when}`;
+}
+
+/** What HTOS will actually use for this supplier and branch, in one line (shown under the settings). */
+export function describeDeliveryRules(supplier?: Supplier | null, branchId?: string) {
+  const slots = resolveDeliverySlots(supplier, branchId);
+  if (slots.length) return slots.map(s => `${deliverySlotNames[s.slot]} delivery: order by ${describeSlotCutoff(s)}`).join(' · ');
+  const legacy = resolveSupplierSchedule(supplier, branchId);
+  return `One delivery time: order by ${formatCutoffTime(legacy.cutoffHour, legacy.cutoffMinute)} for delivery ${legacy.leadDays === 1 ? 'the next day' : `${legacy.leadDays} days later`}. Same-day delivery is not offered.`;
+}
+
+function calendarCheck(deliveryDateStr: string, supplier: Supplier, branchId: string | undefined, now: Date): ValidationResult & { diffDays?: number } {
+  if (!deliveryDateStr) return { valid: false, error: 'Delivery date is required.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(deliveryDateStr)) return { valid: false, error: 'Invalid delivery date format (expected YYYY-MM-DD).' };
+  const [y, m, d] = deliveryDateStr.split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1, d));
+  if (target.toISOString().slice(0, 10) !== deliveryDateStr) return { valid: false, error: 'Choose a valid calendar date.' };
+  const london = getLondonDateTime(now);
+  const diffDays = Math.round((target.getTime() - Date.UTC(london.year, london.month - 1, london.day)) / 86400000);
+  if (diffDays < 0) return { valid: false, error: 'Delivery date cannot be in the past.' };
+  if (diffDays > 7) return { valid: false, error: 'Delivery must be within the next 7 days. Please choose a date no more than one week ahead.' };
+  if (UK_BANK_HOLIDAYS.has(deliveryDateStr)) return { valid: false, error: `Selected date (${deliveryDateStr}) is a UK Bank Holiday / Supplier Blackout Date. Deliveries are closed.` };
+  const allowed = resolveSupplierSchedule(supplier, branchId).allowedDeliveryDays;
+  const dow = target.getUTCDay();
+  if (!allowed.includes(dow)) {
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    return { valid: false, error: `${supplier.name || 'Supplier'} does not deliver on ${names[dow]}s. Allowed delivery days: ${allowed.map(n => names[n]).join(', ')}.` };
+  }
+  return { valid: true, diffDays };
+}
+
+/** The AM/PM times still open for a delivery date (empty when the date itself is not allowed). */
+export function openDeliverySlots(deliveryDateStr: string, supplier?: Supplier | null, branchId?: string, now: Date = new Date()): ResolvedDeliverySlot[] {
+  if (!supplier) return [];
+  if (!calendarCheck(deliveryDateStr, supplier, branchId, now).valid) return [];
+  return resolveDeliverySlots(supplier, branchId).filter(rule => minutesUntil(slotDeadline(deliveryDateStr, rule), now) > 0);
+}
+
+function validateSlotDelivery(deliveryDateStr: string, supplier: Supplier, branchId: string | undefined, now: Date, slot?: DeliverySlot | null): ValidationResult {
+  const calendar = calendarCheck(deliveryDateStr, supplier, branchId, now);
+  if (!calendar.valid) return { valid: false, error: calendar.error };
+  const slots = resolveDeliverySlots(supplier, branchId);
+  const open = slots.filter(rule => minutesUntil(slotDeadline(deliveryDateStr, rule), now) > 0);
+  const next = nextDeliveryOption(supplier, branchId, now);
+  const nextText = next ? ` The earliest you can order now is ${next.label}.` : '';
+  if (slot) {
+    const rule = slots.find(r => r.slot === slot);
+    if (!rule) return { valid: false, error: `${supplier.name || 'This supplier'} has no ${deliverySlotNames[slot]} delivery. Choose another delivery time.` };
+    if (!open.includes(rule)) {
+      const deadline = slotDeadline(deliveryDateStr, rule);
+      return { valid: false, error: `Ordering for ${deliverySlotNames[slot]} delivery on ${dayName(deliveryDateStr)} closed at ${deadline.time} on ${dayName(deadline.date)}.${nextText}` };
+    }
+    return { valid: true };
+  }
+  if (!open.length) return { valid: false, error: `Ordering for delivery on ${dayName(deliveryDateStr)} has closed.${nextText}` };
+  return { valid: true };
+}
+
+export interface DeliveryOption { date: string; slot?: DeliverySlot; label: string; deadline: { date: string; time: string }; minutesLeft: number; }
+
+/** Every delivery that can still be ordered in the next 7 days, soonest first. Older suppliers give one option per date with no slot. */
+export function deliveryOptions(supplier?: Supplier | null, branchId?: string, now: Date = new Date()): DeliveryOption[] {
+  if (!supplier) return [];
+  const london = getLondonDateTime(now);
+  const slots = resolveDeliverySlots(supplier, branchId);
+  const options: DeliveryOption[] = [];
+  for (let i = 0; i <= 7; i++) {
+    const date = addDays(london.dateStr, i);
+    const label = i === 0 ? `Today, ${dayName(date)}` : i === 1 ? `Tomorrow, ${dayName(date)}` : dayName(date);
+    if (slots.length) {
+      for (const rule of openDeliverySlots(date, supplier, branchId, now)) {
+        const deadline = slotDeadline(date, rule);
+        options.push({ date, slot: rule.slot, label: `${label} · ${deliverySlotNames[rule.slot]}`, deadline, minutesLeft: minutesUntil(deadline, now) });
+      }
+    } else if (validateDeliveryDate(date, supplier, branchId, now).valid) {
+      const legacy = resolveSupplierSchedule(supplier, branchId);
+      const deadline = { date: addDays(date, -legacy.leadDays), time: `${String(legacy.cutoffHour).padStart(2, '0')}:${String(legacy.cutoffMinute).padStart(2, '0')}` };
+      options.push({ date, label, deadline, minutesLeft: minutesUntil(deadline, now) });
+    }
+  }
+  return options;
+}
+
+export function nextDeliveryOption(supplier?: Supplier | null, branchId?: string, now: Date = new Date()) {
+  return deliveryOptions(supplier, branchId, now)[0] || null;
+}
+
+const duration = (minutes: number) => {
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? `${h}h ${m}m` : `${m}m`;
+};
+
+export interface CutoffCountdown { text: string; urgency: 'NORMAL' | 'APPROACHING' | 'URGENT' | 'PASSED'; minutesLeft: number; }
+
+/** Countdown for one chosen delivery, or for the soonest one when no date is chosen yet. */
+export function cutoffCountdown(supplier?: Supplier | null, branchId?: string, dateStr?: string, slot?: DeliverySlot | null, now: Date = new Date()): CutoffCountdown | null {
+  if (!supplier) return null;
+  const options = deliveryOptions(supplier, branchId, now);
+  const chosen = dateStr ? options.find(o => o.date === dateStr && (o.slot || null) === (slot || null)) : options[0];
+  if (!chosen) {
+    if (!dateStr) return null;
+    return { text: 'Ordering for this delivery has closed. Choose another delivery.', urgency: 'PASSED', minutesLeft: 0 };
+  }
+  const london = getLondonDateTime(now);
+  const at = chosen.deadline.date === london.dateStr ? `${chosen.deadline.time} today` : chosen.deadline.date === addDays(london.dateStr, 1) ? `${chosen.deadline.time} tomorrow` : `${chosen.deadline.time} on ${dayName(chosen.deadline.date)}`;
+  const what = dateStr ? 'this delivery' : chosen.label.charAt(0).toLowerCase() + chosen.label.slice(1);
+  const minutesLeft = Math.max(1, chosen.minutesLeft);
+  const urgency = minutesLeft <= 30 ? 'URGENT' : minutesLeft <= 120 ? 'APPROACHING' : 'NORMAL';
+  return { text: `Order within ${duration(minutesLeft)} for ${what} (cut-off ${at}).`, urgency, minutesLeft };
+}
+
+/** "10 Dec 2026 · PM" style text for emails, messages and lists. */
+export function withDeliverySlot(dateText: string, slot?: DeliverySlot | null, long = false) {
+  return isDeliverySlot(slot) ? `${dateText} · ${long ? deliverySlotNames[slot] : slot}` : dateText;
+}
+
+/** Reads "Morning ... 23:59" and "Afternoon ... 11:00" from a delivery note, so it can be turned into real cut-offs in one click. */
+export function slotsFromNote(note?: string): DeliverySlotSettings | null {
+  const time = (words: string) => new RegExp(`(?:${words})[^0-9]{0,30}([01]?\\d|2[0-3])[:.]([0-5]\\d)`, 'i').exec(note || '');
+  const am = time('morning|\\bam\\b'), pm = time('afternoon|\\bpm\\b');
+  if (!am && !pm) return null;
+  const hhmm = (m: RegExpExecArray) => `${m[1].padStart(2, '0')}:${m[2]}`;
+  return {
+    AM: am ? {enabled: true, cutoff: hhmm(am), daysBefore: 1} : {enabled: false, cutoff: '22:00', daysBefore: 1},
+    PM: pm ? {enabled: true, cutoff: hhmm(pm), daysBefore: 0} : {enabled: false, cutoff: '11:00', daysBefore: 0},
+  };
+}
+

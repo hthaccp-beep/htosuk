@@ -4,7 +4,7 @@ import {orderMinimum} from '../shared/order-minimum.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {hasBranchScope,hasSupplierScope} from '../shared/order-scope.ts';
 import {validateOrderLines} from '../shared/order-entry.ts';
-import {validateDeliveryDate} from '../utils/deliveryScheduler.ts';
+import {isDeliverySlot,openDeliverySlots,resolveDeliverySlots,validateDeliveryDate} from '../utils/deliveryScheduler.ts';
 import {isSupplierAvailableAtBranch} from '../utils/accessControl.ts';
 import {getCaseUnitLabel,getPackUnitLabel,isCaseQtyAllowed,isPackQtyAllowed} from '../types.ts';
 
@@ -47,7 +47,11 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     if(existing&&(existing._entryRevision||0)!==(body.expectedRevision||0)) throw new Error('This draft changed. Reopen it before saving.');
     if(branch?.active!==true || supplier.active!==true || !isSupplierAvailableAtBranch(supplier as any,input.branchId)) throw new Error('The branch or supplier is no longer available.');
     // An offline order is checked against the time it was confirmed on the phone, not the time it reached HTOS.
-    const delivery=validateDeliveryDate(input.deliveryDate,supplier as any,input.branchId,offline?new Date(offline.queuedAt):now);
+    const orderedAt=offline?new Date(offline.queuedAt):now;
+    // AM/PM delivery: keep a valid chosen time; an older app that sent none gets the first time still open for that date.
+    const slots=resolveDeliverySlots(supplier as any,input.branchId);
+    const deliverySlot=!slots.length?undefined:isDeliverySlot(input.deliverySlot)?input.deliverySlot:openDeliverySlots(input.deliveryDate,supplier as any,input.branchId,orderedAt)[0]?.slot;
+    const delivery=validateDeliveryDate(input.deliveryDate,supplier as any,input.branchId,orderedAt,deliverySlot);
     if(!delivery.valid) throw new Error(delivery.error);
     const ids=input.items.map((i:any)=>i.productId);
     if(ids.some((v:any)=>!id(v)) || new Set(ids).size!==ids.length || new Set(input.manualItems.map((m:any)=>m.id)).size!==input.manualItems.length) throw new Error('Invalid or duplicate order items.');
@@ -65,7 +69,7 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
       if(!id(m.id)||m.description.trim().length>200) throw new Error('Custom item names must be at most 200 characters.');
       return {id:m.id,description:m.description.trim(),caseQty:m.caseQty,packQty:m.packQty,pricingStatus:'UNPRICED'};
     });
-    const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
+    const order=JSON.parse(JSON.stringify({id:input.id,branchId:input.branchId,branchNameSnapshot:branch.name,supplierId:input.supplierId,supplierNameSnapshot:supplier.name,orderedByUserId:existing?.orderedByUserId||uid,orderedByNameSnapshot:existing?.orderedByNameSnapshot||user.displayName,createdAt:existing?.createdAt||now.toISOString(),deliveryDate:input.deliveryDate,deliverySlot,items,manualItems,comments:input.comments,emailTo:supplier.email||'',status:input.status,emailStatus:'SKIPPED',receivedStatus:'NEW',_entryRevision:(existing?._entryRevision||0)+1,_entryFingerprint:fingerprint,_entrySavedBy:uid}));
     order.minimumOrderCheck=orderMinimum(supplier,input.branchId,items,manualItems);
     if(offline){order.createdAt=offline.queuedAt;order.offlineDispatch=offline;}
     tx.set(ref,order);

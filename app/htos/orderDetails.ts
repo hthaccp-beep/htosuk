@@ -1,6 +1,6 @@
-import type {OrderItem, ManualOrderItem, Product} from '../../types';
+import type {OrderItem, ManualOrderItem, Product, DeliverySlot} from '../../types';
 
-export type OrderDetails = {branchId:string;supplierId:string;date:string};
+export type OrderDetails = {branchId:string;supplierId:string;date:string;slot?:DeliverySlot};
 
 // Only a confirmed change may alter the basket. Date-only edits keep every line.
 export function basketAfterDetailsChange(previous:OrderDetails,next:OrderDetails,items:OrderItem[],manual:ManualOrderItem[],products:Product[]){
