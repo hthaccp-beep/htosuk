@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
-import type {Branch, Supplier} from '../../types';
+import type {Branch, DeliverySlot, DeliverySlotSettings, Supplier} from '../../types';
+import {DELIVERY_SLOTS, deliverySlotNames, describeDeliveryRules, slotsFromNote} from '../../utils/deliveryScheduler';
 import './supplier-details.css';
 
 type Section = 'details' | 'ordering' | 'branches';
@@ -8,6 +9,28 @@ export type SupplierDetailsDraft = Omit<Supplier, 'minimumOrderAmount'> & {minim
 const sections: {id: Section; label: string}[] = [
   {id: 'details', label: 'Details'}, {id: 'ordering', label: 'Ordering'}, {id: 'branches', label: 'Branches'},
 ];
+
+const slotDefaults: Record<DeliverySlot, {cutoff: string; daysBefore: number}> = {AM: {cutoff: '22:00', daysBefore: 1}, PM: {cutoff: '11:00', daysBefore: 0}};
+
+/** AM and PM delivery times, each with its own order cut-off. */
+function DeliveryTimes({value, onChange, label}: {value: DeliverySlotSettings; onChange: (value: DeliverySlotSettings) => void; label: string}) {
+  return <div className="supplier-slots">
+    {DELIVERY_SLOTS.map(slot => {
+      const rule = value[slot] || {enabled: false, ...slotDefaults[slot]};
+      const set = (patch: Partial<typeof rule>) => onChange({...value, [slot]: {...rule, ...patch}});
+      return <div className="supplier-slot" key={slot}>
+        <label className="supplier-check"><input type="checkbox" aria-label={`${deliverySlotNames[slot]} delivery${label}`} checked={rule.enabled} onChange={e => set({enabled: e.target.checked})}/>{deliverySlotNames[slot]} delivery</label>
+        <div className="supplier-slot-rule" aria-disabled={!rule.enabled}>
+          <span>Order by</span>
+          <input type="time" aria-label={`${deliverySlotNames[slot]} cut-off time${label}`} required={rule.enabled} disabled={!rule.enabled} value={rule.cutoff} onChange={e => set({cutoff: e.target.value})}/>
+          <select aria-label={`${deliverySlotNames[slot]} cut-off day${label}`} disabled={!rule.enabled} value={rule.daysBefore} onChange={e => set({daysBefore: Number(e.target.value)})}>
+            <option value={0}>the same day</option><option value={1}>the day before</option><option value={2}>2 days before</option><option value={3}>3 days before</option>
+          </select>
+        </div>
+      </div>;
+    })}
+  </div>;
+}
 
 /** Presentation only: all edits remain in the parent's protected supplier draft. */
 export function SupplierDetailsFields({supplier, branches, onChange, disabled}: {
@@ -52,7 +75,14 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
         <div className="supplier-grid">
           <label>Account code<input aria-label="Global Account Code" value={supplier.globalAccountCode || ''} onChange={e => change({globalAccountCode: e.target.value})} placeholder="Optional"/></label>
           <label>Minimum order · £ excl. VAT<input aria-label="Default minimum order amount" type="number" min="0" max="1000000" step="0.01" value={supplier.minimumOrderAmount ?? 0} onChange={e => change({minimumOrderAmount: e.target.value === '' ? '' : Number(e.target.value)})}/><small>Blank or 0 means no minimum. Below-minimum orders can still be sent and are flagged in Order history.</small></label>
-          <label className="supplier-wide">Delivery instructions<input aria-label="Default Schedule" value={supplier.deliverySchedules?.default || ''} onChange={e => change({deliverySchedules: {...supplier.deliverySchedules, default: e.target.value}})} placeholder="e.g. Order by 10 pm for next-day delivery"/><small>Set delivery-day restrictions under Branches.</small></label>
+          <label className="supplier-wide">Delivery instructions<input aria-label="Default Schedule" value={supplier.deliverySchedules?.default || ''} onChange={e => change({deliverySchedules: {...supplier.deliverySchedules, default: e.target.value}})} placeholder="e.g. Order by 10 pm for next-day delivery"/><small>{Object.values(supplier.deliverySlots?.default || {}).some(rule => rule?.enabled) ? 'A note shown to staff when they order. The cut-offs come from Delivery times below.' : 'A note shown to staff when they order. Set delivery-day restrictions under Branches.'}</small></label>
+          <div className="supplier-wide supplier-delivery-times">
+            <strong>Delivery times and cut-offs</strong>
+            <small>Switch on each delivery the supplier offers. Staff can only choose a delivery before its cut-off. Leave both off to keep one next-day delivery.</small>
+            <DeliveryTimes label="" value={supplier.deliverySlots?.default || {}} onChange={value => change({deliverySlots: {...supplier.deliverySlots, default: value}})}/>
+            {(() => { const found = slotsFromNote(supplier.deliverySchedules?.default); return found && !supplier.deliverySlots?.default ? <button type="button" className="h-button secondary supplier-use-note" onClick={() => change({deliverySlots: {...supplier.deliverySlots, default: found}})}>Use the times in the note above</button> : null; })()}
+            <p className="supplier-reads-as" role="status"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier)}</p>
+          </div>
           <label>Send orders by<select aria-label="Preferred Method" value={supplier.preferredMethod || 'EMAIL'} onChange={e => change({preferredMethod: e.target.value as Supplier['preferredMethod']})}><option value="EMAIL">Email only</option><option value="WHATSAPP">WhatsApp only</option><option value="BOTH">Email and WhatsApp</option></select></label>
           {(supplier.preferredMethod === 'WHATSAPP' || supplier.preferredMethod === 'BOTH') && <label>WhatsApp number<input aria-label="WhatsApp Number (Required)" type="tel" required value={supplier.mobileNumber || ''} onChange={e => change({mobileNumber: e.target.value})}/><small>Required for WhatsApp orders.</small></label>}
           <label className="supplier-wide">Supplier type<select aria-label="Internal supplying branch" value={supplier.linkedBranchId || ''} onChange={e => change({linkedBranchId: e.target.value})}><option value="">External supplier</option>{branches.filter(b => b.actsAsSupplier).map(b => <option key={b.id} value={b.id}>Internal — {b.name}</option>)}</select></label>
@@ -70,7 +100,8 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
             const amount = supplier.branchMinimumOrderAmounts?.[branch.id];
             const schedule = supplier.deliverySchedules?.[branch.id];
             const days = supplier.deliveryRules?.[branch.id] || [];
-            const custom = !!code || amount !== undefined || !!schedule || days.length > 0;
+            const branchSlots = supplier.deliverySlots?.[branch.id];
+            const custom = !!code || amount !== undefined || !!schedule || days.length > 0 || !!branchSlots;
             return <div className="supplier-branch-row" key={branch.id}>
               {!allBranches && <label className="supplier-branch-access"><input type="checkbox" aria-label={`Allow orders from ${branch.name}`} checked={included} onChange={e => {
                 const ids = supplier.availableBranchIds || [];
@@ -94,6 +125,15 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
                     if (next.length) rules[branch.id] = next; else delete rules[branch.id];
                     change({deliveryRules: rules});
                   }}/>{label}</label>)}</div><small>No days ticked means no weekday restriction.</small></fieldset>
+                  <div className="supplier-delivery-times">
+                    <label className="supplier-check"><input type="checkbox" aria-label={`Different delivery times for ${branch.name}`} checked={!!branchSlots} onChange={e => {
+                      const all = {...supplier.deliverySlots};
+                      if (e.target.checked) all[branch.id] = JSON.parse(JSON.stringify(all.default || {AM: {enabled: false, ...slotDefaults.AM}, PM: {enabled: false, ...slotDefaults.PM}})); else delete all[branch.id];
+                      change({deliverySlots: all});
+                    }}/>Different delivery times for this branch</label>
+                    {branchSlots && <DeliveryTimes label={` for ${branch.name}`} value={branchSlots} onChange={value => change({deliverySlots: {...supplier.deliverySlots, [branch.id]: value}})}/>}
+                    <p className="supplier-reads-as"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier, branch.id)}</p>
+                  </div>
                 </div>
               </details>
             </div>;

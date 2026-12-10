@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import {ArrowRight,Search} from 'lucide-react';
 import {useAppStore} from '../../store';
 import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
+import {withDeliverySlot} from '../../utils/deliveryScheduler';
 import {kitchenQueue,ks,type KitchenSetupData} from './kitchenApi';
 import {AWAITING_HACCP,FORM_GROUPS,emptySchedule,OTHER_FORMS,scorePercent,type FormGroup,type Checklist,type DayScore,type Equipment,type KitchenRecord,type Session} from '../../shared/kitchen-safety';
 import {WORKBOOK_TEMPLATES,checklistForTemplate,templateFitsChecklist,templatesNotAdded,type WorkbookTemplate} from '../../shared/kitchen-templates';
@@ -198,7 +199,7 @@ export function KitchenDeliveries({branchId}:{branchId:string}){
   <Panel title={picked?picked.name:'Deliveries'} subtitle={picked?'Pick the delivery you are checking.':'Pick the supplier, then probe chilled, frozen and fish items and note the batch, use-by, packaging and your decision.'}
    action={picked&&<Button variant="secondary" onClick={()=>setSupplierId('')}>All suppliers</Button>}>
    {!suppliers.length?<Empty title="No suppliers yet">Suppliers are added in HTOS Orders settings.</Empty>
-    :picked?<ul className="ks-rows ks-pad-x">{picked.orders.map(o=><FormRow key={o.id} title={o.deliveryDate?'Delivery '+day(o.deliveryDate):'Ordered '+day(o.createdAt.slice(0,10))} detail={`Ordered in HTOS · ${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}
+    :picked?<ul className="ks-rows ks-pad-x">{picked.orders.map(o=><FormRow key={o.id} title={o.deliveryDate?'Delivery '+withDeliverySlot(day(o.deliveryDate),o.deliverySlot):'Ordered '+day(o.createdAt.slice(0,10))} detail={`Ordered in HTOS · ${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={()=>setOpenId(o.id)}/>)}
       <FormRow title="Delivery not ordered in HTOS" detail="Phoned in, bought in or a standing order. Type each item as you check it." action="Record delivery" onOpen={()=>setUnplanned(true)}/></ul>
     :<div className="lf-tiles lf-pad">{suppliers.map(x=><div key={x.id} className="lf-tile"><button type="button" className="lf-tile-main" onClick={()=>setSupplierId(x.id)}><span className="lf-icon" aria-hidden="true">🚚</span><span>{x.name}<small>{x.dueToday?'Due today · ':''}{x.orders.length?`${x.orders.length} HTOS ${x.orders.length===1?'order':'orders'} this week`:'No HTOS order this week'}</small></span></button></div>)}</div>}
   </Panel>

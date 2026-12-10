@@ -43,3 +43,19 @@
  .h-order-details-dialog .h-dialog-foot {display:flex;flex-direction:column-reverse}
  .h-order-details-dialog .h-dialog-foot .h-button {width:100%;flex:none;font-size:12px}
 }
+/* AM / PM delivery times and the cut-off countdown (10 Dec 2026) */
+.h-delivery-slots {border:0;padding:0;margin:0 0 16px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.h-delivery-slots legend {font-size:13px;font-weight:600;margin-bottom:6px;padding:0}
+.h-delivery-slots label {display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;background:#fff;min-height:46px}
+.h-delivery-slots label:has(input:checked) {border-color:var(--forest);box-shadow:inset 0 0 0 1px var(--forest);background:var(--ht-leaf)}
+.h-delivery-slots label.closed {opacity:.55;cursor:not-allowed}
+.h-delivery-slots input {margin-top:3px;width:18px;height:18px;flex:none}
+.h-delivery-slots strong {display:block;font-size:14px}
+.h-delivery-slots small {display:block;font-size:12px;color:var(--muted)}
+.h-cutoff-countdown {font-size:13px;line-height:1.5;margin:0 0 12px;padding:8px 12px;border-radius:6px;background:var(--ht-leaf);border-left:3px solid var(--green)}
+.h-cutoff-countdown.approaching {background:#fff6e0;border-left-color:#c98a00}
+.h-cutoff-countdown.urgent,.h-cutoff-countdown.passed {background:#fdecea;border-left-color:#b3261e;font-weight:600}
+@media (max-width:480px) {.h-delivery-slots {grid-template-columns:1fr}}
+.h-order-details-bar small.h-cutoff-inline {margin:4px 0 0;font-size:11px}
+.h-order-details-bar small.h-cutoff-inline.approaching {color:#8a5d00;font-weight:600}
+.h-order-details-bar small.h-cutoff-inline.urgent,.h-order-details-bar small.h-cutoff-inline.passed {color:#b3261e;font-weight:600}

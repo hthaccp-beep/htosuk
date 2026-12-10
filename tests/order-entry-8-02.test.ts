@@ -117,3 +117,17 @@ test('server accepts 20 per field and rejects 21 for catalogue and custom lines 
   }
  }
 });
+test('AM/PM delivery: server saves the chosen time, picks one for older apps and refuses a closed time',async()=>{
+ const slots={default:{AM:{enabled:true,cutoff:'23:59',daysBefore:1},PM:{enabled:true,cutoff:'11:00',daysBefore:0}}};
+ const morning=new Date('2026-10-12T09:00:00Z');// 10:00 London, Monday
+ const today={...order,deliveryDate:'2026-10-12',createdAt:morning.toISOString()};
+ let db=database({'suppliers/supplier':{...supplier,deliverySlots:slots}});
+ assert.equal((await saveOrderEntry(db,'user',{mode:'create',order:{...today,deliverySlot:'PM'}},morning)).order.deliverySlot,'PM');
+ db=database({'suppliers/supplier':{...supplier,deliverySlots:slots}});
+ assert.equal((await saveOrderEntry(db,'user',{mode:'create',order:today},morning)).order.deliverySlot,'PM');
+ db=database({'suppliers/supplier':{...supplier,deliverySlots:slots}});
+ await assert.rejects(saveOrderEntry(db,'user',{mode:'create',order:{...today,deliverySlot:'PM'}},new Date('2026-10-12T10:00:00Z')),/closed at 11:00/);
+ assert.equal(db.writes,0);
+ db=database();
+ assert.equal((await saveOrderEntry(db,'user',{mode:'create',order:{...order,deliverySlot:'PM'}},now)).order.deliverySlot,undefined);
+});
