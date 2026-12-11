@@ -78,6 +78,7 @@ export function withoutTicks<T extends ModuleUser>(user: T): T {
   delete copy.workspaces;
   return copy;
 }
+/** 9.84: a person with the HACCP tick keeps what that tick gives (before, the tick was dropped here and only the role counted, so the probe step vanished). */
 export function deliveryTemperatureUser<T extends ModuleUser>(user: T): T {
-  return moduleOpen(user, 'orders') ? withoutTicks(user) : user;
+  return moduleOpen(user, 'orders') && !moduleOpen(user, 'kitchen') ? withoutTicks(user) : user;
 }
