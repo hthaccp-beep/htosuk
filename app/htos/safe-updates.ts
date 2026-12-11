@@ -1,4 +1,7 @@
-export type UpdateState = {available: boolean; checking: boolean; applying: boolean; preparing?: boolean; reloading?: boolean; blocked?: boolean; deferred: boolean; message: string; forced?: boolean; countdown?: number};
+import {mustUpdate} from '../../shared/app-release';
+export type UpdateState = {available: boolean; checking: boolean; applying: boolean; preparing?: boolean; reloading?: boolean; blocked?: boolean; deferred: boolean; message: string; forced?: boolean; countdown?: number;
+  /** This version is older than the release's "minimum": HTOS must update before work carries on. */
+  required?: boolean};
 type Channel = {postMessage(data: unknown): void; addEventListener(type: 'message', fn: (event: MessageEvent) => void): void; removeEventListener(type: 'message', fn: (event: MessageEvent) => void): void; close?(): void};
 type Options = {
   loadedVersion: string;
@@ -11,6 +14,10 @@ type Options = {
   pending?: () => number;
   /** Lets a forced reload skip "Leave site?" prompts. */
   forceReload?: (active: boolean) => void;
+  /** True on screens where a waiting update may be forced after a warning (HTOS Orders screens). */
+  canForce?: () => boolean;
+  /** Tests only: shorter FORCE_AFTER / FORCE_SECONDS. */
+  forceAfter?: number; forceSeconds?: number;
   /** Talks to the other HTOS tabs and installed-app windows on this device. */
   channel?: () => Channel | null;
 };
@@ -21,6 +28,10 @@ export const FORCE_SECONDS = 30;
 const HELLO_WAIT = 700;
 const PENDING_GRACE = 20_000;
 const FOLLOW_TIMEOUT = 25_000;
+/** A minimised or background window checks for a new release this often. */
+const HIDDEN_CHECK_INTERVAL = 5 * 60_000;
+/** On Orders screens an update that is ready is forced this long after it arrived, after a FORCE_SECONDS warning. */
+export const FORCE_AFTER = 2 * 60_000;
 const defaultChannel = (): Channel | null => typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('htos-update');
 const windows = (count: number) => count === 1 ? '1 other HTOS window' : `${count} other HTOS windows`;
 
@@ -34,6 +45,10 @@ export function startSafeUpdates(options: Options) {
   let confirmAfterDownload = false;
   const versions = new WeakMap<ServiceWorker, string>();
   let latestVersion = '';
+  let minimum = '';
+  let requiredAttemptAfter = 0, requiredSince = 0;
+  /** Forced update of this window (Orders screens): when the warning ends, and whether it is running. */
+  let availableSince = 0, selfForceUntil = 0, forcing = false, forcingSince = 0;
   let versionRequest: AbortController | undefined;
   const tabId = crypto.randomUUID();
   let channel: Channel | null = null;
@@ -53,6 +68,9 @@ export function startSafeUpdates(options: Options) {
       const response = await fetch('/app-version.json', {cache: 'no-store', credentials: 'same-origin', signal: abort.signal});
       const value = response.ok ? await response.json() : null;
       if (!value || typeof value.version !== 'string' || !value.version.trim() || value.version.length > 64) throw new Error('invalid release');
+      minimum = typeof value.minimum === 'string' && value.minimum.length <= 64 ? value.minimum : '';
+      const required = mustUpdate(options.loadedVersion, minimum);
+      if (required !== !!state.required) { requiredSince = required ? Date.now() : 0; publish({required, ...(required ? {deferred: false} : {})}); }
       return value.version as string;
     } finally { clearTimeout(timer); if (versionRequest === abort) versionRequest = undefined; }
   };
@@ -114,6 +132,7 @@ export function startSafeUpdates(options: Options) {
   };
   const thaw = (message: string, quiet = false) => {
     clearTimeout(timeout); applyingWorker = null; options.freeze(false); options.forceReload?.(false);
+    forcing = false; selfForceUntil = 0;
     cancelRound();
     attemptAfter = Date.now() + 60_000;
     publish({applying: false, preparing: false, reloading: false, forced: false, countdown: undefined, ...(quiet ? {message: '', blocked: false} : {blocked: true, message})});
@@ -218,7 +237,7 @@ export function startSafeUpdates(options: Options) {
       if (manual) { manualRequested = true; publish({deferred: false, message: 'Checking for updates…'}); }
       return;
     }
-    if (!manual && Date.now() - lastCheck < CHECK_INTERVAL) return;
+    if (!manual && !state.required && Date.now() - lastCheck < CHECK_INTERVAL) return;
     if (manual) publish({deferred: false});
     lastCheck = Date.now();
     if (!navigator.onLine) { publish({message: 'You’re offline. Updates will be checked after reconnecting.'}); return; }
@@ -248,6 +267,12 @@ export function startSafeUpdates(options: Options) {
       publish({message: 'Updates could not be checked. Keep working and try again when connected.'});
     } finally { manualRequested = false; publish({checking: false}); }
   };
+  /** What stops an update now. A must-update release only waits (up to 20 s) for saves still running. */
+  const currentHold = () => {
+    if (!state.required && !forcing) return options.hold();
+    const pendingNow = options.pending?.() || 0;
+    return pendingNow && Date.now() < (forcing ? forcingSince : requiredSince) + PENDING_GRACE ? 'Finishing the action that is being saved, then updating…' : '';
+  };
   const apply = async (manual = true) => {
     // Pressing Update now during a countdown from another window: go straight away.
     if (countdownRound) { follow(countdownRound); return; }
@@ -258,7 +283,7 @@ export function startSafeUpdates(options: Options) {
     await discover();
     if (!state.available && !stopped) { confirmCurrent(); return; }
     if (stopped || state.applying || !state.available || !registration?.waiting) return;
-    const hold = options.hold();
+    const hold = currentHold();
     if (hold) { publish({blocked: true, message: hold}); return; }
     if (!navigator.onLine) { publish({message: 'Reconnect before updating. Your work is unchanged.'}); return; }
     const waiting = registration.waiting;
@@ -274,8 +299,9 @@ export function startSafeUpdates(options: Options) {
         await discover();
         return;
       }
-      const currentHold = options.hold();
-      if (currentHold || registration.waiting !== waiting) { thaw(currentHold || 'The update changed. Please check again.'); return; }
+      const heldNow = currentHold();
+      if (heldNow || registration.waiting !== waiting) { thaw(heldNow || 'The update changed. Please check again.'); return; }
+      if (state.required || forcing) options.forceReload?.(true);
       token = crypto.randomUUID(); applyingWorker = waiting;
       publish({message: manual ? 'Updating every open HTOS window…' : 'Checking other HTOS windows…'});
       const others = await askOthers(manual);
@@ -302,8 +328,8 @@ export function startSafeUpdates(options: Options) {
       return;
     }
     if (!applyingWorker || stopped) { void discover(); return; }
-    // An unexpected newly started operation must never be interrupted.
-    const hold = options.hold();
+    // An unexpected newly started operation must never be interrupted (unless this version must update).
+    const hold = currentHold();
     if (hold) { thaw(hold); return; }
     clearTimeout(timeout); applyingWorker = null;
     try { sessionStorage.setItem(UPDATE_RECEIPT, JSON.stringify({version: latestVersion, at: Date.now()})); } catch { /* Optional success receipt only. */ }
@@ -317,10 +343,43 @@ export function startSafeUpdates(options: Options) {
     if (state.applying) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     lastActivity = Date.now();
   };
-  const visible = () => { if (document.visibilityState === 'visible') { lastActivity = Date.now(); void check(); } };
+  /** Nobody is looking at a minimised or background window: update it as soon as it is safe. */
+  const quietUpdate = () => {
+    if (navigator.onLine && state.available && !state.applying && !state.checking && !state.preparing && !countdownRound && !following && Date.now() >= attemptAfter && !options.hold()) void apply(false);
+  };
+  const visible = () => {
+    if (document.visibilityState === 'visible') { lastActivity = Date.now(); void check(); }
+    else quietUpdate();
+  };
   const online = () => { lastCheck = 0; void check(); };
+  const startForcing = () => { selfForceUntil = 0; forcing = true; forcingSince = Date.now(); void apply(true); };
+  /** Orders screens: an update waiting longer than FORCE_AFTER gets a short warning, then goes through. */
+  const forceWhenDue = () => {
+    if (!state.available) { availableSince = 0; selfForceUntil = 0; return false; }
+    if (!availableSince) availableSince = Date.now();
+    if (state.applying || state.preparing || state.checking || countdownRound || following || forcing || !navigator.onLine) return !!selfForceUntil;
+    if (!selfForceUntil) {
+      if (Date.now() - availableSince < (options.forceAfter ?? FORCE_AFTER) || !(options.canForce?.() ?? false)) return false;
+      selfForceUntil = Date.now() + (options.forceSeconds ?? FORCE_SECONDS) * 1000;
+    }
+    const left = Math.max(0, Math.ceil((selfForceUntil - Date.now()) / 1000));
+    if (left > 0) publish({forced: true, countdown: left, deferred: false, message: `HTOS will update in ${left} seconds. Save what you are doing now. Your basket is kept.`});
+    else startForcing();
+    return true;
+  };
   const tick = setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
+    if (!state.required && forceWhenDue()) return;
+    if (state.required) {
+      // Must update: check often, and update as soon as the new version has downloaded.
+      if (Date.now() - lastCheck >= 15_000) void check();
+      if (navigator.onLine && state.available && !state.applying && !state.checking && !state.preparing && Date.now() >= requiredAttemptAfter) { requiredAttemptAfter = Date.now() + 5000; void apply(true); }
+      return;
+    }
+    if (document.visibilityState !== 'visible') {
+      if (Date.now() - lastCheck >= HIDDEN_CHECK_INTERVAL) void check();
+      quietUpdate();
+      return;
+    }
     if (state.deferred && Date.now() >= laterUntil) publish({deferred: false, message: ''});
     if (Date.now() - lastCheck >= CHECK_INTERVAL) void check();
     const idleFor = options.signedIn() ? 60_000 : 10_000;
@@ -333,8 +392,11 @@ export function startSafeUpdates(options: Options) {
   navigator.serviceWorker?.addEventListener('controllerchange', controller);
   void check();
   return {
-    check: () => check(true), apply: (manual = true) => apply(manual),
-    later: () => { if(state.applying || state.preparing || countdownRound)return; laterUntil = Date.now() + 15 * 60_000; publish({deferred: true, message: ''}); },
+    check: () => check(true),
+    apply: (manual = true) => { if (selfForceUntil) { startForcing(); return Promise.resolve(); } return apply(manual); },
+    /** The server refused a save because this version is too old: re-read the release now. */
+    required: () => { lastCheck = 0; void check(); },
+    later: () => { if(state.required || selfForceUntil || forcing || state.applying || state.preparing || countdownRound)return; laterUntil = Date.now() + 15 * 60_000; publish({deferred: true, message: ''}); },
     stop: () => {
       cancelRound(); stopCountdown(); clearTimeout(followTimeout);
       channel?.removeEventListener('message', onChannel); try { channel?.close?.(); } catch { /* Already closed. */ }

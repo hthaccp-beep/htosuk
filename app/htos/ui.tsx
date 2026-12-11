@@ -27,8 +27,8 @@ export const total = (order: OrderRecord) => calculateOrderTotals(order.items, o
 export const shortId = orderReference;
 export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 // Loading something changes nothing, so it must not make other screens re-read their lists.
-const READ_ONLY_ACTION=/^(status|preview|audit|backup|data-read|database-usage|order-email-preview|case-preview|restore-preview|catalog-preview)$|-(get|list|status|preview|summaries|versions|reviews|comments|notes|options|approvals|bootstrap|products|dashboard|today|impact|read-status)$/;
-export const isReadOnlyAction=(action?:string)=>!!action&&READ_ONLY_ACTION.test(action);
+import {isReadOnlyAction} from '../../shared/read-only-actions';
+export {isReadOnlyAction};
 export async function api(path: string, body: unknown, options:{notifyChange?:boolean;signal?:AbortSignal}={}) {
   const action=(body as {action?:string}|null)?.action;
   const quota=useDatabaseStatus.getState().quotaMessage;

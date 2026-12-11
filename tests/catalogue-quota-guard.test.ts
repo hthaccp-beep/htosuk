@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
+import * as readOnlyActions from '../shared/read-only-actions.ts';
 
 test('after quota detection, catalogue actions stop locally without token or API requests',async()=>{
  let tokens=0,requests=0;const state={quotaMessage:'Database quota reached'};
- const modules:any={'../../shared/read-tally':{tally:()=>{}},
+ const modules:any={'../../shared/read-tally':{tally:()=>{}},'../../shared/read-only-actions':readOnlyActions,
   '../../shared/order-reference.ts':{},'../../shared/database-errors':{},'../../shared/api-response':{readApiResponse:async()=>({ok:true})},
   '../../hooks/databaseStatus':{useDatabaseStatus:{getState:()=>state},reportDatabaseError:()=>{}},
   '../../shared/pending-work':{beginPendingWork:()=>()=>{}},

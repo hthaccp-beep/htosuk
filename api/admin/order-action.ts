@@ -6,12 +6,14 @@ import { validateOrderUpdate,OrderAuthorizationError,checkUserActionPermission }
 import {hasBranchScope,hasSupplierScope} from '../../shared/order-scope.ts';
 import {createAuditLogEntry} from '../../server/audit-log-service.ts';
 import type { OrderRecord } from '../../types.ts';
+import {refuseOutdatedClient} from '../../server/client-version.ts';
 type OrderActionServices=Pick<ReturnType<typeof getAdmin>,'auth'|'db'>;
 // Services are injectable so offline tests can drive the real handler with an in-memory Firestore stand-in.
 export function createOrderActionHandler(getServices:()=>OrderActionServices=getAdmin){
  return async function handler(req:VercelRequest,res:VercelResponse){
   res.setHeader('Cache-Control','no-store');
   if(req.method!=='POST')return res.status(405).json({error:'POST required.'});
+  if(refuseOutdatedClient(req,res))return;
   if(typeof req.headers.authorization!=='string'||!req.headers.authorization.startsWith('Bearer '))return res.status(401).json({error:'Sign in again.'});
   const body=req.body;
   if(!body||!['cancel','archive','restore'].includes(body.action)||typeof body.orderId!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(body.orderId)||Object.keys(body).some(k=>!['action','orderId'].includes(k)))return res.status(400).json({error:'Choose a valid order action.'});

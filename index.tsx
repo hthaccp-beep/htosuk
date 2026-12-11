@@ -4,8 +4,11 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { configurationError } from './firebase-config';
 import { AppRecovery } from './components/AppRecovery';
+import { installVersionedFetch } from './shared/version-fetch';
+import release from './app-version.json';
 
 installForceReloadBypass(window);
+installVersionedFetch(window, release.version);
 cleanReloadMarker(window.location, window.history);
 const App = lazy(() => import('./app/htos/HtosApp'));
 const rootElement = document.getElementById('root');

@@ -9,7 +9,7 @@ const until = async (condition: () => boolean) => {
 };
 
 /** Two HTOS windows on one device: one service worker, one message bus between windows. */
-async function device(run: (env: any) => Promise<void>) {
+async function device(run: (env: any) => Promise<void>, release: Record<string, string> = {version: '8.61'}, extra: Record<string, unknown> = {}) {
   const originals = new Map(['navigator', 'document', 'window', 'fetch', 'sessionStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   const sw = new EventTarget(), doc = new EventTarget(), win = new EventTarget();
   const activations: any[] = [];
@@ -25,7 +25,7 @@ async function device(run: (env: any) => Promise<void>) {
   Object.defineProperty(globalThis, 'document', {configurable: true, value: doc});
   Object.defineProperty(globalThis, 'window', {configurable: true, value: win});
   Object.defineProperty(globalThis, 'sessionStorage', {configurable: true, value: {getItem: (k: string) => storage.get(k) || null, setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k)}});
-  Object.defineProperty(globalThis, 'fetch', {configurable: true, value: async () => ({ok: true, json: async () => ({version: '8.61'})})});
+  Object.defineProperty(globalThis, 'fetch', {configurable: true, value: async () => ({ok: true, json: async () => release})});
   const bus = new Set<{fns: Set<(event: MessageEvent) => void>}>();
   const posted: any[] = [];
   const open = () => {
@@ -41,7 +41,7 @@ async function device(run: (env: any) => Promise<void>) {
   const windows: any[] = [];
   const make = (name: string) => {
     const w: any = {name, hold: '', pending: 0, frozen: false, forced: false, reloads: 0, state: undefined as UpdateState | undefined};
-    w.controller = startSafeUpdates({loadedVersion: '8.60', hold: () => w.hold, pending: () => w.pending, signedIn: () => true, channel: open,
+    w.controller = startSafeUpdates({loadedVersion: '8.60', hold: () => w.hold, pending: () => w.pending, signedIn: () => true, channel: open, canForce: () => w.canForce ?? false, ...extra,
       changed: next => { w.state = next; }, freeze: value => { w.frozen = value; }, forceReload: value => { w.forced = value; }, reload: () => { w.reloads++; }});
     windows.push(w);
     return w;
@@ -49,7 +49,7 @@ async function device(run: (env: any) => Promise<void>) {
   try {
     const a = make('browser tab'), b = make('installed app');
     await until(() => !a.state?.checking && !b.state?.checking && !!a.state?.available);
-    await run({a, b, sw, activations, posted, takeOver: () => { registration.waiting = null; sw.dispatchEvent(new Event('controllerchange')); }});
+    await run({a, b, sw, doc, activations, posted, takeOver: () => { registration.waiting = null; sw.dispatchEvent(new Event('controllerchange')); }});
   } finally {
     for (const w of windows) w.controller.stop();
     for (const [key, descriptor] of originals) {
@@ -138,4 +138,85 @@ test('if the update fails, the other window is unlocked again with its work unto
     await flush();
     assert.equal(a.frozen, false); assert.equal(b.frozen, false); assert.equal(b.forced, false); assert.equal(b.state.applying, false);
   });
+});
+
+test('9.81: a minimised or background window updates by itself when nothing is unsaved', async () => {
+  await device(async ({a, doc, activations}) => {
+    Object.assign(doc, {visibilityState: 'hidden'});
+    doc.dispatchEvent(new Event('visibilitychange'));
+    // Both test windows share one document here, so both may ask; the service worker activates once.
+    await until(() => activations.length >= 1);
+    assert.ok(activations.every((item: any) => item.force === false), 'a quiet update never forces other windows');
+    assert.equal(a.state.blocked, false);
+  });
+});
+
+test('9.81: a minimised window with unsaved work waits instead of updating', async () => {
+  await device(async ({a, doc, activations}) => {
+    a.hold = 'Save or finish what you were doing on this screen, then update. Your basket is kept.';
+    Object.assign(doc, {visibilityState: 'hidden'});
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await new Promise(resolve => setTimeout(resolve, 900));
+    assert.equal(activations.length, 0);
+  });
+});
+
+test('9.81: a must-update release blocks the old version and updates even with typing on screen', async () => {
+  await device(async ({a, activations, takeOver}) => {
+    assert.equal(a.state.required, true);
+    a.controller.later();
+    assert.equal(a.state.deferred, false, 'Later is not offered for a must-update release');
+    a.hold = 'Finish and close the open form or dialogue before updating.';
+    await a.controller.apply();
+    assert.equal(activations.length, 1);
+    assert.equal(a.forced, true, 'no "Leave site?" prompt stops a must-update reload');
+    takeOver();
+    assert.equal(a.reloads, 1);
+  }, {version: '8.61', minimum: '8.61'});
+});
+
+test('9.81: a must-update release still waits for a save that is running', async () => {
+  await device(async ({a, activations}) => {
+    a.pending = 1;
+    await a.controller.apply();
+    assert.equal(activations.length, 0);
+    assert.match(a.state.message, /Finishing the action/);
+  }, {version: '8.61', minimum: '8.61'});
+});
+
+test('9.81: without a minimum nobody is blocked', async () => {
+  await device(async ({a, b}) => {
+    assert.ok(!a.state.required); assert.ok(!b.state.required);
+  });
+});
+
+test('9.81: on an Orders screen a waiting update is forced after a short warning, even with unsaved work', async () => {
+  await device(async ({a, b, activations, takeOver}) => {
+    a.canForce = true;
+    a.hold = 'Save or finish what you were doing on this screen, then update. Your basket is kept.';
+    await until(() => a.state?.countdown != null);
+    assert.equal(a.state.forced, true); assert.match(a.state.message, /will update in \d+ seconds/);
+    a.controller.later(); assert.equal(a.state.deferred, false, 'no Later during the warning');
+    await until(() => activations.length >= 1);
+    assert.ok(activations.some((item: any) => item.force === true));
+    takeOver();
+    assert.equal(a.reloads, 1); assert.equal(b.reloads, 1);
+  }, {version: '8.61'}, {forceAfter: 0, forceSeconds: 1});
+});
+
+test('9.81: HACCP and other screens are never forced by the timer', async () => {
+  await device(async ({a, activations}) => {
+    a.hold = 'Save your work, then return to Overview to update safely.';
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    assert.equal(activations.length, 0); assert.equal(a.state.countdown, undefined);
+  }, {version: '8.61'}, {forceAfter: 0, forceSeconds: 1});
+});
+
+test('9.81: a forced update still lets a running save finish first', async () => {
+  await device(async ({a, b, activations}) => {
+    a.canForce = true; a.pending = 1; a.hold = 'An action is still processing.';
+    b.hold = 'busy';
+    await until(() => /Finishing the action/.test(a.state?.message || ''));
+    assert.equal(activations.length, 0);
+  }, {version: '8.61'}, {forceAfter: 0, forceSeconds: 1});
 });

@@ -6,8 +6,10 @@ import {executePriceChangeOperation,PriceOperationError,parseStrictPrice,type Au
 import {adminAuth,adminDb} from '../firebase-admin.ts';
 import {checkUserActionPermission} from '../../server/order-authorization.ts';
 import {hasSupplierScope} from '../../shared/order-scope.ts';
+import {refuseOutdatedClient} from '../../server/client-version.ts';
 export async function priceChangeApiHandler(req:Request,res:Response):Promise<void>{
  res.setHeader('Cache-Control','no-store');if(req.method!=='POST'){res.status(405).json({error:'POST required.'});return;}
+ if(refuseOutdatedClient(req as any,res as any))return;
  const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];if(!token){res.status(401).json({error:'Please sign in.'});return;}
  let uid:string;try{uid=(await adminAuth.verifyIdToken(token,true)).uid;}catch{res.status(401).json({error:'Please sign in again.'});return;}
  const body=req.body;
