@@ -19,6 +19,8 @@ export interface StaffScanHandle {
  finish:()=>Promise<boolean>;
  /** The scanned PDF whose reading sections are saved, ready for the AI after Submit. */
  readyForReading:()=>string|null;
+ /** The report removed this document (Remove/Replace): drop its saved message so it is not read. */
+ forget:(documentId:string)=>void;
 }
 interface Page {key:string;file:File;photo:PreparedPhoto|null}
 const kb=(n:number)=>n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/1024).toFixed(1)+' MB';
@@ -84,6 +86,7 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  useImperativeHandle(ref,()=>({
   finish:async()=>{if(running.current&&!await running.current)return false;return pagesRef.current.length?run():true;},
   readyForReading:()=>savedRef.current?.prepared?savedRef.current.documentId:null,
+  forget:(documentId:string)=>{if(savedRef.current?.documentId===documentId){savedRef.current=null;setSaved(null);}if(!running.current)setMessage('');},
  }),[]);
 
  const locked=disabled||busy;

@@ -1,7 +1,7 @@
 import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
 import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forgetSupplierMatch,rememberConfirmedPack,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
-import {canApproveInvoiceCredits,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
+import {canApproveInvoiceCredits,documentRemoveReasons,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {cleanTypedName} from '../shared/order-people.ts';
 
@@ -28,6 +28,7 @@ const notOwnWork=(user:any,doneBy:string|undefined,what:string)=>{if(doneBy&&don
 export function isInvoiceAccounts(user:any,roles:any){return canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
 export function assertInvoiceScanAccess(user:any,roles:any,record:InvoiceCase,documentId:string){
  const accounts=isInvoiceAccounts(user,roles);assertInvoiceAccess(user,roles,record,accounts);
+ if(record.documents.find(d=>d.id===documentId)?.removed)throw new InvoiceCaseError('This document was removed. Use the new upload instead.');
  // 9.85: staff may also prepare an invoice or delivery note they uploaded themselves before submitting,
  // so the scan's reading sections upload in the background while they finish the report.
  const ownUnsubmitted=!record.receipt.submittedAt&&record.documents.some(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind)&&d.uploadedBy===(user.id||user.uid));
@@ -65,7 +66,9 @@ export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):Rec
 export type CaseCommand={kind:string;requestId:string;expectedVersion:number;[key:string]:any};
 export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user:any,roles:any,at:string):InvoiceCase {
  const staff=['save-receipt','submit-receipt'].includes(command.kind);
- if(approvalCommands.includes(command.kind))assertApproverAccess(user,roles,current);else assertInvoiceAccess(user,roles,current,!staff);
+ // Removing a wrong upload: staff before they submit, Accounts after (11 Dec 2026).
+ const removing=command.kind==='remove-document',accountsUser=isInvoiceAccounts(user,roles);
+ if(approvalCommands.includes(command.kind))assertApproverAccess(user,roles,current);else assertInvoiceAccess(user,roles,current,removing?accountsUser:!staff);
  if(!/^[a-zA-Z0-9_-]{8,100}$/.test(command.requestId||''))fail('A unique request ID is required.');
  if(current.requests.includes(command.requestId))return current;
  if(command.expectedVersion!==current.version)throw new InvoiceCaseError('This record changed. Reload it before saving; your edits are still on screen.',409);
@@ -80,7 +83,31 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
    r.lines=r.lines.map(l=>({...l,received:l.ordered-r.receipt.issues.filter(i=>i.lineId===l.id&&['MISSING','OUT_OF_STOCK'].includes(i.kind)).reduce((s,i)=>s+(i.quantity||0),0)}));
    // Missing quantities are staff declarations; uploaded document values stay unknown until reviewed.
    r.status='REVIEW';r.extraction={state:'NEEDS_REVIEW',warnings:['Accounts must compare the original invoice with the order and delivery report, including received-without-issues deliveries.']};
+   if(r.returnedToBranch){detail='Branch submitted again after Accounts sent it back: '+r.returnedToBranch.note;delete r.returnedToBranch;}
   }
+ }else if(removing){
+  const doc=r.documents.find(d=>d.id===c.documentId);
+  if(!doc||doc.removed||doc.kind==='CREDIT')fail('Choose a document to remove.');
+  if(!accountsUser&&!['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(doc.kind))fail('Ask Accounts to remove this document.');
+  if(!(c.reason in documentRemoveReasons))fail('Choose why you are removing it.');
+  const note=text(c.note,300);if(c.reason==='OTHER'&&!note)fail('Add a short reason.');
+  if(r.receipt.submittedAt&&!accountsUser)fail('Your report is with Accounts. Ask Accounts to remove it, or to send the report back to you.');
+  if(r.claim&&doc.id===r.invoiceDocumentId)fail('A claim was prepared from this invoice. Send the claim back before removing the invoice.');
+  doc.removed={at,by,...(user.displayName?{byName:String(user.displayName).slice(0,80)}:{}),reason:c.reason,...(note?{note}:{})};
+  r.receipt.documentIds=r.receipt.documentIds.filter(id=>id!==doc.id);
+  r.receipt.issues=r.receipt.issues.map(i=>({...i,documentIds:i.documentIds.filter(id=>id!==doc.id)}));
+  if(r.receipt.submittedAt&&!r.receipt.documentIds.length)r.receipt.readable=false;
+  if(r.invoiceDocumentId===doc.id)r.invoiceDocumentId='';
+  // Anything the AI read from the removed document is cleared, so the new upload is read instead.
+  if((r.extraction.draft as any)?.documentId===doc.id){const {draft:_old,...rest}=r.extraction;r.extraction={...rest,state:r.receipt.submittedAt?'NEEDS_REVIEW':'IDLE',warnings:['The document read before was removed. The new upload will be read instead.']};}
+  detail=`Removed "${doc.name}": ${documentRemoveReasons[c.reason as keyof typeof documentRemoveReasons]}${note?' · '+note:''}`;
+ }else if(c.kind==='ask-branch'){
+  if(!r.receipt.submittedAt)fail('The branch has not submitted its report yet.');
+  if(r.claim)fail('A claim has been prepared. Send it back before asking the branch.');
+  const note=required(c.note,'what the branch should do');if(note.length>500)fail('Keep the note under 500 characters.');
+  r.returnedToBranch={at,by,...(user.displayName?{byName:String(user.displayName).slice(0,80)}:{}),note};
+  delete r.receipt.submittedAt;delete r.receipt.submittedBy;r.receipt.readable=false;r.status='DRAFT';
+  detail='Accounts sent the report back to the branch: '+note;
  }else if(c.kind==='use-extraction'){
   if(!r.receipt.submittedAt)fail('The staff delivery report has not been submitted.');
   Object.assign(r,useInvoiceExtractionFigures(r));detail='Accounts copied unambiguous AI draft figures into blank fields; human checks and approval remain required.';
@@ -174,4 +201,4 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
 }
 
 /** Keep Accounts figures out of staff responses, including those with no price access. */
-export function staffCase(record:InvoiceCase){return {laterDeliveryIds:record.laterDeliveryIds,laterReceipts:record.laterReceipts?.map(({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})=>({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})),id:record.id,version:record.version,branchId:record.branchId,branchName:record.branchName,supplierId:record.supplierId,supplierName:record.supplierName,status:record.status,orderIds:record.orderIds,receipt:record.receipt,documents:record.documents.filter(d=>d.kind!=='CREDIT'),lines:record.lines.map(({id,orderId,productId,name,code,unit,ordered,received})=>({id,orderId,productId,name,code,unit,ordered,received}))};}
+export function staffCase(record:InvoiceCase){return {...(record.returnedToBranch?{returnedToBranch:record.returnedToBranch}:{}),laterDeliveryIds:record.laterDeliveryIds,laterReceipts:record.laterReceipts?.map(({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})=>({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})),id:record.id,version:record.version,branchId:record.branchId,branchName:record.branchName,supplierId:record.supplierId,supplierName:record.supplierName,status:record.status,orderIds:record.orderIds,receipt:record.receipt,documents:record.documents.filter(d=>d.kind!=='CREDIT'),lines:record.lines.map(({id,orderId,productId,name,code,unit,ordered,received})=>({id,orderId,productId,name,code,unit,ordered,received}))};}

@@ -17,7 +17,7 @@ export function InvoiceReadingPanel({record,busy,dirty,locked,preview,run,act,on
  const [edits,setEdits]=useState<Record<string,boolean>>({}),[photoDirty,setPhotoDirty]=useState(false),[refresh,setRefresh]=useState(0),editing=Object.values(edits).some(Boolean);
  const onEditing=useCallback((id:string,value:boolean)=>setEdits(old=>old[id]===value?old:{...old,[id]:value}),[]);
  useEffect(()=>{onDirty(editing||photoDirty);return()=>onDirty(false);},[editing,photoDirty,onDirty]);
- const documents=record.documents.filter(d=>['INVOICE','DELIVERY'].includes(d.kind));
+ const documents=record.documents.filter(d=>!d.removed&&['INVOICE','DELIVERY'].includes(d.kind));
  const [documentId,setDocument]=useState(draft?.documentId||documents[0]?.id||''),[state,setState]=useState<{state:string;canRead:boolean;canRecover:boolean;enabled:boolean;completed?:number;total?:number;prepared?:boolean;canPrepare?:boolean;preparationRequired?:boolean}|null>(null),[error,setError]=useState('');
  useEffect(()=>{if(!documentId||!documents.some(d=>d.id===documentId)){const fallback=draft?.documentId||documents[0]?.id||'';if(fallback!==documentId)setDocument(fallback);}},[record.id,record.documents.length,draft?.documentId,documentId,documents]);
  useEffect(()=>{let active=true;setState(null);setError('');if(documentId)request({action:'invoice-case-reading-status',caseId:record.id,documentId}).then(s=>{if(active)setState(s);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[request,record.id,record.version,documentId,refresh]);
