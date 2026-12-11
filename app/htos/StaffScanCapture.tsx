@@ -1,0 +1,116 @@
+import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
+import {Camera,Upload,Plus} from 'lucide-react';
+import {Button} from './ui';
+import {InvoicePhotoPreparation} from './InvoicePhotoPreparation';
+import type {PreparedPhoto} from './photoPreparation';
+import {needsPhotoShrink,shrinkPhotoForUpload} from './photoShrink';
+import {buildScanUpload} from './scanPdf';
+import {filePayload} from './InvoiceCaseCommon';
+import {useCheckWorkflow} from './CheckWorkflow';
+import {uploadInvoicePreparation} from '../../shared/invoice-preparation';
+import {validateInvoiceUploadFile} from '../../shared/invoice-upload-preview';
+import {scanPdfLimits} from '../../shared/scan-pdf';
+import type {InvoiceCase} from '../../shared/invoice-case';
+
+/** What the report needs to know about the scan. */
+export interface ScanState {busy:boolean;pending:boolean;message:string;error:string}
+export interface StaffScanHandle {
+ /** Saves pages not saved yet and waits for every upload. Returns false if something failed. */
+ finish:()=>Promise<boolean>;
+ /** The scanned PDF whose reading sections are saved, ready for the AI after Submit. */
+ readyForReading:()=>string|null;
+}
+interface Page {key:string;file:File;photo:PreparedPhoto|null}
+const kb=(n:number)=>n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/1024).toFixed(1)+' MB';
+
+/**
+ * Staff scan (9.85, owner 11 Dec 2026): photos become clean scanned pages straight away (edges found,
+ * straightened, shadows removed), more pages can be added, and the pages are saved as one small greyscale PDF.
+ * Uploading runs in the background while staff fill in the rest of the report.
+ * Reuses InvoicePhotoPreparation (crop and clean-up) and the existing upload and preparation commands.
+ */
+export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kind:'INVOICE'|'DELIVERY';label:string;disabled?:boolean;onRecord:(record:InvoiceCase)=>void;onDocument:(documentId:string)=>void;onState:(state:ScanState)=>void}>(function StaffScanCapture({record,kind,label,disabled=false,onRecord,onDocument,onState},ref){
+ const request=useCheckWorkflow();
+ const [pages,setPages]=useState<Page[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[opening,setOpening]=useState(false);
+ const [saved,setSaved]=useState<{documentId:string;pages:number;bytes:number;prepared:boolean}|null>(null);
+ const savedRef=useRef<typeof saved>(null);
+ const camera=useRef<HTMLInputElement>(null),picker=useRef<HTMLInputElement>(null),version=useRef(record.version),running=useRef<Promise<boolean>|null>(null),pagesRef=useRef(pages);
+ version.current=Math.max(version.current,record.version);pagesRef.current=pages;
+ const pending=pages.length>0;
+ useEffect(()=>{onState({busy:busy||opening,pending,message,error});},[busy,opening,pending,message,error,onState]);
+
+ const addPhoto=async(picked:File)=>{
+  setError('');
+  if(pagesRef.current.length>=scanPdfLimits.pages){setError(`Up to ${scanPdfLimits.pages} pages in one document. Save these pages first.`);return;}
+  let file=picked;
+  if(needsPhotoShrink(picked)){setOpening(true);try{file=await shrinkPhotoForUpload(picked);}catch(e){setError((e as Error).message);return;}finally{setOpening(false);}}
+  setSaved(null);savedRef.current=null;setPages(old=>[...old,{key:crypto.randomUUID(),file,photo:null}]);
+ };
+ /** One request at a time, always with the newest record version. */
+ const send=async(body:any)=>{const result=await request({caseId:record.id,...body});if(result?.record){version.current=result.record.version;onRecord(result.record);}return result;};
+ const upload=async(file:File,docKind:string)=>{validateInvoiceUploadFile(file,docKind==='ORIGINAL');const r=await send({action:'invoice-case-upload',expectedVersion:version.current,kind:docKind,...await filePayload(file)});if(!r?.documentId)throw new Error('The upload was not confirmed. Press Try again.');return r.documentId as string;};
+ const addPdf=async(file:File)=>{
+  setError('');setBusy(true);setMessage('Uploading '+file.name+'…');
+  try{const id=await upload(file,kind);onDocument(id);setMessage(`Saved ${file.name} (${kb(file.size)}). Accounts will read this PDF.`);}
+  catch(e){setError((e as Error).message);setMessage('');}
+  finally{setBusy(false);}
+ };
+ const save=async():Promise<boolean>=>{
+  const current=pagesRef.current;
+  if(!current.length)return true;
+  if(current.some(p=>!p.photo)){setError('Wait for every page to finish scanning, then try again.');return false;}
+  setBusy(true);setError('');
+  try{
+   setMessage('Making the PDF…');
+   const name=`${kind==='INVOICE'?'Invoice':'Delivery note'} ${new Date().toLocaleDateString('en-GB').replace(/\//g,'-')}`;
+   const scan=await buildScanUpload(current.map(p=>p.photo!),name);
+   setMessage(`Uploading the scanned PDF (${current.length} ${current.length===1?'page':'pages'}, ${kb(scan.pdf.size)})… you can carry on below.`);
+   const documentId=await upload(scan.pdf,kind);onDocument(documentId);
+   // Small colour copies for disputes, then the AI's reading sections. Both are optional extras:
+   // the PDF above is already saved for Accounts.
+   for(const [i,copy] of scan.colourCopies.entries()){setMessage(`Saving the colour copy of page ${i+1}…`);await upload(copy,'ORIGINAL');}
+   let prepared=false;
+   try{
+    await uploadInvoicePreparation(send,{caseId:record.id,documentId,expectedVersion:version.current},scan.plan,(done,total)=>setMessage(`Getting the scan ready for the AI: ${done} of ${total}…`));
+    prepared=true;
+   }catch{/* Accounts can still read the saved PDF themselves. */}
+   const done={documentId,pages:current.length,bytes:scan.pdf.size,prepared};savedRef.current=done;setSaved(done);setPages([]);pagesRef.current=[];
+   setMessage(`Saved: ${current.length} ${current.length===1?'page':'pages'} as one PDF (${kb(scan.pdf.size)}).${prepared?' The AI will read it after you submit.':' Accounts will start the AI reading.'}`);
+   return true;
+  }catch(e){setError((e as Error).message+' Your pages are still here. Press Try again.');setMessage('');return false;}
+  finally{setBusy(false);}
+ };
+ const run=()=>{if(!running.current)running.current=save().finally(()=>{running.current=null;});return running.current;};
+ useImperativeHandle(ref,()=>({
+  finish:async()=>{if(running.current&&!await running.current)return false;return pagesRef.current.length?run():true;},
+  readyForReading:()=>savedRef.current?.prepared?savedRef.current.documentId:null,
+ }),[]);
+
+ const locked=disabled||busy;
+ return <div className="ic-scan-capture">
+  <div className="h-field ic-upload-pick" role="group" aria-label={label}>
+   <span>{label}</span>
+   <div className="ic-upload-buttons">
+    <Button type="button" variant={pages.length?'secondary':''} disabled={locked||opening} onClick={()=>camera.current?.click()}>{pages.length?<><Plus size={17} aria-hidden="true"/> Add page</>:<><Camera size={17} aria-hidden="true"/> Take photo</>}</Button>
+    {!pages.length&&<Button type="button" variant="secondary" disabled={locked||opening} onClick={()=>picker.current?.click()}><Upload size={17} aria-hidden="true"/> Upload file</Button>}
+   </div>
+   <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-hidden="true" tabIndex={-1} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void addPhoto(f);}}/>
+   <input ref={picker} type="file" accept="image/*,application/pdf" hidden aria-label={label+': choose a file'} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.type==='application/pdf')void addPdf(f);else void addPhoto(f);}}/>
+   <small>{pages.length?'Each page is cropped, straightened and cleaned up automatically. Add every page, then press Save pages.':'Take a photo of each page. HTOS turns it into a clean scan and saves all pages as one small PDF.'}</small>
+  </div>
+  {opening&&<p role="status" className="ic-step-note">Opening photo…</p>}
+  {pages.map((p,i)=><div key={p.key} className="ic-staff-scan ic-scan-page">
+   <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={locked} title={`Page ${i+1}`}
+    intro="Scanned automatically. Drag the corners under Adjust photo only if part of the page is cut off."
+    onPrepared={photo=>setPages(old=>old.map(x=>x.key===p.key?{...x,photo}:x))}/>
+   <div className="ic-row"><Button variant="quiet" disabled={locked} onClick={()=>setPages(old=>old.filter(x=>x.key!==p.key))}>Remove page {i+1}</Button></div>
+  </div>)}
+  {pages.length>0&&<div className="ic-scan-actions">
+   <Button disabled={locked||pages.some(p=>!p.photo)} busy={busy} onClick={()=>void run()}>{error?'Try again':`Save ${pages.length} ${pages.length===1?'page':'pages'}`}</Button>
+   <Button variant="secondary" disabled={locked||opening} onClick={()=>camera.current?.click()}><Plus size={17} aria-hidden="true"/> Add page</Button>
+   {pages.some(p=>!p.photo)&&<small>Scanning…</small>}
+  </div>}
+  {error&&<p role="alert" className="h-notice error">{error}</p>}
+  {message&&<p role="status" className={busy?'ic-step-note':'h-notice'}>{busy&&'⏳ '}{message}</p>}
+ </div>;
+});

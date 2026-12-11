@@ -28,7 +28,10 @@ const notOwnWork=(user:any,doneBy:string|undefined,what:string)=>{if(doneBy&&don
 export function isInvoiceAccounts(user:any,roles:any){return canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
 export function assertInvoiceScanAccess(user:any,roles:any,record:InvoiceCase,documentId:string){
  const accounts=isInvoiceAccounts(user,roles);assertInvoiceAccess(user,roles,record,accounts);
- if(!accounts&&!record.receipt.documentIds.includes(documentId))throw new InvoiceCaseError('Only documents in your delivery report can be scanned.',403);
+ // 9.85: staff may also prepare an invoice or delivery note they uploaded themselves before submitting,
+ // so the scan's reading sections upload in the background while they finish the report.
+ const ownUnsubmitted=!record.receipt.submittedAt&&record.documents.some(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind)&&d.uploadedBy===(user.id||user.uid));
+ if(!accounts&&!record.receipt.documentIds.includes(documentId)&&!ownUnsubmitted)throw new InvoiceCaseError('Only documents in your delivery report can be scanned.',403);
  return accounts;
 }
 export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):ReceiptReport {

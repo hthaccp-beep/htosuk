@@ -257,6 +257,8 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
     cases.set(updated.id,updated);
     return {record:structuredClone(updated)};
    }
+   if(action==='invoice-case-read-background')return {queued:true};
+   if(action==='invoice-case-preparation-part')return {saved:true};
    if(action==='invoice-case-preparation-status'){
     return {prepared:true,canPrepare:false};
    }

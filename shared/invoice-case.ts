@@ -10,7 +10,8 @@ export type ReceiptStatus='RECEIVED'|'MISSING'|'DAMAGED'|'INCORRECT'|'OTHER'|'OU
 export const invoiceUploadLabel='Upload invoice / delivery note';
 export type ReturnOutcome='DRIVER'|'COLLECTION'|'KEPT';
 export type CaseStatus='DRAFT'|'CHECKING'|'REVIEW'|'HOLD'|'CLAIM_DRAFT'|'WAITING_CREDIT'|'CREDIT_REVIEW'|'CREDIT_APPROVED'|'APPROVED';
-export type DocumentKind='INVOICE'|'DELIVERY'|'EVIDENCE'|'CREDIT'|'LATER_INVOICE'|'LATER_DELIVERY';
+/** ORIGINAL (9.85): small colour copy of a scanned page's photo, kept as evidence next to the scanned PDF. */
+export type DocumentKind='INVOICE'|'DELIVERY'|'EVIDENCE'|'CREDIT'|'LATER_INVOICE'|'LATER_DELIVERY'|'ORIGINAL';
 export interface InvoiceDocument {id:string;kind:DocumentKind;name:string;mime:string;size:number;sha256:string;lineId?:string;uploadedAt:string;uploadedBy:string}
 export interface ReceiptIssue {id:string;kind:Exclude<ReceiptStatus,'RECEIVED'>;lineId?:string;quantity?:number;notes:string;actualItem?:string;outcome?:ReturnOutcome;documentIds:string[]}
 export interface ReceiptReport {statuses:ReceiptStatus[];issues:ReceiptIssue[];documentIds:string[];readable:boolean;notes:string;submittedAt?:string;submittedBy?:string;/** Name typed by whoever checked the delivery (owner, 10 Dec 2026). Required to submit, blank each time, internal only. */checkedByName?:string;version:number}
