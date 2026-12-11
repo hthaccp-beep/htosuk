@@ -1,6 +1,6 @@
 import type {Product} from '../types';
 import {productFields} from './product-workbench';
-export const productFieldLabels:Record<string,string>={name:'Product name',chineseName:'Chinese name',itemCode:'Supplier code',categoryId:'Category',packSize:'Pack size',casePrice:'Case price',packPrice:'Unit price',vatRate:'VAT rate',unitType:'Ordering units',caseUnitName:'Case label',packUnitName:'Unit label',active:'Active',allowedBranchIds:'Available branches',minParLevel:'Minimum stock',targetParLevel:'Target stock'};
+export const productFieldLabels:Record<string,string>={name:'Product name',chineseName:'Chinese name',itemCode:'Supplier code',categoryId:'Category',packSize:'Pack size',casePrice:'Case price',packPrice:'Unit price',vatRate:'VAT rate',unitType:'Ordering units',caseUnitName:'Case label',packUnitName:'Unit label',active:'Active',allowedBranchIds:'Available branches',minParLevel:'Minimum stock',targetParLevel:'Target stock',storage:'Storage'};
 export function changedProductFields(original:Product,values:Product){return productFields.filter(k=>JSON.stringify(original[k]??null)!==JSON.stringify(values[k]??null));}
 export function moveProductRow<T extends {id:string}>(rows:T[],id:string,position:number){
  if(!Number.isFinite(position))return rows;const index=rows.findIndex(r=>r.id===id);if(index<0)return rows;
@@ -14,7 +14,7 @@ export function productEditorErrors(product:Product){
  return errors;
 }
 
-export const bulkProductFields=['categoryId','casePrice','packPrice','vatRate','packSize','unitType','caseUnitName','packUnitName','active','minParLevel','targetParLevel'] as const;
+export const bulkProductFields=['categoryId','casePrice','packPrice','vatRate','packSize','unitType','caseUnitName','packUnitName','active','minParLevel','targetParLevel','storage'] as const;
 export function bulkProductValue(field:string,raw:string):string|number|boolean{
  if(!bulkProductFields.includes(field as any))throw new Error('Choose a supported field.');
  const value=raw.trim();
@@ -25,6 +25,7 @@ export function bulkProductValue(field:string,raw:string):string|number|boolean{
   return Number(value);
  }
  if(field==='active'){if(!['true','false'].includes(value))throw new Error('Choose Active or Inactive.');return value==='true';}
+ if(field==='storage'&&!['AMBIENT','CHILLED','FROZEN'].includes(value))throw new Error('Choose Chilled, Frozen or Ambient.');
  if(field==='unitType'&&!['DUAL','CASE_ONLY','PACK_ONLY'].includes(value))throw new Error('Choose valid ordering units.');
  return value;
 }

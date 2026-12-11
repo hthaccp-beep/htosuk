@@ -71,7 +71,7 @@ export function cleanTicks(value: unknown): ModuleId[] | null {
 }
 
 /** Staff with Orders ticked still record delivery temperatures inside Orders, even without HACCP ticked. */
-export const DELIVERY_TEMPERATURE_ACTIONS = ['ks-delivery-get', 'ks-delivery-record'];
+export const DELIVERY_TEMPERATURE_ACTIONS = ['ks-delivery-get', 'ks-delivery-record', 'ks-delivery-storage'];
 export function withoutTicks<T extends ModuleUser>(user: T): T {
   if (!tickedModules(user)) return user;
   const copy = {...user} as T & {workspaces?: unknown};

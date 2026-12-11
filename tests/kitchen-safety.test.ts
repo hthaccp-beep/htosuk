@@ -23,6 +23,7 @@ function fixture() {
     'users/orders':{role:'STAFF',active:true,branchIds:['b1']},
     'settings/role_permissions':{map:{}},
     'branches/b1':{name:'Test branch one',active:true},'branches/b2':{name:'Test branch two',active:true},
+    'products/p1':{name:'Test chicken',supplierId:'s1'},'products/p2':{name:'Test peas',supplierId:'s1'},'products/p3':{name:'Test rice',supplierId:'s1',storage:'AMBIENT'},
     'orders/o1':{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'},{productId:'p2',productNameSnapshot:'Test peas'}],manualItems:[{id:'m1',description:'Test manual item'}]},
     'suppliers/s1':{name:'Synthetic supplier',active:true},
     'orders/o2':{status:'PLACED',branchId:'b2',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'}],manualItems:[]},
@@ -45,7 +46,8 @@ function fixture() {
       if (!(ref instanceof Query)) return snapshot(ref.path);
       const paths = [...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op])=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
       return {docs:paths.map(snapshot),size:paths.length};
-    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false}),delete:(ref:any)=>writes.push({path:ref.path,value:undefined,create:false})});
+    },create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value,create:false}),
+      update:(ref:any,value:any)=>{if(!data.has(ref.path))throw new Error('No document to update');writes.push({path:ref.path,value:{...structuredClone(data.get(ref.path)),...value},create:false});},delete:(ref:any)=>writes.push({path:ref.path,value:undefined,create:false})});
     for (const w of writes) if (w.create && data.has(w.path)) throw new Error('Duplicate document');
     for (const w of writes) if (w.value===undefined) data.delete(w.path); else data.set(w.path,structuredClone(w.value));
     return result;
@@ -207,6 +209,15 @@ test('delivery temperatures: captured once against the order, names come from th
   const after = await f.run('cook',{action:'ks-delivery-get',orderId:'o1'});
   assert.equal(after.records.length,1);
   assert.deepEqual(after.storage,{p1:'CHILLED',p2:'FROZEN'});
+  assert.equal(f.data.get('products/p1').storage,'CHILLED');
+  // Staff can correct a remembered type, or say no probe is needed (kept on the product for later deliveries).
+  await assert.rejects(f.run('cook',{action:'ks-delivery-storage',orderId:'o1',lineId:'m1',storage:'AMBIENT'}),/not on the order/);
+  await assert.rejects(f.run('cook',{action:'ks-delivery-storage',orderId:'o1',lineId:'p1',storage:'WARM'}),/Choose Chilled/);
+  await f.run('cook',{action:'ks-delivery-storage',orderId:'o1',lineId:'p2',storage:'AMBIENT'});
+  await f.run('cook',{action:'ks-delivery-storage',orderId:'o1',lineId:'p1',storage:'FROZEN'});
+  assert.equal(f.data.get('products/p1').storage,'FROZEN');
+  assert.equal(f.data.get('products/p1').name,'Test chicken');
+  assert.deepEqual((await f.run('cook',{action:'ks-delivery-get',orderId:'o1'})).storage,{p1:'FROZEN',p2:'AMBIENT'});
   const day = await f.run('cook',{action:'ks-records',branchId:'b1',date:'2026-12-02'});
   assert.equal(day.records[0].type,'DELIVERY_TEMPERATURE');
 });
@@ -1246,4 +1257,17 @@ test('daily tasks group by department and category, with one status per group', 
   assert.equal(groups[1].label, 'Fridges, freezers and equipment');
   assert.equal(groupStatus(groups[1].tasks), 'OVERDUE');
   assert.equal(groupStatus([tasks[0]]), 'DONE');
+});
+
+test('product storage: a legacy remembered type is still read; products split into probe, not set and no probe', async () => {
+  const {deliveryProbeGroups} = await import('../shared/product-storage.ts');
+  const f = fixture();
+  f.data.set('ks_product_storage/p2',{storage:'FROZEN'});
+  f.data.set('orders/o3',{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken'},{productId:'p2',productNameSnapshot:'Test peas'},{productId:'p3',productNameSnapshot:'Test rice'}],manualItems:[]});
+  const got = await f.run('cook',{action:'ks-delivery-get',orderId:'o3'});
+  assert.deepEqual(got.storage,{p2:'FROZEN',p3:'AMBIENT'});
+  const groups = deliveryProbeGroups(got.lines,got.storage);
+  assert.deepEqual(groups.probe.map((l:any)=>l.lineId),['p2']);
+  assert.deepEqual(groups.notSet.map((l:any)=>l.lineId),['p1']);
+  assert.deepEqual(groups.other.map((l:any)=>l.lineId),['p3']);
 });

@@ -57,7 +57,10 @@ export function planProductChanges(user:any,roles:any,body:any,products:Product[
   for(const key of productFields){
    if(key==='casePrice'||key==='packPrice'||!Object.hasOwn(row.values,key))continue;
    let value=row.values[key];
-   if(['name','chineseName','itemCode','categoryId','packSize','caseUnitName','packUnitName','unitType'].includes(key)){
+   if(key==='storage'){
+    if(value===''||value==null){continue;}
+    if(!['AMBIENT','CHILLED','FROZEN'].includes(value))throw new Error(`Choose Chilled, Frozen or Ambient for ${old.name}.`);
+   }else if(['name','chineseName','itemCode','categoryId','packSize','caseUnitName','packUnitName','unitType'].includes(key)){
     if(typeof value!=='string'||value.length>300)throw new Error(`Invalid ${key} for ${old.name}.`);value=value.trim();
     if(key==='name'&&!value)throw new Error('Product names cannot be blank.');
     if(key==='categoryId'&&!categories.some(c=>c.id===value&&(!c.supplierId||c.supplierId===old.supplierId)))throw new Error('Choose a category belonging to this supplier.');

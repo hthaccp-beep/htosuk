@@ -142,6 +142,8 @@ export interface Product {
   // Par-Level Replenishment Fields
   minParLevel?: number;
   targetParLevel?: number;
+  // How it is stored: only chilled and frozen products get a delivery temperature check.
+  storage?: 'AMBIENT' | 'CHILLED' | 'FROZEN';
 }
 
 export function getCaseUnitLabel(product?: Partial<Product>): string {

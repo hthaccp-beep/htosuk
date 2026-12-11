@@ -89,3 +89,15 @@ test('owner and GM bulk prices are immediate with history; other editors\' price
  }
  assert.equal(p.casePrice,0);
 });
+test('storage (for the delivery temperature check) is a bulk field; the fingerprint is unchanged until storage is set',()=>{
+ assert.equal(bulkProductValue('storage','AMBIENT'),'AMBIENT');
+ assert.throws(()=>bulkProductValue('storage','WARM'),/Chilled, Frozen or Ambient/);
+ const before=productFingerprint(p);
+ assert.equal(productFingerprint({...p,storage:undefined}),before);
+ assert.notEqual(productFingerprint({...p,storage:'FROZEN'}),before);
+ const owner={id:'u',active:true,role:'CREATOR'};
+ const body=(storage:any)=>({supplierId:'s',requestId:'r',rows:[{id:p.id,expected:before,values:{storage}}]});
+ assert.equal(planProductChanges(owner,{},body('FROZEN'),[p],categories,branches.map(b=>b.id)).updates[0].changes.storage,'FROZEN');
+ assert.equal(planProductChanges(owner,{},body(''),[p],categories,branches.map(b=>b.id)).updates.length,0);
+ assert.throws(()=>planProductChanges(owner,{},body('WARM'),[p],categories,branches.map(b=>b.id)),/Chilled, Frozen or Ambient/);
+});
