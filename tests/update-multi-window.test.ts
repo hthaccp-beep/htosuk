@@ -204,7 +204,7 @@ test('9.81: on an Orders screen a waiting update is forced after a short warning
   }, {version: '8.61'}, {forceAfter: 0, forceSeconds: 1});
 });
 
-test('9.81: HACCP and other screens are never forced by the timer', async () => {
+test('9.82: Menu, Settings and unknown screens are never forced by the timer', async () => {
   await device(async ({a, activations}) => {
     a.hold = 'Save your work, then return to Overview to update safely.';
     await new Promise(resolve => setTimeout(resolve, 2500));

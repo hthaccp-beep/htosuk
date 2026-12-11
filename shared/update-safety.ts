@@ -30,8 +30,10 @@ const LANDING = ['/', '/overview', '/orders', '/deliveries', '/reports'];
  * these screens always paused updates, so staff signed out to get the update.
  */
 export const ORDERS_WORK_SCREENS = ['/new-order', '/checks', '/checklists', '/stock', '/catalogue-prices'];
-const ORDERS_SCREENS = [...LANDING, ...ORDERS_WORK_SCREENS];
-/** HTOS Orders screens, where a waiting update is forced after a short warning (HACCP and Menu are not). */
+/** HTOS HACCP (9.82): same rules. Cooling timers live on the server, offline checks and manual drafts stay on the device. */
+export const HACCP_SCREENS = ['/kitchen'];
+const ORDERS_SCREENS = [...LANDING, ...ORDERS_WORK_SCREENS, ...HACCP_SCREENS];
+/** HTOS Orders and HACCP screens, where a waiting update is forced after a short warning (Menu and Settings are not). */
 export const isOrdersScreen = (path: string) => ORDERS_SCREENS.includes(path);
 export function updateHold(state: UpdateSafety): string {
   if (!state.ready) return 'Waiting for your workspace to finish opening.';
@@ -45,7 +47,7 @@ export function updateHold(state: UpdateSafety): string {
   }
   if (state.drafts) return 'Save or finish your work, then open Overview to update. You do not need to send an order.';
   if (state.enteredText) return 'Finish and close the open form or dialogue before updating.';
-  // Other screens (HACCP, Menu, Settings, unknown) fail closed, as before.
+  // Other screens (Menu, Settings, unknown) fail closed, as before.
   const readyTeamList = state.path === '/settings' && state.teamListReady === true;
   if (state.signedIn && !readyTeamList) return 'Save your work, then return to Overview to update safely.';
   return '';
