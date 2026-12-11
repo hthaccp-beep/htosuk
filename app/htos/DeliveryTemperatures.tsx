@@ -52,6 +52,7 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
   ||r.condition.some(c=>c!=='GOOD')||r.packaging==='DAMAGED'||r.packaging==='OTHER'||r.thawing==='SUSPECTED'||r.decision==='REJECTED'||r.decision==='HELD'||(!!r.useBy&&r.useBy<day);});
  const need=photoNeed(data.photoRules,role,flagged.length>0||concern);
  const submit=()=>void save.run(async()=>{setQueued('');
+  if(!chosen.length)throw new Error(data.unplanned?'Type the name of at least one item you probed.':'Tick at least one item you probed, then save.');
   if(need==='REQUIRED'&&!photos.length&&!correcting)throw new Error('Add a photo before saving. A photo is required for your role.');
   const result=await ksSave({action:'ks-delivery-record',requestId,...(orderId?{orderId}:{supplierId,branchId}),probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos),
    lines:chosen.map(l=>({lineId:l.lineId,name:data.unplanned?l.name.trim():undefined,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading),
@@ -70,11 +71,12 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
     <Field label="Time probed"><input type="datetime-local" value={observed} onChange={e=>setObserved(e.target.value)}/></Field>
     <Field label="Probe used">{data.probes.length?<select value={probeId} onChange={e=>setProbe(e.target.value)}><option value="">Not recorded</option>{data.probes.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>:<small className="h-muted">No probes registered at this branch yet.</small>}</Field>
    </div>
+   {!data.unplanned&&<p className="h-muted">Tick only the chilled, frozen and fish items you probe. Leave dry and ambient items unticked. Choosing a storage type or typing a reading ticks the item for you.</p>}
    <div className="h-table-wrap"><table className="h-table ks-receipt"><thead><tr><th>{data.unplanned?'Item':'Probe this item'}</th><th>Storage</th><th>Reading (°C)</th></tr></thead><tbody>{data.lines.map(l=>{const r=rows[l.lineId];return <React.Fragment key={l.lineId}><tr>
     <td>{data.unplanned?<span className="ks-item-name"><input aria-label="Item name" maxLength={80} placeholder="e.g. Salmon fillets" value={l.name} onChange={e=>rename(l.lineId,e.target.value)}/>{data.lines.length>1&&<Button variant="quiet" onClick={()=>removeItem(l.lineId)}>Remove</Button>}</span>
      :<label className="h-check"><input type="checkbox" checked={r.include} onChange={e=>set(l.lineId,{include:e.target.checked})}/>{l.name}</label>}</td>
-    <td><select aria-label={`${l.name} storage`} disabled={!r.include} value={r.storage} onChange={e=>set(l.lineId,{storage:e.target.value as Storage})}>{Object.entries(storageLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td>
-    <td><input aria-label={`${l.name} reading`} type="number" step="0.1" inputMode="decimal" disabled={!r.include} value={r.reading} onChange={e=>set(l.lineId,{reading:e.target.value})}/>{flagged.includes(l)&&<Tag tone="red">Follow-up</Tag>}</td>
+    <td><select aria-label={`${l.name} storage`} value={r.storage} onChange={e=>set(l.lineId,{include:true,storage:e.target.value as Storage})}>{Object.entries(storageLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></td>
+    <td><input aria-label={`${l.name} reading`} type="number" step="0.1" inputMode="decimal" value={r.reading} onChange={e=>set(l.lineId,{include:true,reading:e.target.value})}/>{flagged.includes(l)&&<Tag tone="red">Follow-up</Tag>}</td>
    </tr>
    {r.include&&<tr className="ks-receipt-detail"><td colSpan={3}>
     <div className="lf-chips ks-condition" role="group" aria-label={`${l.name||'Item'} condition`}>{(Object.keys(deliveryConditions) as DeliveryCondition[]).map(c=>{const on=r.condition.includes(c);
@@ -94,7 +96,7 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
    <label className="h-check"><input type="checkbox" checked={concern} onChange={e=>setConcern(e.target.checked)}/>Something is not right and needs follow-up</label>
    {(flagged.length>0||concern)&&<div className="ks-exception" role="alert"><strong>This will open a corrective action for a manager.</strong><Field label="What did you do straight away?"><textarea rows={2} maxLength={1000} value={immediate} onChange={e=>setImmediate(e.target.value)} placeholder="e.g. Refused the chicken and told the driver"/></Field></div>}
    {need!=='OFF'&&<PhotoPicker photos={photos} setPhotos={setPhotos} required={need==='REQUIRED'}/>}
-   <Button busy={save.busy} disabled={!chosen.length} onClick={submit}>{correcting?'Save correction':'Save delivery checks'}</Button>
+   <Button busy={save.busy} onClick={submit}>{correcting?'Save correction':'Save delivery checks'}</Button>
   </>}
   {save.feedback}
   {queued==='saved'&&<div className="h-notice success" role="status">Delivery checks saved.</div>}
