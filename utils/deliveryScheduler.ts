@@ -374,7 +374,7 @@ export function validateDeliveryDate(
   if (UK_BANK_HOLIDAYS.has(deliveryDateStr)) {
     return {
       valid: false,
-      error: `Selected date (${deliveryDateStr}) is a UK Bank Holiday / Supplier Blackout Date. Deliveries are closed.`,
+      error: `No deliveries on ${friendlyDay(deliveryDateStr)} (UK Bank Holiday or supplier closed). Earliest available delivery is ${getNextAvailableDeliveryDate(supplier, branchId, now).dayLabel}.`,
     };
   }
 
@@ -385,10 +385,9 @@ export function validateDeliveryDate(
   if (!allowedSet.has(targetDayOfWeek)) {
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const targetDayName = dayNames[targetDayOfWeek];
-    const allowedDayNames = schedule.allowedDeliveryDays.map((d) => dayNames[d]).join(', ');
     return {
       valid: false,
-      error: `${supplier?.name || 'Supplier'} does not deliver on ${targetDayName}s. Allowed delivery days: ${allowedDayNames}.`,
+      error: `${supplier?.name || 'Supplier'} does not deliver on ${targetDayName}s. Earliest available delivery is ${getNextAvailableDeliveryDate(supplier, branchId, now).dayLabel}.`,
     };
   }
 
