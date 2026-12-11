@@ -194,7 +194,7 @@
 .h-order-review input,.h-order-review textarea,.h-order-review .h-order-confirm-check { scroll-margin:24px 0 160px; }
 @media screen and (max-width:620px), screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px) {
   /* Basket bar with Review order stays in view while scrolling products. */
-  .h-app .h-composer.h-composer-compact .h-basket-dock { position:sticky; bottom:calc(var(--mobile-nav-height,72px) + env(safe-area-inset-bottom) + 6px); z-index:6; box-shadow:0 -4px 18px #17392f26; padding:10px; }
+  .h-app .h-composer.h-composer-compact .h-basket-dock { position:sticky; bottom:calc(var(--mobile-nav-height,72px) + env(safe-area-inset-bottom)); z-index:6; box-shadow:0 -4px 18px #17392f26; padding:10px; }
   .h-app .h-composer.h-composer-compact .h-basket-dock .h-basket-note,
   .h-app .h-composer.h-composer-compact .h-basket-dock .h-minimum-warning { display:none; }
   /* Cut-off note on its own full-width line under the delivery date. */

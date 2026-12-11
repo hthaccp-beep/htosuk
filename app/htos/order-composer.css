@@ -1,6 +1,6 @@
 /* finesse · HTOS ordering · existing forest/paper palette · compact workflow */
 .h-app .h-composer-compact>.h-heading {margin-bottom:18px}
-.h-app .h-order-details-bar {position:sticky;top:8px;z-index:11;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(125px,.6fr) auto;align-items:center;gap:18px;padding:14px 18px;margin-bottom:16px;background:var(--ht-paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 12px #243b2209}
+.h-app .h-order-details-bar {position:static;z-index:11;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(125px,.6fr) auto;align-items:center;gap:18px;padding:14px 18px;margin-bottom:16px;background:var(--ht-paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 12px #243b2209}
 .h-order-details-bar>div {min-width:0}
 .h-order-details-actions {display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .h-order-details-bar small {display:block;font-size:11px;line-height:1.4;margin-bottom:4px;color:var(--muted)}
@@ -24,7 +24,7 @@
 .h-order-details-dialog .h-dialog-foot {margin-top:18px;gap:8px}
 .h-order-details-dialog .h-dialog-foot .h-button {font-size:13px;white-space:nowrap;min-height:44px;padding:10px 14px}
 .h-supplier-note-preview {white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
-.h-app .h-composer-compact .h-basket-dock {position:sticky;bottom:16px;left:auto;right:auto;width:100%;grid-template-columns:minmax(0,1fr) auto auto;margin-top:14px;background:var(--ht-paper);border:1px solid var(--line);box-shadow:0 3px 16px #243b2212;z-index:10}
+.h-app .h-composer-compact .h-basket-dock {position:sticky;bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0;left:auto;right:auto;width:100%;grid-template-columns:minmax(0,1fr) auto auto;margin-top:14px;background:var(--ht-paper);border:1px solid var(--line);box-shadow:0 3px 16px #243b2212;z-index:10}
 .h-app .h-composer-compact .h-basket-dock .h-basket-total {grid-column:1;grid-row:1/3;color:var(--forest)}
 .h-app .h-composer-compact .h-basket-dock .h-basket-total strong,.h-app .h-composer-compact .h-basket-dock .h-basket-total small {color:var(--forest)}
 .h-app .h-composer-compact .h-basket-note {grid-column:2/4;font-size:11px;color:var(--muted);text-align:right}
@@ -60,10 +60,6 @@
 .h-order-details-bar small.h-cutoff-inline.approaching {color:#8a5d00;font-weight:600}
 .h-order-details-bar small.h-cutoff-inline.urgent,.h-order-details-bar small.h-cutoff-inline.passed {color:#b3261e;font-weight:600}
 /* Quick picks for the next open delivery dates on computers (flow study 9.76); phones already get a list. */
-.h-date-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:-6px 0 14px}
-.h-date-quick small {font-size:12px;color:var(--muted);margin-right:2px}
-.h-date-quick button {font:inherit;font-size:13px;padding:5px 10px;min-height:32px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--forest);cursor:pointer}
-.h-date-quick button.on,.h-date-quick button:hover {border-color:var(--forest);background:var(--ht-leaf)}
 .h-order-steps{margin:0 0 12px}
 .h-order-steps ol{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
 .h-order-steps li{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:999px;background:#f1f3f5;color:#5b6570;font-size:13px;font-weight:600}
@@ -74,3 +70,18 @@
 .h-order-steps li.done span{background:#1e6b35;border-color:#1e6b35;color:#fff}
 .h-order-steps p{margin:6px 0 0;font-size:14px;color:var(--muted)}
 @media screen and (max-width:620px){.h-order-steps li{padding:4px 8px 4px 4px;font-size:12px}.h-order-steps ol{gap:4px}}
+.h-order-catalogue .h-quantity.h-quantity-empty{visibility:hidden}
+/* 9.78 B: headings over each column of product cards, and "Show my order only". */
+.h-order-catalogue .h-product-heads{grid-column:1/-1;display:grid;grid-template-columns:subgrid;grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden;margin-bottom:-2px}
+.h-app .h-order-catalogue .h-order-card.h-head-card{min-height:0!important;padding-top:2px!important;padding-bottom:2px!important;border-color:transparent!important;background:none!important;box-shadow:none!important}
+.h-order-catalogue .h-head-card .h-product-description{flex:1 1 0;min-width:0;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.h-app .h-order-catalogue .h-quantity.h-head-q{min-height:0!important;padding:0!important;border:0!important;background:none!important;font-size:10px;line-height:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);text-align:center;display:flex;align-items:flex-end;justify-content:center;white-space:normal}
+.h-mine-switch{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:14px;font-weight:600;color:var(--forest);cursor:pointer;white-space:nowrap}
+.h-mine-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.h-mine-switch i{position:relative;width:34px;height:20px;border-radius:999px;background:#c9d1c0;flex:none;transition:background .15s}
+.h-mine-switch i:after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.h-mine-switch.on i{background:var(--green)}.h-mine-switch.on i:after{left:16px}
+.h-mine-switch:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.h-app .h-order-catalogue .h-order-card.selected{background:#e8f2dc;border-color:#7fa56a;box-shadow:inset 4px 0 var(--green)}
+@media screen and (max-width:620px){.h-order-toolbar .h-mine-switch{flex:1 1 100%;justify-content:flex-start;order:5}}
+@media screen and (max-width:620px){.h-order-catalogue .h-product-heads>.h-head-card:nth-child(n+2){display:none}}
