@@ -95,7 +95,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      </div>}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
       const removed=record.documents.find(d=>d.id===id);
-      newDocs.current=newDocs.current.filter(v=>v!==id);
+      newDocs.current=newDocs.current.filter(v=>v!==id);scanRef.current?.forget(id);
       change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});
       if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved('Removed. Now take a photo or upload the right document above.');window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
       else setSaved('Removed. It is kept under “Removed documents” for the record.');

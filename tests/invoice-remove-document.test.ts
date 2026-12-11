@@ -48,3 +48,12 @@ test('a document behind a prepared claim cannot be removed, and the branch canno
  assert.throws(()=>applyInvoiceCommand(r,cmd(r,'remove-document',{documentId:r.documents[0].id,reason:'WRONG'}),sampleOwner,{},AT),/claim was prepared/);
  assert.throws(()=>applyInvoiceCommand(r,cmd(r,'ask-branch',{note:'x'}),sampleOwner,{},AT),/claim has been prepared/);
 });
+
+test('Accounts can remove a later invoice; staff cannot; credit notes are never removed here',()=>{
+ const r=sampleDraft();const base=r.documents[0];
+ r.documents.push({...base,id:'later-1',kind:'LATER_INVOICE',name:'later.pdf'},{...base,id:'credit-1',kind:'CREDIT',name:'credit.pdf'});
+ assert.throws(()=>applyInvoiceCommand(r,cmd(r,'remove-document',{documentId:'later-1',reason:'WRONG'}),sampleStaff,{},AT),/Ask Accounts/);
+ const next=applyInvoiceCommand(r,cmd(r,'remove-document',{documentId:'later-1',reason:'DUPLICATE'}),sampleOwner,{},AT);
+ assert.equal(next.documents.find(d=>d.id==='later-1')?.removed?.reason,'DUPLICATE');
+ assert.throws(()=>applyInvoiceCommand(next,cmd(next,'remove-document',{documentId:'credit-1',reason:'WRONG'}),sampleOwner,{},AT),/Choose a document/);
+});
