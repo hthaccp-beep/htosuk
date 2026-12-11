@@ -71,3 +71,17 @@
 .h-order-steps p{margin:6px 0 0;font-size:14px;color:var(--muted)}
 @media screen and (max-width:620px){.h-order-steps li{padding:4px 8px 4px 4px;font-size:12px}.h-order-steps ol{gap:4px}}
 .h-order-catalogue .h-quantity.h-quantity-empty{visibility:hidden}
+/* 9.78 B: headings over each column of product cards, and "Show my order only". */
+.h-order-catalogue .h-product-heads{grid-column:1/-1;display:grid;grid-template-columns:subgrid;grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden;margin-bottom:-2px}
+.h-app .h-order-catalogue .h-order-card.h-head-card{min-height:0!important;padding-top:2px!important;padding-bottom:2px!important;border-color:transparent!important;background:none!important;box-shadow:none!important}
+.h-order-catalogue .h-head-card .h-product-description{flex:1 1 0;min-width:0;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.h-app .h-order-catalogue .h-quantity.h-head-q{min-height:0!important;padding:0!important;border:0!important;background:none!important;font-size:10px;line-height:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);text-align:center;display:flex;align-items:flex-end;justify-content:center;white-space:normal}
+.h-mine-switch{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:14px;font-weight:600;color:var(--forest);cursor:pointer;white-space:nowrap}
+.h-mine-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.h-mine-switch i{position:relative;width:34px;height:20px;border-radius:999px;background:#c9d1c0;flex:none;transition:background .15s}
+.h-mine-switch i:after{content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.h-mine-switch.on i{background:var(--green)}.h-mine-switch.on i:after{left:16px}
+.h-mine-switch:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.h-app .h-order-catalogue .h-order-card.selected{background:#e8f2dc;border-color:#7fa56a;box-shadow:inset 4px 0 var(--green)}
+@media screen and (max-width:620px){.h-order-toolbar .h-mine-switch{flex:1 1 100%;justify-content:flex-start;order:5}}
+@media screen and (max-width:620px){.h-order-catalogue .h-product-heads>.h-head-card:nth-child(n+2){display:none}}
