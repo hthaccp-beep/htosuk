@@ -10,7 +10,8 @@ import type {PreparedInvoiceJob} from '../../server/invoice-section-jobs';
 import type {OrderRecord} from '../../types';
 import {returnLabels,type ReceiptReport,type ReceiptStatus,type ReceiptIssue} from '../../shared/invoice-case';
 import {Button,Modal,Tag} from './ui';
-import {InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard,DocumentUpload,CaseDocuments} from './InvoiceCaseCommon';
+import {InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard,DocumentUpload,CaseDocuments,DocumentManager,RemovedDocuments} from './InvoiceCaseCommon';
+import {activeDocuments} from '../../shared/invoice-case';
 import './invoice-cases.css';
 
 const staffStatuses:Record<ReceiptStatus,string>={RECEIVED:'Received',OUT_OF_STOCK:'Out of stock',MISSING:'Missing',DAMAGED:'Damaged',INCORRECT:'Incorrect',OTHER:'Other'};
@@ -79,16 +80,23 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?'Submitted for checking':'Staff delivery report'}</Tag></div>
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   {saved&&<p role="status" className="h-notice">{saved}</p>}
+  {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>Accounts sent this report back to you</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}
   {!record||!draft?<p role="status">{error?'Your report has not been changed.':'Loading delivery report…'}</p>:<>
-   {(locked||record.documents.some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
-   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={record.documents.filter(d=>['INVOICE','DELIVERY','EVIDENCE'].includes(d.kind)).map(d=>d.id)}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
+   {(locked||activeDocuments(record).some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
+   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
     <section className="ic-section">
      <h3>1. Upload invoice or delivery note</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
       <DocumentUpload confirmReadable={false} onPendingChange={onUploadPending} record={record} run={run} kind={kind} label="Photograph or upload document" compact onUploaded={id=>change({documentIds:[...new Set([...draft.documentIds,id])],readable:false})} onUploadedFile={(file,id)=>{if(['image/jpeg','image/png'].includes(file.type))setPhotos(old=>[...old.filter(p=>p.documentId!==id),{documentId:id,kind,file}]);}}/>
      </div>}
-     {!locked&&<CaseDocuments record={record} ids={record.documents.filter(d=>['INVOICE','DELIVERY'].includes(d.kind)).map(d=>d.id)}/>}
+     {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
+      const removed=record.documents.find(d=>d.id===id);
+      change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});setPhotos(old=>old.filter(p=>p.documentId!==id));
+      if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved('Removed. Now take a photo or upload the right document above.');window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
+      else setSaved('Removed. It is kept under “Removed documents” for the record.');
+     }}/>}
+     {!locked&&<RemovedDocuments record={record}/>}
      {!locked&&photos.filter(p=>draft.documentIds.includes(p.documentId)).map(p=><div key={p.documentId} className="ic-staff-scan">
       {/* No "Use this scan" button any more (10 Dec 2026): the cleaned-up scan is kept automatically and read after Submit. */}
       <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={busy} onDirty={setPrepDirty}

@@ -136,10 +136,14 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
    if(record.status==='APPROVED'&&!['LATER_INVOICE','LATER_DELIVERY'].includes(body.kind)||record.claim&&!['CREDIT','LATER_INVOICE','LATER_DELIVERY'].includes(body.kind)||record.receipt.submittedAt&&!account&&!['LATER_INVOICE','LATER_DELIVERY'].includes(body.kind))throw new InvoiceCaseError('This evidence is locked. Accounts must review any further documents.');
    if(body.kind==='CREDIT'&&!account)throw new InvoiceCaseError('Only Accounts can add credit notes.',403);
    const upload=validateInvoiceDocument(body),documentId=createHash('sha256').update(caseId+'|'+body.kind+'|'+(body.lineId||'')+'|'+upload.sha256).digest('hex');
-   if(record.documents.some(d=>d.id===documentId))return {record:view(u,p,record),documentId};
+   const existing=record.documents.find(d=>d.id===documentId);
+   if(existing&&!existing.removed)return {record:view(u,p,record),documentId};
    if(record.version!==body.expectedVersion)throw new InvoiceCaseError('The record changed. Reload before uploading.',409);
    if(record.documents.length>=100)throw new InvoiceCaseError('This record has reached its document limit.');
    if(body.kind==='EVIDENCE'&&!record.lines.some(l=>l.id===body.lineId))throw new InvoiceCaseError('Choose the item for this photo.');
+   // The same file uploaded again after it was removed comes back instead of being added twice.
+   if(existing){const at=new Date().toISOString(),{removed:_r,...back}=existing;const next=clean({...record,documents:record.documents.map(d=>d.id===documentId?back:d),version:record.version+1,updatedAt:at,audit:[...record.audit,{at,by:uid,action:'restore-document',details:existing.name}]});
+    tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,next);return {record:view(u,p,next),documentId};}
    const at=new Date().toISOString(),document:InvoiceDocument={id:documentId,kind:body.kind,name:body.name,mime:upload.mime,size:upload.bytes.length,sha256:upload.sha256,uploadedAt:at,uploadedBy:uid,...(body.lineId?{lineId:body.lineId}:{})};
    const next=clean({...record,documents:[...record.documents,document],version:record.version+1,updatedAt:at,audit:[...record.audit,{at,by:uid,action:'upload-document',details:document.kind}]});
    const docRef=db.collection('_invoice_case_documents').doc(documentId),parts=body.base64.match(/.{1,700000}/g);

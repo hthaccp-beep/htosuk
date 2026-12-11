@@ -466,3 +466,13 @@
 .ic-upload-pick{margin:0;min-width:0}.ic-upload-buttons{display:flex;flex-wrap:wrap;gap:10px}.ic-upload-buttons .h-button{min-height:44px;display:inline-flex;align-items:center;gap:8px}.ic-upload-pick>small{color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:700px){.ic-upload-buttons .h-button{flex:1 1 140px;justify-content:center}}
 .ic-checked-by .h-field{max-width:420px;margin:0}.ic-checked-by input{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}.ic-checked-by-line{margin:6px 0}
+/* Remove or replace a wrong upload (11 Dec 2026). */
+.ic-doc-manager{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}.ic-doc-manager>li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.ic-doc-manager .ic-documents{margin:0}
+.ic-doc-actions{display:inline-flex;gap:6px;flex-wrap:wrap}
+.ic-doc-remove{flex-basis:100%;display:grid;gap:8px;padding:12px;border:1px solid #e2c7a8;background:#fbf6ee;border-radius:8px}.ic-doc-remove p{margin:0}
+.ic-remove-reasons{border:0;padding:0;margin:0;display:grid;gap:2px}.ic-remove-reasons legend{font-weight:600;margin-bottom:4px}.ic-remove-reasons label{min-height:36px}
+.ic-remove-note{display:grid;gap:4px;font-size:.875rem}
+.ic-removed-docs{font-size:.875rem;margin:6px 0}.ic-removed-docs summary{cursor:pointer;color:#60705b}.ic-removed-docs ul{list-style:none;padding:0;display:grid;gap:6px}.ic-removed-docs small{display:block;color:#60705b}
+.ic-sent-back{display:grid;gap:6px}.ic-sent-back p{margin:0}
+.ic-remove-reasons label.h-check{display:flex;align-items:center;justify-content:flex-start;gap:10px;text-align:left}.ic-remove-reasons input[type=radio]{width:18px;height:18px;min-width:18px;min-height:18px;margin:0;flex:0 0 auto;accent-color:#3f6034}
+.ic-doc-remove .h-button{white-space:normal}.ic-doc-remove .ic-row{justify-content:flex-start;flex-wrap:wrap}

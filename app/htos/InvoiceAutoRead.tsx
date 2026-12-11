@@ -7,7 +7,7 @@ type AutoReadView='CHECKING'|'READING'|'DONE'|'NEEDS_SCAN'|'OFF'|'STOPPED'|'PAUS
 
 /** The original invoice (or delivery note) the AI should read for this case. */
 export function autoReadDocumentId(record:InvoiceCase){
- const originals=record.documents.filter(d=>d.kind==='INVOICE'||d.kind==='DELIVERY');
+ const originals=record.documents.filter(d=>!d.removed&&(d.kind==='INVOICE'||d.kind==='DELIVERY'));
  return (record.invoiceDocumentId&&originals.some(d=>d.id===record.invoiceDocumentId)?record.invoiceDocumentId:'')
   ||invoiceExtractionDraft(record)?.documentId
   ||originals.find(d=>record.receipt.documentIds.includes(d.id)&&d.kind==='INVOICE')?.id

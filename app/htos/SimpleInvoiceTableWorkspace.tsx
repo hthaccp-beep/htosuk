@@ -6,7 +6,8 @@ import {invoiceRecordStatus} from '../../shared/invoice-review-status';
 import {canReportLaterDelivery} from '../../shared/later-delivery';
 import {can,useAppStore} from '../../store';
 import {useCheckWorkflow} from './CheckWorkflow';
-import {CaseDocuments,DocumentUpload,InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard} from './InvoiceCaseCommon';
+import {CaseDocuments,DocumentUpload,DocumentManager,DocumentRemove,RemovedDocuments,InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard} from './InvoiceCaseCommon';
+import {activeDocuments} from '../../shared/invoice-case';
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
 import {InvoiceReadingPanel} from './InvoiceReadingPanel';
 import {InvoiceAutoRead} from './InvoiceAutoRead';
@@ -137,6 +138,8 @@ export function SimpleInvoiceTableWorkspace({
  const [localError,setLocalError]=useState('');
 
  const [hold,setHold]=useState(false);
+ const [askOpen,setAskOpen]=useState(false),[askNote,setAskNote]=useState(''),[askProblem,setAskProblem]=useState('');
+ const openAskBranch=(note:string)=>{setAskOpen(true);if(note&&!askNote)setAskNote(note);window.setTimeout(()=>document.getElementById('ic-ask-branch')?.scrollIntoView({behavior:'smooth',block:'center'}),40);};
  const [holdReason,setHoldReason]=useState('');
  const [holdOwner,setHoldOwner]=useState('');
  const [holdUntil,setHoldUntil]=useState('');
@@ -161,7 +164,7 @@ export function SimpleInvoiceTableWorkspace({
 
  const syncFromRecord=(rec:InvoiceCase,clearEdits=false)=>{
   const ext=invoiceExtractionDraft(rec)?.extracted;
-  const firstInvoice=rec.documents.find(d=>d.kind==='INVOICE')?.id||'';
+  const firstInvoice=activeDocuments(rec).find(d=>d.kind==='INVOICE')?.id||'';
   setInvoiceRef(rec.invoiceReference||ext?.reference||'');
   setInvoiceDate(rec.invoiceDate||ext?.date||'');
   setInvoiceDocId(rec.invoiceDocumentId||firstInvoice);
@@ -204,14 +207,14 @@ export function SimpleInvoiceTableWorkspace({
 
  useEffect(()=>{
   if(!record||invoiceDocId)return;
-  const firstInvoice=record.documents.find(d=>d.kind==='INVOICE')?.id||'';
+  const firstInvoice=activeDocuments(record).find(d=>d.kind==='INVOICE')?.id||'';
   if(firstInvoice)setInvoiceDocId(firstInvoice);
  },[record?.documents,invoiceDocId]);
 
  const activeDocId=record
-  ? ((selectedDocId&&record.documents.some(d=>d.id===selectedDocId))
+  ? ((selectedDocId&&activeDocuments(record).some(d=>d.id===selectedDocId))
      ? selectedDocId
-     : (invoiceDocId||record.invoiceDocumentId||record.documents[0]?.id||''))
+     : (invoiceDocId||record.invoiceDocumentId||activeDocuments(record)[0]?.id||''))
   : '';
 
  const requestRef=useRef(request);
@@ -408,6 +411,7 @@ export function SimpleInvoiceTableWorkspace({
  const hasDraft=Boolean(invoiceExtractionDraft(record));
  const savedReading=invoiceExtractionDraft(record);
  const identityProblems=savedReading?documentIdentityProblems(record,savedReading.extracted):[];
+ const readDoc=savedReading?activeDocuments(record).find(d=>d.id===savedReading.documentId):undefined;
 
  const followOrderedCount=effectiveOrdered.filter(r=>r.mark==='FOLLOW').length;
  const followUnmatchedCount=effectiveUnmatched.filter(u=>u.mark==='FOLLOW').length;
@@ -428,7 +432,7 @@ export function SimpleInvoiceTableWorkspace({
   : effectiveUnmatched;
 
  const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched);
- const primaryDoc=record.documents.find(d=>d.id===activeDocId)||record.documents[0];
+ const primaryDoc=activeDocuments(record).find(d=>d.id===activeDocId)||activeDocuments(record)[0];
  const titleInfo=formatInvoiceWorkspaceTitle(record);
  const pendingExtraCount=effectiveUnmatched.filter(u=>!u.savedDecision).length;
  const wordingOnlyFollowRows=effectiveOrdered.filter(
@@ -535,6 +539,13 @@ export function SimpleInvoiceTableWorkspace({
   }
  };
 
+ /** After a wrong upload is removed: forget it as the invoice file; Replace opens the upload straight away. */
+ const afterRemove=(id:string,replace:boolean)=>{
+  if(invoiceDocId===id)setInvoiceDocId('');
+  if(selectedDocId===id)setSelectedDocId('');
+  if(replace){setUploadOpen(true);setNotice('Removed. Upload the right invoice below; it is read automatically.');window.setTimeout(()=>document.getElementById('ic-upload-drawer')?.scrollIntoView({behavior:'smooth',block:'center'}),60);}
+  else setNotice('Removed. It is kept under “Removed documents” for the record.');
+ };
  const act=async(kind:string,payload:any={})=>{
   if(uploadPending){
    setNotice('Upload or cancel the selected file before continuing.');
@@ -551,7 +562,7 @@ export function SimpleInvoiceTableWorkspace({
  };
 
  const buildSavePayload=(current:InvoiceCase,overrides:{matchingVerified?:boolean;totalsVerified?:boolean;acceptAll?:boolean}={})=>{
-  const docId=invoiceDocId||current.invoiceDocumentId||current.documents.find(d=>d.kind==='INVOICE')?.id||'';
+  const docId=invoiceDocId||current.invoiceDocumentId||activeDocuments(current).find(d=>d.kind==='INVOICE')?.id||'';
   if(!docId)throw new Error('Choose the original invoice document before saving.');
   if(!invoiceRef.trim())throw new Error('Enter the supplier invoice reference.');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate.trim()))throw new Error('Enter a valid invoice date (YYYY-MM-DD).');
@@ -852,7 +863,7 @@ export function SimpleInvoiceTableWorkspace({
     <Tag tone={statusInfo.tone}>{['REVIEW','CHECKING'].includes(record.status)&&issueList.openCount>0?`${issueList.openCount} to decide`:statusInfo.label}</Tag>
    </div>
    <div className="ic-simple-topbar-right">
-    {record.documents.length>0&&(
+    {activeDocuments(record).length>0&&(
      <Button
       variant={showDocPane?'primary':'secondary'}
       aria-pressed={showDocPane}
@@ -1000,7 +1011,9 @@ export function SimpleInvoiceTableWorkspace({
        <div className="ic-simple-card-body">
         {issueList.allMatched&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
         {/* Wrong document warnings sit at the very top (10 Dec 2026), not inside scan review. */}
-        {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)} Check the scan. If it belongs to another order, put this invoice on hold and tell the branch.</div>}
+        {record.returnedToBranch&&<div role="status" className="h-notice ic-sent-back"><strong>Sent back to the branch</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Waiting for the branch to fix it and submit again.</small></div>}
+        {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)} Check the scan. If it is the wrong document, replace it or ask the branch for the right one.
+         <div className="ic-row">{readDoc&&!claim&&<DocumentRemove record={record} doc={readDoc} command={command} busy={busy} onRemoved={afterRemove}/>}{!claim&&record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This is not the invoice for this delivery. Please upload the supplier invoice or delivery note.')}>Ask the branch</Button>}</div></div>}
         {duplicate&&<p role="alert" className="h-notice error">Invoice {duplicate.reference} from this supplier is already recorded on order {duplicate.caseId}. Check it is not a duplicate before going further.</p>}
         <TotalsLine
          invoiceNetPence={netPence}
@@ -1062,7 +1075,7 @@ export function SimpleInvoiceTableWorkspace({
            <Field label="Invoice file">
             <select value={invoiceDocId} onChange={e=>{setInvoiceDocId(e.target.value);setDirty(true);}}>
              <option value="">Choose file</option>
-             {record.documents.filter(d=>d.kind==='INVOICE').map(d=><option key={d.id} value={d.id}>{documentDisplayName(record,d)}</option>)}
+             {activeDocuments(record).filter(d=>d.kind==='INVOICE').map(d=><option key={d.id} value={d.id}>{documentDisplayName(record,d)}</option>)}
             </select>
            </Field>
           </div>
@@ -1122,10 +1135,11 @@ export function SimpleInvoiceTableWorkspace({
            {uploadOpen?<ChevronUp size={14}/>:<ChevronDown size={14}/>}
           </button>
          )}
-         {!showDocPane&&record.documents.length>0&&(
+         {activeDocuments(record).length>0&&(
           <div className="ic-simple-doc-inline-links">
            <span className="ic-muted">Files:</span>
-           <CaseDocuments record={record}/>
+           <DocumentManager record={record} kinds={['INVOICE','DELIVERY','EVIDENCE','LATER_INVOICE','LATER_DELIVERY']} canRemove={!locked&&!claim} command={command} busy={busy} onRemoved={afterRemove}/>
+           <RemovedDocuments record={record}/>
           </div>
          )}
         </div>
@@ -1463,6 +1477,19 @@ export function SimpleInvoiceTableWorkspace({
          </div>
         )}
 
+        {askOpen&&(
+         <div id="ic-ask-branch" className="ic-evidence" style={{display:'grid',gap:8}}>
+          <strong>Send the report back to the branch</strong>
+          <p className="ic-muted" style={{margin:0}}>The branch sees your note on their delivery list, fixes the report (for example replaces a wrong photo) and submits it again. Your saved check stays as it is.</p>
+          <Field label="What should the branch do?"><textarea id="ic-ask-note" rows={2} maxLength={500} value={askNote} placeholder="e.g. This photo is the order sheet, not the invoice. Please upload the invoice." onChange={e=>{setAskNote(e.target.value);setAskProblem('');}}/></Field>
+          {askProblem&&<p role="alert" className="h-notice error">{askProblem}</p>}
+          <div className="ic-row">
+           <Button variant="secondary" onClick={()=>{setAskOpen(false);setAskProblem('');}}>Cancel</Button>
+           <Button busy={busy} onClick={async()=>{if(!askNote.trim()){setAskProblem('Write what the branch should do first.');document.getElementById('ic-ask-note')?.focus();return;}if(await act('ask-branch',{note:askNote.trim()})){setAskOpen(false);setAskNote('');setNotice('Sent back to the branch.');}}}>Send back to the branch</Button>
+          </div>
+         </div>
+        )}
+
         {hold&&(
          <div className="ic-evidence" style={{display:'grid',gap:8}}>
           <strong>Hold for information</strong>
@@ -1483,6 +1510,7 @@ export function SimpleInvoiceTableWorkspace({
           <div className="ic-clean-finish-left">
            <Button variant="secondary" busy={busy} disabled={locked||autoReading} onClick={()=>void handleSaveReview()}>Save draft</Button>
            <Button variant="quiet" busy={busy} disabled={dirty} onClick={()=>setHold(v=>!v)}>Hold</Button>
+           {!claim&&record.receipt.submittedAt&&<Button variant="quiet" busy={busy} onClick={()=>openAskBranch('')}>Ask the branch</Button>}
           </div>
           <div className="ic-clean-finish-right">
            {claimableRows.length>0&&!claim&&(
@@ -1772,9 +1800,9 @@ export function SimpleInvoiceTableWorkspace({
       </div>
      </div>
 
-     {record.documents.length>1&&(
+     {activeDocuments(record).length>1&&(
       <div className="ic-simple-doc-switcher" role="group" aria-label="Switch document">
-       {record.documents.map(doc=>(
+       {activeDocuments(record).map(doc=>(
         <button
          key={doc.id}
          type="button"
