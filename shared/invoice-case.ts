@@ -10,7 +10,8 @@ export type ReceiptStatus='RECEIVED'|'MISSING'|'DAMAGED'|'INCORRECT'|'OTHER'|'OU
 export const invoiceUploadLabel='Upload invoice / delivery note';
 export type ReturnOutcome='DRIVER'|'COLLECTION'|'KEPT';
 export type CaseStatus='DRAFT'|'CHECKING'|'REVIEW'|'HOLD'|'CLAIM_DRAFT'|'WAITING_CREDIT'|'CREDIT_REVIEW'|'CREDIT_APPROVED'|'APPROVED';
-export type DocumentKind='INVOICE'|'DELIVERY'|'EVIDENCE'|'CREDIT'|'LATER_INVOICE'|'LATER_DELIVERY';
+/** ORIGINAL (9.85): small colour copy of a scanned page's photo, kept as evidence next to the scanned PDF. */
+export type DocumentKind='INVOICE'|'DELIVERY'|'EVIDENCE'|'CREDIT'|'LATER_INVOICE'|'LATER_DELIVERY'|'ORIGINAL';
 export interface InvoiceDocument {id:string;kind:DocumentKind;name:string;mime:string;size:number;sha256:string;lineId?:string;uploadedAt:string;uploadedBy:string;
  /** Removed by staff (before Submit) or Accounts (after): hidden and never read, but kept with its reason for the record (11 Dec 2026). */
  removed?:{at:string;by:string;byName?:string;reason:DocumentRemoveReason;note?:string}}

@@ -57,6 +57,7 @@
   "dependencies": {
     "@google/genai": "^1.51.0",
     "@hello-pangea/dnd": "^16.6.0",
+    "@vercel/functions": "^3.13.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",

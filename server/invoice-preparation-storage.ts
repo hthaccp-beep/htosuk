@@ -4,6 +4,7 @@ import {validatePreparedInvoiceJob,sectionDigest,type PreparedInvoiceJob,type Pr
 import {assertInvoiceScanAccess,InvoiceCaseError} from './invoice-case-validation.ts';
 import {invoiceReadJobId} from './invoice-case-reader.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
+import {maxPreparedPage} from '../shared/scan-pdf.ts';
 
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const id=(v:unknown)=>typeof v==='string'&&/^[\w-]{1,128}$/.test(v)?v:(()=>{throw new InvoiceCaseError('Invalid preparation reference.');})();
@@ -12,8 +13,8 @@ interface StoredPreparation extends PreparationManifest {caseId:string;documentI
 export function validatePreparationManifest(input:any):PreparationManifest {
  if(!input||input.confirmed!==true||input.revision!==preparationRevision||!/^[a-f0-9]{64}$/.test(input.documentHash)||!Array.isArray(input.sections)||input.sections.length<3||input.sections.length>40)fail('Confirm the prepared page and all sections.');
  const sections=input.sections.map((s:any)=>{
-  if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||!['header','rows','totals'].includes(s.kind)||s.page!==1||!/^[a-f0-9]{64}$/.test(s.sha256)||![s.width,s.height,s.length,s.parts].every(Number.isSafeInteger)||s.width<32||s.width>3000||s.height<16||s.height>3000||s.length<44||s.length>4194304||s.length%4||s.parts!==Math.ceil(s.length/preparationPartLength))fail('Invalid prepared photo section.');
-  return {id:s.id,kind:s.kind,page:1,sha256:s.sha256,width:s.width,height:s.height,length:s.length,parts:s.parts};
+  if(!s||typeof s.id!=='string'||!/^[\w-]{1,80}$/.test(s.id)||!['header','rows','totals'].includes(s.kind)||!Number.isSafeInteger(s.page)||s.page<1||s.page>maxPreparedPage||s.kind==='header'&&s.page!==1||!/^[a-f0-9]{64}$/.test(s.sha256)||![s.width,s.height,s.length,s.parts].every(Number.isSafeInteger)||s.width<32||s.width>3000||s.height<16||s.height>3000||s.length<44||s.length>4194304||s.length%4||s.parts!==Math.ceil(s.length/preparationPartLength))fail('Invalid prepared photo section.');
+  return {id:s.id,kind:s.kind,page:s.page,sha256:s.sha256,width:s.width,height:s.height,length:s.length,parts:s.parts};
  });
  if(new Set(sections.map((s:any)=>s.id)).size!==sections.length||sections.filter((s:any)=>s.kind==='header').length!==1||sections.filter((s:any)=>s.kind==='totals').length!==1||!sections.some((s:any)=>s.kind==='rows')||sections.reduce((n:number,s:any)=>n+s.length,0)>16*1024*1024)fail('Invalid or oversized page preparation.');
  return {documentHash:input.documentHash,revision:preparationRevision,confirmed:true,sections};
@@ -76,8 +77,12 @@ export async function invoicePreparationAction(db:any,uid:string,body:any){
   const record=snap.data() as InvoiceCase;assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},record,documentId);
   const document=record.documents.find(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind));
   if(!document||source.data()?.caseId!==caseId||source.data()?.document?.sha256!==document.sha256)fail('Original document not available.');
-  if(!statusOnly&&(record.version!==body.expectedVersion||!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED')))throw new InvoiceCaseError('This review changed or is locked. Save/reload before preparing.',409);
-  if(!statusOnly&&!['image/jpeg','image/png'].includes(document.mime))fail('Automatic preparation currently supports JPEG and PNG photos.');
+  // 9.85: staff send the scan's reading sections in the background while they fill in the report, so a
+  // preparation no longer waits for Submit or for the record version (it is bound to the original's hash).
+  // Accounts still need the current version once the report is submitted.
+  const versionMatters=!!record.receipt.submittedAt&&body.action==='invoice-case-preparation-start'&&body.expectedVersion!==undefined;
+  if(!statusOnly&&(versionMatters&&record.version!==body.expectedVersion||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED')))throw new InvoiceCaseError('This review changed or is locked. Save/reload before preparing.',409);
+  if(!statusOnly&&!['image/jpeg','image/png','application/pdf'].includes(document.mime))fail('Automatic preparation supports JPEG and PNG photos and scanned PDFs.');
   const job=await tx.get(db.collection('_invoice_read_jobs').doc(invoiceReadJobId(caseId,document.sha256)));
   if(!statusOnly&&job.exists)throw new InvoiceCaseError('Reading has already started. Its prepared evidence is locked.',409);
   return {record,document,source:source.data(),job:job.data()};

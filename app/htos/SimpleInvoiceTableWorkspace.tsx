@@ -1138,7 +1138,7 @@ export function SimpleInvoiceTableWorkspace({
          {activeDocuments(record).length>0&&(
           <div className="ic-simple-doc-inline-links">
            <span className="ic-muted">Files:</span>
-           <DocumentManager record={record} kinds={['INVOICE','DELIVERY','EVIDENCE','LATER_INVOICE','LATER_DELIVERY']} canRemove={!locked&&!claim} command={command} busy={busy} onRemoved={afterRemove}/>
+           <DocumentManager record={record} kinds={['INVOICE','DELIVERY','EVIDENCE','ORIGINAL','LATER_INVOICE','LATER_DELIVERY']} canRemove={!locked&&!claim} command={command} busy={busy} onRemoved={afterRemove}/>
            <RemovedDocuments record={record}/>
           </div>
          )}

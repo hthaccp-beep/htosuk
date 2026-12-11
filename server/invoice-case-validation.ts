@@ -29,7 +29,10 @@ export function isInvoiceAccounts(user:any,roles:any){return canReviewInvoices(u
 export function assertInvoiceScanAccess(user:any,roles:any,record:InvoiceCase,documentId:string){
  const accounts=isInvoiceAccounts(user,roles);assertInvoiceAccess(user,roles,record,accounts);
  if(record.documents.find(d=>d.id===documentId)?.removed)throw new InvoiceCaseError('This document was removed. Use the new upload instead.');
- if(!accounts&&!record.receipt.documentIds.includes(documentId))throw new InvoiceCaseError('Only documents in your delivery report can be scanned.',403);
+ // 9.85: staff may also prepare an invoice or delivery note they uploaded themselves before submitting,
+ // so the scan's reading sections upload in the background while they finish the report.
+ const ownUnsubmitted=!record.receipt.submittedAt&&record.documents.some(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind)&&d.uploadedBy===(user.id||user.uid));
+ if(!accounts&&!record.receipt.documentIds.includes(documentId)&&!ownUnsubmitted)throw new InvoiceCaseError('Only documents in your delivery report can be scanned.',403);
  return accounts;
 }
 export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):ReceiptReport {
@@ -84,7 +87,8 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   }
  }else if(removing){
   const doc=r.documents.find(d=>d.id===c.documentId);
-  if(!doc||doc.removed||!['INVOICE','DELIVERY','EVIDENCE'].includes(doc.kind))fail('Choose a document to remove.');
+  if(!doc||doc.removed||doc.kind==='CREDIT')fail('Choose a document to remove.');
+  if(!accountsUser&&!['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(doc.kind))fail('Ask Accounts to remove this document.');
   if(!(c.reason in documentRemoveReasons))fail('Choose why you are removing it.');
   const note=text(c.note,300);if(c.reason==='OTHER'&&!note)fail('Add a short reason.');
   if(r.receipt.submittedAt&&!accountsUser)fail('Your report is with Accounts. Ask Accounts to remove it, or to send the report back to you.');

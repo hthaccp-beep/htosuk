@@ -2,11 +2,9 @@ import {StaffReportSummary} from './StaffUploadSummary';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
 import {DeliveryTemperatures} from './DeliveryTemperatures';
-import React,{useEffect,useState} from 'react';
-import {InvoicePhotoPreparation} from './InvoicePhotoPreparation';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
-import {saveScanAndRead} from '../../shared/invoice-auto-read';
-import type {PreparedInvoiceJob} from '../../server/invoice-section-jobs';
+import {StaffScanCapture,type ScanState,type StaffScanHandle} from './StaffScanCapture';
 import type {OrderRecord} from '../../types';
 import {returnLabels,type ReceiptReport,type ReceiptStatus,type ReceiptIssue} from '../../shared/invoice-case';
 import {Button,Modal,Tag} from './ui';
@@ -19,27 +17,26 @@ const quantityLabels:Record<ReceiptIssue['kind'],string>={MISSING:'Qty missing',
 const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were not delivered',DAMAGED:'e.g. Bottles broken in one case',INCORRECT:'e.g. Wrong size or product supplied',OUT_OF_STOCK:'e.g. Supplier confirmed no stock',OTHER:'e.g. A page is missing from the paperwork'};
 
 export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
- const {record,busy,error,run,command}=useInvoiceCase(order.id);
+ const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
  const [todo,setTodo]=useState<string[]>([]);
  const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.slice(0,1).map(i=>i.id)));}},[record,draft]);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
  const request=useCheckWorkflow();
- // Photos uploaded in this visit, so staff can crop and enhance them before the AI reads them.
- const [photos,setPhotos]=useState<{documentId:string;kind:'INVOICE'|'DELIVERY';file:File}[]>([]),[scans,setScans]=useState<Record<string,PreparedInvoiceJob>>({}),[prepDirty,setPrepDirty]=useState(false),[scanBusy,setScanBusy]=useState(false),[scanStatus,setScanStatus]=useState('');
+ // 9.85: the scan (pages, PDF, background upload) lives in StaffScanCapture; the report only waits for it on Save or Submit.
+ const scanRef=useRef<StaffScanHandle>(null),[scan,setScan]=useState<ScanState>({busy:false,pending:false,message:'',error:''}),[finishing,setFinishing]=useState(false),[scanStatus,setScanStatus]=useState('');
+ const onScanState=useCallback((s:ScanState)=>setScan(s),[]);
+ // Documents the background upload added just now, which this render's draft may not show yet.
+ const newDocs=useRef<string[]>([]);
+ const prepDirty=scan.pending,scanBusy=scan.busy;
  useInvoiceDraftGuard(dirty||uploadPending||prepDirty,busy||uploadBusy||scanBusy);
  const change=(update:Partial<ReceiptReport>)=>{setDraft(d=>({...d!,...update}));setDirty(true);setSaved('');};
- const close=()=>{if(!busy&&!uploadBusy&&(!scanBusy||window.confirm('The AI is still reading the invoice. Close anyway? Accounts can finish it later.'))&&(!(dirty||uploadPending||prepDirty)||window.confirm('Discard unsaved delivery report changes?')))onClose();};
- /** After submitting, save the cropped scan and let the AI read it straight away. Staff never see invoice figures. */
- const readSavedScan=async(submitted:{id:string;version:number;receipt:ReceiptReport})=>{
-  const chosen=photos.filter(p=>scans[p.documentId]&&submitted.receipt.documentIds.includes(p.documentId)).sort((a,b)=>a.kind===b.kind?0:a.kind==='INVOICE'?-1:1)[0];
-  if(!chosen){setScanStatus(photos.length?'The photo was not cropped, so Accounts will start the AI reading.':'');return;}
-  setScanBusy(true);
-  try{
-   const outcome=await saveScanAndRead(request,{caseId:submitted.id,documentId:chosen.documentId,expectedVersion:submitted.version},scans[chosen.documentId],setScanStatus);
-   setScanStatus(outcome.state==='COMPLETE'?'Done. The AI has read the invoice and Accounts will see the result.':'The scan is saved. Accounts will finish the AI reading.');
-  }catch(e){setScanStatus('The scan could not be read now. Your report is submitted and Accounts can read it later. ('+(e as Error).message+')');}
-  finally{setScanBusy(false);}
+ const close=()=>{if(!busy&&!uploadBusy&&(!scanBusy||window.confirm('The scan is still uploading. Close anyway? Pages not saved yet will be lost.'))&&(!(dirty||uploadPending||prepDirty)||window.confirm('Discard unsaved delivery report changes?')))onClose();};
+ /** After Submit (9.85): the server reads the scan in the background, so staff can close the screen. Staff never see invoice figures. */
+ const readInBackground=async(submitted:{id:string;receipt:ReceiptReport},documentId:string|null|undefined)=>{
+  if(!documentId||!submitted.receipt.documentIds.includes(documentId))return;
+  try{await request({action:'invoice-case-read-background',caseId:submitted.id,documentId});setScanStatus('The AI is reading the invoice in the background. You can close this screen; Accounts will see the result.');}
+  catch{setScanStatus('Your report is submitted. Accounts will start the AI reading.');}
  };
  const issue=(id:string,update:Partial<ReceiptIssue>)=>change({issues:draft!.issues.map(i=>i.id===id?{...i,...update}:i)});
  const toggle=(status:ReceiptStatus,checked:boolean)=>{
@@ -56,8 +53,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   // Everything still missing is listed at once (10 Dec 2026), not one message per press.
   if(submit){
    const missing:{text:string;focus:string}[]=[];
-   if(!draft!.documentIds.length)missing.push({text:'upload a photo or file of the invoice or delivery note',focus:''});
-   else if(!draft!.readable)missing.push({text:'tick "I can read every page"',focus:'ic-readable'});
+   if(!draft!.documentIds.length&&!scan.pending)missing.push({text:'upload a photo or file of the invoice or delivery note',focus:''});
+   else if(!draft!.readable&&!scan.pending)missing.push({text:'tick "I can read every page"',focus:'ic-readable'});
    if(!draft!.statuses.length)missing.push({text:'choose what arrived (Received, or the problems)',focus:''});
    const empty=draft!.statuses.filter(st=>st!=='RECEIVED'&&!draft!.issues.some(i=>i.kind===st));
    if(empty.length)missing.push({text:'add an item for '+empty.map(st=>staffStatuses[st].toLowerCase()).join(', '),focus:''});
@@ -72,8 +69,13 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    }
   }
   setTodo([]);setNameError('');
-  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...draft,checkedByName:name}:draft});
-  if(result){setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Submitted for Accounts checking. This does not approve the invoice.':'Draft saved.');if(submit)void readSavedScan(result.record);}
+  // Wait for the scan to finish saving (it uploads in the background while staff fill in the report).
+  if(scan.pending||scan.busy){setFinishing(true);const ok=await scanRef.current!.finish().finally(()=>setFinishing(false));if(!ok){setTodo(['finish saving the scanned pages (see the message under step 1)']);return;}}
+  const latest={...draft!,documentIds:[...new Set([...draft!.documentIds,...newDocs.current])]};
+  // A scan removed with Remove/Replace is never read.
+  const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)?ready:null;
+  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,checkedByName:name}:latest});
+  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Submitted for Accounts checking. This does not approve the invoice.':'Draft saved.');if(submit)void readInBackground(result.record,readDoc);}
  };
  const locked=!!record?.receipt.submittedAt;
  return <Modal title="Upload document & report delivery" wide className="ic-compact-dialog ic-staff-report" onClose={close}>
@@ -83,26 +85,23 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>Accounts sent this report back to you</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}
   {!record||!draft?<p role="status">{error?'Your report has not been changed.':'Loading delivery report…'}</p>:<>
    {(locked||activeDocuments(record).some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
-   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
+   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
     <section className="ic-section">
      <h3>1. Upload invoice or delivery note</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
-      <DocumentUpload confirmReadable={false} onPendingChange={onUploadPending} record={record} run={run} kind={kind} label="Photograph or upload document" compact onUploaded={id=>change({documentIds:[...new Set([...draft.documentIds,id])],readable:false})} onUploadedFile={(file,id)=>{if(['image/jpeg','image/png'].includes(file.type))setPhotos(old=>[...old.filter(p=>p.documentId!==id),{documentId:id,kind,file}]);}}/>
+      <StaffScanCapture ref={scanRef} record={record} kind={kind} label="Photograph or upload document" disabled={busy} onRecord={setRecord} onState={onScanState}
+       onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
       const removed=record.documents.find(d=>d.id===id);
-      change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});setPhotos(old=>old.filter(p=>p.documentId!==id));
+      newDocs.current=newDocs.current.filter(v=>v!==id);
+      change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});
       if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved('Removed. Now take a photo or upload the right document above.');window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
       else setSaved('Removed. It is kept under “Removed documents” for the record.');
      }}/>}
      {!locked&&<RemovedDocuments record={record}/>}
-     {!locked&&photos.filter(p=>draft.documentIds.includes(p.documentId)).map(p=><div key={p.documentId} className="ic-staff-scan">
-      {/* No "Use this scan" button any more (10 Dec 2026): the cleaned-up scan is kept automatically and read after Submit. */}
-      <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={busy} onDirty={setPrepDirty}
-       onPrepared={photo=>setScans(old=>({...old,[p.documentId]:photo.plan}))}/>
-     </div>)}
-     {draft.documentIds.length>0?<label className="h-check ic-readable-tick"><input id="ic-readable" type="checkbox" checked={draft.readable} onChange={e=>{change({readable:e.target.checked});setTodo([]);}}/>I can read every page: names, quantities, prices and totals. (If a page is missing or blurry, upload a clearer photo first.)</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
+     {draft.documentIds.length>0||scan.pending?<label className="h-check ic-readable-tick"><input id="ic-readable" type="checkbox" checked={draft.readable} onChange={e=>{change({readable:e.target.checked});setTodo([]);}}/>I can read every page: names, quantities, prices and totals. (If a page is missing or blurry, upload a clearer photo first.)</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
     </section>
     <section className="ic-section">
      <h3>2. Tell Accounts what arrived</h3>
@@ -138,10 +137,10 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    <DeliveryTemperatures orderId={order.id}/>
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
-   {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanBusy&&'⏳ '}{scanStatus}</p>}
+   {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
    {!locked&&<section className="ic-section ic-checked-by"><h3>4. Your name and submit</h3><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time, also after Save draft (the name is not kept in a draft). Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">Still to do before you can submit: {todo.join(' · ')}.</p>}
-   {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy} disabled={uploadPending} onClick={()=>void save(true)}>Submit for checking</Button></>}</div>
+   {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?'Finishing upload…':'Submit for checking'}</Button></>}</div>
   </>}
  </Modal>;
 }
