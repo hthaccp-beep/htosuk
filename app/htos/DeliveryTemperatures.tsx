@@ -21,7 +21,7 @@ export function DeliveryTemperatures({orderId,step=3}:{orderId:string;step?:numb
  // Stage 3 (owner, 9 Dec 2026): the check is open as soon as staff report the delivery, so it is not missed.
  const [open,setOpen]=useState(true);
  // 9.84 (owner, 11 Dec 2026): never hide the probe step without saying why, so staff know who can switch it on.
- if(!allowed)return <section className="ic-section ks-delivery"><h3>{step}. Delivery check (HACCP)</h3><p className="h-notice">The temperature probe check is not switched on for this login, so it is not shown here. Ask a manager to tick <strong>HACCP</strong> for this person in Settings &gt; Team (or give the role <strong>Record kitchen checks</strong>). You can still submit this report.</p></section>;
+ if(!allowed)return <section className="ic-section ks-delivery"><h3>{step}. Delivery check (HACCP)</h3><p className="h-notice">The temperature probe check is not switched on for this login, so it is not shown here. Ask a manager to tick <strong>HACCP</strong> for this person in Settings &gt; Team (or give the role <strong>Record kitchen checks</strong>). The rest of the report works without it.</p></section>;
  return <section className="ic-section ks-delivery">
   <h3>{step}. Delivery check (HACCP)</h3>
   <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in HACCP.</p>

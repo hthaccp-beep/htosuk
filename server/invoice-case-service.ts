@@ -20,12 +20,12 @@ const access=(u:any,p:any,r:InvoiceCase)=>{if(isInvoiceAccounts(u,p))assertInvoi
 const view=(u:any,p:any,r:InvoiceCase)=>isInvoiceAccounts(u,p)||isInvoiceApprover(u,p)?r:staffCase(r);
 
 export function validateInvoiceDocument(input:any){
- if(!input||!['INVOICE','DELIVERY','EVIDENCE','CREDIT','LATER_INVOICE','LATER_DELIVERY'].includes(input.kind)||typeof input.name!=='string'||!input.name.trim()||input.name.length>180)throw new InvoiceCaseError('Choose an invoice, delivery note, photo or credit note.');
+ if(!input||!['INVOICE','DELIVERY','EVIDENCE','CREDIT','LATER_INVOICE','LATER_DELIVERY','ORIGINAL'].includes(input.kind)||typeof input.name!=='string'||!input.name.trim()||input.name.length>180)throw new InvoiceCaseError('Choose an invoice, delivery note, photo or credit note.');
  if(typeof input.base64!=='string'||input.base64.length>4194304||!/^[A-Za-z0-9+/]+={0,2}$/.test(input.base64))throw new InvoiceCaseError('Upload a valid file up to 3 MB.');
  const bytes=Buffer.from(input.base64,'base64');if(bytes.length===0||bytes.length>3*1024*1024||bytes.toString('base64')!==input.base64)throw new InvoiceCaseError('Upload a valid file up to 3 MB.');
  const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255,png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])),pdf=bytes.subarray(0,5).toString()==='%PDF-';
  const mime=jpeg?'image/jpeg':png?'image/png':pdf?'application/pdf':'';
- if(!mime||mime!==input.mime||input.kind==='EVIDENCE'&&pdf)throw new InvoiceCaseError('Use a genuine JPEG, PNG or PDF; item evidence must be a photo.');
+ if(!mime||mime!==input.mime||['EVIDENCE','ORIGINAL'].includes(input.kind)&&pdf)throw new InvoiceCaseError('Use a genuine JPEG, PNG or PDF; item evidence must be a photo.');
  return {bytes,mime,sha256:createHash('sha256').update(bytes).digest('hex')};
 }
 

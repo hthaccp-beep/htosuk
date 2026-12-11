@@ -466,3 +466,7 @@
 .ic-upload-pick{margin:0;min-width:0}.ic-upload-buttons{display:flex;flex-wrap:wrap;gap:10px}.ic-upload-buttons .h-button{min-height:44px;display:inline-flex;align-items:center;gap:8px}.ic-upload-pick>small{color:var(--muted);overflow-wrap:anywhere}
 @media(max-width:700px){.ic-upload-buttons .h-button{flex:1 1 140px;justify-content:center}}
 .ic-checked-by .h-field{max-width:420px;margin:0}.ic-checked-by input{width:100%;min-height:44px;font-size:16px;box-sizing:border-box}.ic-checked-by-line{margin:6px 0}
+/* 9.85 staff scan: pages, Add page, Save pages */
+.ic-scan-capture{display:grid;gap:12px;min-width:0}.ic-scan-page{border:1px solid var(--line,#dde3d6);border-radius:12px;padding:10px}
+.ic-scan-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ic-scan-actions .h-button{min-height:44px;display:inline-flex;align-items:center;gap:8px}
+@media(max-width:700px){.ic-scan-actions .h-button{flex:1 1 140px;justify-content:center}}

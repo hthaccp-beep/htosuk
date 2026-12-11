@@ -1,6 +1,8 @@
-import {detectInvoicePage,rectifyInvoicePage,resizeInvoiceRaster,rotateInvoiceRaster,invoicePhotoBands,type InvoiceRaster,type PhotoPoint} from './invoice-photo.ts';
+import {detectInvoicePage,detectInvoicePageAdaptive,rectifyInvoicePage,resizeInvoiceRaster,rotateInvoiceRaster,invoicePhotoBands,type InvoiceRaster,type PhotoPoint} from './invoice-photo.ts';
 
-export interface ScanOptions {quarterTurns:number;angle:number;shadowReduction:boolean;crop:'auto'|'whole'|'manual';corners?:PhotoPoint[]}
+export interface ScanOptions {quarterTurns:number;angle:number;shadowReduction:boolean;crop:'auto'|'whole'|'manual';corners?:PhotoPoint[];
+ /** 9.85: scanner look (white paper, greyscale). Off keeps the older, gentler shadow lift. */
+ documentLook?:boolean}
 export interface ScanFlag {code:string;title:string;action:string}
 export const defaultScanOptions:ScanOptions={quarterTurns:0,angle:0,shadowReduction:true,crop:'auto'};
 export const wholePageCorners=():PhotoPoint[]=>[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
@@ -31,6 +33,31 @@ export function reduceInvoiceShadows(source:InvoiceRaster):InvoiceRaster{
  return r;
 }
 
+/**
+ * 9.85 scanner look (owner, 11 Dec 2026): even out the light across the page so paper turns white and shadows
+ * disappear, then darken the ink slightly. Greyscale, like a document scanner. Never invents or removes text:
+ * each pixel is only divided by the local paper brightness around it.
+ */
+export function enhanceInvoiceDocument(source:InvoiceRaster):InvoiceRaster{
+ const r=resizeInvoiceRaster(source),cell=24,cols=Math.ceil(r.width/cell),rows=Math.ceil(r.height/cell),bg=new Float64Array(cols*rows);
+ for(let gy=0;gy<rows;gy++)for(let gx=0;gx<cols;gx++){
+  const histogram=new Uint32Array(256);let n=0;
+  for(let y=gy*cell;y<Math.min(r.height,(gy+1)*cell);y+=2)for(let x=gx*cell;x<Math.min(r.width,(gx+1)*cell);x+=2){histogram[Math.round(luminance(r,x,y))]++;n++;}
+  let count=0,value=255;for(let i=0;i<256;i++){count+=histogram[i];if(count>=n*.92){value=i;break;}}bg[gy*cols+gx]=value;
+ }
+ // Smooth the paper map so a cell full of text borrows the brightness of the paper around it.
+ const smooth=new Float64Array(cols*rows);
+ // A cell that is mostly ink (a heading) has a dark 92nd percentile: borrow the brightest neighbour only then.
+ for(let gy=0;gy<rows;gy++)for(let gx=0;gx<cols;gx++){const own=bg[gy*cols+gx];let best=own;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const yy=gy+dy,xx=gx+dx;if(yy<0||xx<0||yy>=rows||xx>=cols)continue;best=Math.max(best,bg[yy*cols+xx]);}smooth[gy*cols+gx]=own<best*.6?best*.85:own;}
+ for(let y=0;y<r.height;y++)for(let x=0;x<r.width;x++){
+  const fx=Math.max(0,Math.min(cols-1,x/cell-.5)),fy=Math.max(0,Math.min(rows-1,y/cell-.5)),x0=Math.floor(fx),y0=Math.floor(fy),x1=Math.min(cols-1,x0+1),y1=Math.min(rows-1,y0+1),dx=fx-x0,dy=fy-y0;
+  const paper=Math.max(24,(smooth[y0*cols+x0]*(1-dx)+smooth[y0*cols+x1]*dx)*(1-dy)+(smooth[y1*cols+x0]*(1-dx)+smooth[y1*cols+x1]*dx)*dy);
+  const ratio=Math.min(1,luminance(r,x,y)/paper*1.06),v=Math.round(255*Math.pow(ratio,1.8)),p=(y*r.width+x)*4;
+  r.data[p]=r.data[p+1]=r.data[p+2]=v;r.data[p+3]=255;
+ }
+ return r;
+}
+
 /** Conservative warnings only. These metrics cannot certify legibility or recognise invoice details. */
 export function invoiceScanFlags(r:InvoiceRaster):ScanFlag[]{
  const flags:ScanFlag[]=[],hist=new Uint32Array(256);let n=0,lap=0,ink=0,edgeInk=0,edgeN=0;
@@ -56,13 +83,13 @@ export function invoiceScanFlags(r:InvoiceRaster):ScanFlag[]{
 export function prepareInvoiceScan(original:InvoiceRaster,options:ScanOptions=defaultScanOptions){
  if(!Number.isInteger(options.quarterTurns)||!Number.isFinite(options.angle)||Math.abs(options.angle)>10||!['auto','whole','manual'].includes(options.crop))throw new Error('Choose a valid crop and a straightening angle between −10° and 10°.');
  let source=resizeInvoiceRaster(original);const turns=((options.quarterTurns%4)+4)%4;if(turns)source=rotateInvoiceRaster(source,turns*90);
- const detected=options.crop==='auto'?detectInvoicePage(source):null;
+ const detected=options.crop==='auto'?(options.documentLook?detectInvoicePageAdaptive(source):detectInvoicePage(source)):null;
  const corners=options.crop==='manual'?options.corners:detected?.map(p=>({x:p.x/(source.width-1),y:p.y/(source.height-1)}));
  if(options.crop==='manual'&&!corners)throw new Error('Choose all four page corners.');
  if(corners)validateScanCorners(corners);
  let image=corners?rectifyInvoicePage(source,corners.map(p=>({x:p.x*(source.width-1),y:p.y*(source.height-1)}))):source;
  const beforeFlags=invoiceScanFlags(image);
- if(options.shadowReduction)image=reduceInvoiceShadows(image);
+ if(options.shadowReduction)image=options.documentLook?enhanceInvoiceDocument(image):reduceInvoiceShadows(image);
  const flags=invoiceScanFlags(image);
  // Do not hide a blur warning just because contrast/brightness changed.
  for(const flag of beforeFlags.filter(f=>f.code==='blur'))if(!flags.some(f=>f.code===flag.code))flags.push(flag);

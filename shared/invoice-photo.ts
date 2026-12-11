@@ -18,23 +18,23 @@ export function resizeInvoiceRaster(r:InvoiceRaster,maxSide=2400):InvoiceRaster{
  return {width,height,data};
 }
 /** Detect a single separated light page. Uncertain/clipped boundaries retain the whole photo. */
-export function detectInvoicePage(r:InvoiceRaster):PhotoPoint[]|null{
+export function detectInvoicePage(r:InvoiceRaster,threshold=220,allowBorder=false):PhotoPoint[]|null{
  validate(r);const small=resizeInvoiceRaster(r,360),w=small.width,h=small.height,seen=new Uint8Array(w*h);let largest:number[]=[],secondSize=0;
  for(let start=0;start<w*h;start++){
-  if(seen[start]||grey(small,start%w,Math.floor(start/w))<220)continue;
+  if(seen[start]||grey(small,start%w,Math.floor(start/w))<threshold)continue;
   const queue=[start];seen[start]=1;
   for(let k=0;k<queue.length;k++){
    const n=queue[k],x=n%w,y=Math.floor(n/w);
-   for(const next of [x>0?n-1:-1,x<w-1?n+1:-1,y>0?n-w:-1,y<h-1?n+w:-1])if(next>=0&&!seen[next]&&grey(small,next%w,Math.floor(next/w))>=220){seen[next]=1;queue.push(next);}
+   for(const next of [x>0?n-1:-1,x<w-1?n+1:-1,y>0?n-w:-1,y<h-1?n+w:-1])if(next>=0&&!seen[next]&&grey(small,next%w,Math.floor(next/w))>=threshold){seen[next]=1;queue.push(next);}
   }
   if(queue.length>largest.length){secondSize=largest.length;largest=queue;}else secondSize=Math.max(secondSize,queue.length);
  }
- if(largest.length<w*h*.25||secondSize>largest.length*.15||largest.some(n=>n%w<=1||n%w>=w-2||Math.floor(n/w)<=1||Math.floor(n/w)>=h-2))return null;
+ if(largest.length<w*h*.25||secondSize>largest.length*.15||!allowBorder&&largest.some(n=>n%w<=1||n%w>=w-2||Math.floor(n/w)<=1||Math.floor(n/w)>=h-2))return null;
  const pts=largest.map(n=>({x:n%w,y:Math.floor(n/w)}));
  const extreme=(score:(p:PhotoPoint)=>number)=>pts.reduce((a,b)=>score(b)<score(a)?b:a);
  const corners=[extreme(p=>p.x+p.y),extreme(p=>p.y-p.x),extreme(p=>-p.x-p.y),extreme(p=>p.x-p.y)];
  const area=Math.abs(corners.reduce((s,p,i)=>s+p.x*corners[(i+1)%4].y-p.y*corners[(i+1)%4].x,0))/2;
- if(area<w*h*.25||largest.length/area<.72||corners.some((p,i)=>distance(p,corners[(i+1)%4])<Math.min(w,h)*.2))return null;
+ if(area<w*h*.25||area>w*h*.97||largest.length/area<(allowBorder?.6:.72)||corners.some((p,i)=>distance(p,corners[(i+1)%4])<Math.min(w,h)*.2))return null;
  // Include a small outside margin rather than clipping text near a detected edge.
  const cx=corners.reduce((s,p)=>s+p.x,0)/4,cy=corners.reduce((s,p)=>s+p.y,0)/4;
  return corners.map(p=>({x:Math.max(0,Math.min(r.width-1,(cx+(p.x-cx)*1.025)*(r.width-1)/(w-1))),y:Math.max(0,Math.min(r.height-1,(cy+(p.y-cy)*1.025)*(r.height-1)/(h-1)))}));
@@ -75,4 +75,33 @@ export function prepareInvoiceRaster(original:InvoiceRaster):PhotoPreparation{
  validate(original);const scaled=resizeInvoiceRaster(original),corners=detectInvoicePage(scaled),image=corners?rectifyInvoicePage(scaled,corners):scaled;
  const sections=invoicePhotoBands(image);
  return {image,corners,rotation:0,bands:sections.bands,warnings:[...(corners?[]:['Page edges are unclear or clipped; the whole photo has been retained.']),...sections.warnings,'Check orientation, every item row and totals. Curved pages, blur and hidden text cannot be repaired automatically.']};
+}
+
+/**
+ * 9.85 staff scan: the strict finder above wants bright paper well inside the photo. Kitchen photos are often
+ * dimmer, so also try the paper/background split that best separates the photo (Otsu), allowing the page to
+ * touch the photo's edge. Still returns null (keep the whole photo) when no clear page is found.
+ */
+export function detectInvoicePageAdaptive(r:InvoiceRaster):PhotoPoint[]|null{
+ const strict=detectInvoicePage(r);if(strict)return strict;
+ const small=resizeInvoiceRaster(r,360),hist=new Float64Array(256);let n=0;
+ for(let y=0;y<small.height;y++)for(let x=0;x<small.width;x++){hist[Math.round(grey(small,x,y))]++;n++;}
+ let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];
+ let sumB=0,wB=0,best=0,threshold=0;
+ for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sumB+=t*hist[t];const mB=sumB/wB,mF=(sum-sumB)/wF,between=wB*wF*(mB-mF)*(mB-mF);if(between>best){best=between;threshold=t;}}
+ if(threshold<60||threshold>235)return null;
+ const found=detectInvoicePage(r,threshold+1,true);
+ return found&&pageShaped(found)?found:null;
+}
+/** A photographed page is roughly a rectangle: similar opposite sides and corners near square. A shadow cutting the page gives a skewed shape, which is refused. */
+export function pageShaped(p:PhotoPoint[]){
+ const side=(i:number)=>distance(p[i],p[(i+1)%4]);
+ const ratio=(a:number,b:number)=>Math.min(a,b)/Math.max(a,b);
+ if(ratio(side(0),side(2))<.8||ratio(side(1),side(3))<.8)return false;
+ for(let i=0;i<4;i++){
+  const a=p[(i+3)%4],b=p[i],c=p[(i+1)%4],v1={x:a.x-b.x,y:a.y-b.y},v2={x:c.x-b.x,y:c.y-b.y};
+  const cos=(v1.x*v2.x+v1.y*v2.y)/(Math.hypot(v1.x,v1.y)*Math.hypot(v2.x,v2.y)||1);
+  if(Math.abs(cos)>Math.sin(Math.PI/180*22))return false;
+ }
+ return true;
 }

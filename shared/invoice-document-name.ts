@@ -1,6 +1,6 @@
 import type {InvoiceCase,InvoiceDocument,DocumentKind} from './invoice-case.ts';
 
-const kindLabels:Record<DocumentKind,string>={INVOICE:'Invoice',DELIVERY:'Delivery note',EVIDENCE:'Photo evidence',CREDIT:'Credit note',LATER_INVOICE:'Later invoice',LATER_DELIVERY:'Later delivery note'};
+const kindLabels:Record<DocumentKind,string>={INVOICE:'Invoice',DELIVERY:'Delivery note',EVIDENCE:'Photo evidence',CREDIT:'Credit note',LATER_INVOICE:'Later invoice',LATER_DELIVERY:'Later delivery note',ORIGINAL:'Original photo'};
 const extensions:Record<string,string>={'image/jpeg':'jpg','image/png':'png','application/pdf':'pdf','image/webp':'webp','image/heic':'heic'};
 
 function day(at:string){

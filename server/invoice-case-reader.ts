@@ -32,7 +32,8 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
   const open=!!record.receipt.submittedAt&&record.status!=='APPROVED'&&!record.claim&&!record.laterReceipts?.some(r=>r.status==='APPROVED');
   if(body.action!=='invoice-case-reading-recover'){
    const photo=['image/jpeg','image/png'].includes(document.mime);
-   const source=photo?(await tx.get(db.collection('_invoice_case_documents').doc(document.id))).data():null;
+   // 9.85: a scanned PDF from the staff scan carries its own prepared sections.
+   const source=photo||document.mime==='application/pdf'?(await tx.get(db.collection('_invoice_case_documents').doc(document.id))).data():null;
    const preparation=source?.preparedId?(await tx.get(db.collection('_invoice_case_documents').doc(document.id).collection('preparations').doc(source.preparedId))).data():null;
    const prepared=preparation?.state==='READY'&&preparation.documentHash===document.sha256;
    return {state:job?.state||'NOT_READ',completed:job?.completed,total:job?.total,canRead:!!gate&&open&&(!gate.requiresPreparation||prepared)&&(!job||gate.resumable===true&&job.state==='PAUSED'),canRecover:open&&job?.state==='RESULT_REQUIRES_RECOVERY',enabled:!!gate,prepared,canPrepare:open&&photo&&!job&&!prepared,preparationRequired:!!gate?.requiresPreparation};

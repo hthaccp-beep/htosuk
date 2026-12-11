@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {InvoiceUploadPreview,type UploadPendingChange} from './InvoiceUploadPreview';
 import {validateInvoiceUploadFile} from '../../shared/invoice-upload-preview';
 import {useBlocker} from 'react-router-dom';
@@ -18,8 +18,11 @@ export function useInvoiceCase(caseId:string){
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{let active=true;setRecord(null);setError('');request({action:'invoice-case-get',caseId}).then(r=>{if(active)setRecord(r.record);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[caseId,request]);
  const run=async(body:any)=>{if(running.current)return null;const targetCaseId=caseIdRef.current;running.current=true;setBusy(true);setError('');const end=beginPendingWork();try{const result=await request({caseId:targetCaseId,...body});if(alive.current&&caseIdRef.current===targetCaseId&&result.record)setRecord(result.record);return result;}catch(e){if(alive.current&&caseIdRef.current===targetCaseId)setError((e as Error).message);return null;}finally{running.current=false;if(alive.current)setBusy(false);end();}};
- const command=(kind:string,payload:any={})=>run({action:'invoice-case-command',command:{...payload,kind,expectedVersion:record?.version,requestId:crypto.randomUUID()}});
- return {record,setRecord,error,busy,run,command};
+ // 9.85: the newest record, also when a background upload updated it a moment ago (before React re-rendered).
+ const latest=useRef(record);latest.current=record&&latest.current&&latest.current.id===record.id&&latest.current.version>record.version?latest.current:record;
+ const keepRecord=useCallback((next:InvoiceCase)=>{latest.current=next;setRecord(next);},[]);
+ const command=(kind:string,payload:any={})=>run({action:'invoice-case-command',command:{...payload,kind,expectedVersion:latest.current?.version,requestId:crypto.randomUUID()}});
+ return {record,setRecord:keepRecord,error,busy,run,command};
 }
 export function useInvoiceDraftGuard(dirty:boolean,busy=false){
  useUpdateProtection(dirty||busy);
