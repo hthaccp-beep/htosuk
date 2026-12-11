@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {protectUpdate, updateBlockerCount, updateHold, type UpdateSafety} from '../shared/update-safety.ts';
+import {isOrdersScreen, protectUpdate, updateBlockerCount, updateHold, type UpdateSafety} from '../shared/update-safety.ts';
 
 const clean: UpdateSafety = {ready:true,signedIn:true,path:'/',pending:0,drafts:false,protectedWork:0,editorOpen:false,enteredText:false};
 test('updates are safe on the idle overview for any role, with no role or price access changes', () => {
@@ -10,7 +10,7 @@ test('updates are safe on the idle overview for any role, with no role or price 
   assert.equal(updateHold({...clean,signedIn:false}), '');
 });
 test('every unfinished-work signal independently prevents automatic and manual reload', () => {
-  for (const patch of [{ready:false},{pending:1},{protectedWork:1},{editorOpen:true},{unsavedChanges:true},{enteredText:true,path:'/kitchen'},{drafts:true,path:'/kitchen'},{path:'/settings'},{path:'/kitchen'},{path:'/menu'},{path:'/unknown'}])
+  for (const patch of [{ready:false},{pending:1},{protectedWork:1},{editorOpen:true},{unsavedChanges:true},{enteredText:true,path:'/menu'},{drafts:true,path:'/menu'},{path:'/settings'},{path:'/menu'},{path:'/unknown'}])
     assert.ok(updateHold({...clean,...patch}),JSON.stringify(patch));
 });
 test('Overview (/overview) is a safe landing screen, and a saved basket no longer holds the update there', () => {
@@ -21,15 +21,15 @@ test('Overview (/overview) is a safe landing screen, and a saved basket no longe
     assert.ok(updateHold({...clean,path:'/overview',...patch}),JSON.stringify(patch));
 });
 test('9.81: Orders work screens update without signing out, unless something is unsaved', () => {
-  for (const path of ['/new-order','/checks','/checklists','/stock','/catalogue-prices','/orders','/deliveries','/reports']) {
+  for (const path of ['/new-order','/checks','/checklists','/stock','/catalogue-prices','/orders','/deliveries','/reports','/kitchen']) {
     assert.equal(updateHold({...clean,path}), '', path);
     // A search box with text, or a saved basket, no longer pauses the update on Orders screens.
     assert.equal(updateHold({...clean,path,enteredText:true,drafts:true}), '', path);
     assert.match(updateHold({...clean,path,unsavedChanges:true}), /Save or finish/, path);
     for (const patch of [{pending:1},{protectedWork:1},{editorOpen:true},{ready:false}]) assert.ok(updateHold({...clean,path,...patch}), path+JSON.stringify(patch));
   }
-  // HACCP and Menu screens are unchanged: they still pause while signed in.
-  for (const path of ['/kitchen','/menu']) assert.match(updateHold({...clean,path}), /return to Overview/);
+  // 9.82: HACCP follows the same rules. Menu is unchanged: it still pauses while signed in.
+  for (const path of ['/menu']) assert.match(updateHold({...clean,path}), /return to Overview/);
 });
 test('nested work protection is released independently and cleanup is idempotent', () => {
   const first=protectUpdate(), second=protectUpdate();
@@ -40,7 +40,7 @@ test('only a mounted ready Team list opts Settings into safe updating', () => {
   assert.equal(updateHold({...clean,path:'/settings',teamListReady:true}), '');
   for (const patch of [{teamListReady:false},{ready:false},{pending:1},{drafts:true},{protectedWork:1},{editorOpen:true},{enteredText:true}])
     assert.ok(updateHold({...clean,path:'/settings',teamListReady:true,...patch}),JSON.stringify(patch));
-  assert.ok(updateHold({...clean,path:'/kitchen',teamListReady:true}));
+  assert.ok(updateHold({...clean,path:'/menu',teamListReady:true}));
   assert.ok(updateHold({...clean,path:'/unknown',teamListReady:true}));
 });
 async function workerCheck(clients: {id:string;url:string;navigate?:(url:string)=>Promise<unknown>}[], sourceId='this-tab', extra:Record<string,unknown>={}) {
@@ -96,4 +96,10 @@ test('a forced update skips "Leave site?" warnings only after it starts, and the
   let replaced = '';
   cleanReloadMarker({href: 'https://x.invalid/?htos-reload=1&a=2#/checks'}, {state: null, replaceState: (_s: unknown, _t: string, url?: string | URL | null) => { replaced = String(url); }});
   assert.equal(replaced, '/?a=2#/checks');
+});
+
+test('9.82: HACCP screens get the timed forced update too; Menu and Settings do not', () => {
+  assert.equal(isOrdersScreen('/kitchen'), true);
+  assert.equal(isOrdersScreen('/new-order'), true);
+  for (const path of ['/menu','/settings','/unknown']) assert.equal(isOrdersScreen(path), false, path);
 });
