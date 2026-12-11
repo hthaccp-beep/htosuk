@@ -194,3 +194,10 @@ test('an existing email user can be moved to a username', async () => {
   assert.equal(h.auth.get('kim').email, `kim.soho@${USERNAME_LOGIN_DOMAIN}`);
   assert.equal(h.users.get('kim')!.workspaces, undefined, 'a save without ticks leaves access as it was');
 });
+
+test('the HACCP tick still lets Orders staff record delivery temperatures (9.84)', () => {
+  const roles = {STAFF: ['place_orders']};
+  const both = staff({workspaces: ['orders', 'kitchen']});
+  assert.equal(checkUserActionPermission(deliveryTemperatureUser(both), 'record_kitchen_checks', roles), true);
+  assert.equal(checkUserActionPermission(deliveryTemperatureUser(staff({workspaces: ['orders']})), 'record_kitchen_checks', roles), false);
+});

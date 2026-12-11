@@ -13,16 +13,17 @@ type Row = {include:boolean;storage:Storage;reading:string;batch:string;useBy:st
 const emptyReceipt = {batch:'',useBy:'',packaging:'' as const,thawing:'' as const,decision:'' as const,condition:[] as DeliveryCondition[],remark:''};
 
 /** Delivery temperatures are captured once, here at Receiving, and shown in Kitchen Safety's records. */
-export function DeliveryTemperatures({orderId}:{orderId:string}){
+export function DeliveryTemperatures({orderId,step=3}:{orderId:string;step?:number}){
  const user=useAppStore(s=>s.currentUser);
  // Staff with Orders ticked record delivery temperatures here even without HACCP ticked.
  const deliveryUser=user&&deliveryTemperatureUser(user);
  const allowed=can(deliveryUser,'view_kitchen_safety')&&can(deliveryUser,'record_kitchen_checks');
  // Stage 3 (owner, 9 Dec 2026): the check is open as soon as staff report the delivery, so it is not missed.
  const [open,setOpen]=useState(true);
- if(!allowed)return null;
+ // 9.84 (owner, 11 Dec 2026): never hide the probe step without saying why, so staff know who can switch it on.
+ if(!allowed)return <section className="ic-section ks-delivery"><h3>{step}. Delivery check (HACCP)</h3><p className="h-notice">The temperature probe check is not switched on for this login, so it is not shown here. Ask a manager to tick <strong>HACCP</strong> for this person in Settings &gt; Team (or give the role <strong>Record kitchen checks</strong>). You can still submit this report.</p></section>;
  return <section className="ic-section ks-delivery">
-  <h3>3. Delivery check (HACCP)</h3>
+  <h3>{step}. Delivery check (HACCP)</h3>
   <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in HACCP.</p>
   {open?<DeliveryTemperatureForm orderId={orderId}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
  </section>;
