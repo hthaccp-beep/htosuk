@@ -4,6 +4,7 @@
 .h-safe-update>[role=status]{flex:1 1 260px;min-width:0}.h-safe-update p{margin:4px 0 0;max-width:72ch;overflow-wrap:anywhere}.h-safe-update-actions{display:flex;gap:10px;flex-wrap:wrap}.h-safe-update button{border:1px solid #395c31;border-radius:8px;min-height:44px;padding:8px 16px;color:#fff;background:#395c31;font:inherit;cursor:pointer}.h-safe-update button+button{background:transparent;color:#395c31}.h-safe-update button:disabled{opacity:.65;cursor:wait}.h-login-card .h-safe-update{margin:0 0 20px}
 .h-update-cover{position:fixed;inset:0;z-index:100000;background:#f6f6eff5;color:#203b30;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;font:18px/1.5 'DM Sans',sans-serif}
 .h-safe-update-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px}.h-update-spinner{flex:none;animation:h-update-spin 1s linear infinite}.h-update-cover>.h-update-spinner{margin-bottom:18px}.h-update-cover p{max-width:42ch;overflow-wrap:anywhere}.h-update-cover p+p{font-size:15px}
+#h-update-required-title{font-size:24px}.h-update-required-actions{border:0;background:transparent;justify-content:center;margin:12px 0 0}
 @keyframes h-update-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.h-update-spinner{animation:none}}
 @media(max-width:600px){.h-workspace-caption .h-update-check{display:block;margin-left:0;padding:0;line-height:1.2}}

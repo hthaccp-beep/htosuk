@@ -46,6 +46,7 @@ import {addReadCounts,validCounts,ReadLogError,readTodayLog} from '../../server/
 import {backupAction,backupErrorStatus,driveBackupCron,googleBackupStatus} from '../../server/backup-service.ts';
 import {driveClient} from '../../server/google-drive.ts';
 import {parseServiceAccount,readServerConfig} from '../../server/htos-runtime.ts';
+import {refuseOutdatedClient} from '../../server/client-version.ts';
 
 // Every request is metered: the response carries X-HTOS-Reads (documents this request read), which the
 // device adds to HTOS's own read log. Cron jobs log their reads directly.
@@ -67,6 +68,7 @@ async function handle(req:VercelRequest,res:VercelResponse){
   catch{res.statusCode=302;res.setHeader('Location','/settings');return res.end();}
  }
  if(req.method!=='POST')return res.status(405).json({error:'POST required.'});
+ if(refuseOutdatedClient(req,res))return;
  const token=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
  if(!token)return res.status(401).json({error:'Please sign in.'});
  try{

@@ -10,16 +10,26 @@ test('updates are safe on the idle overview for any role, with no role or price 
   assert.equal(updateHold({...clean,signedIn:false}), '');
 });
 test('every unfinished-work signal independently prevents automatic and manual reload', () => {
-  for (const patch of [{ready:false},{pending:1},{drafts:true,path:'/new-order'},{protectedWork:1},{editorOpen:true},{enteredText:true},{path:'/new-order'},{path:'/settings'},{path:'/checks'},{path:'/unknown'}])
+  for (const patch of [{ready:false},{pending:1},{protectedWork:1},{editorOpen:true},{unsavedChanges:true},{enteredText:true,path:'/kitchen'},{drafts:true,path:'/kitchen'},{path:'/settings'},{path:'/kitchen'},{path:'/menu'},{path:'/unknown'}])
     assert.ok(updateHold({...clean,...patch}),JSON.stringify(patch));
 });
 test('Overview (/overview) is a safe landing screen, and a saved basket no longer holds the update there', () => {
   assert.equal(updateHold({...clean,path:'/overview'}), '');
   assert.equal(updateHold({...clean,path:'/overview',drafts:true}), '');
   assert.equal(updateHold({...clean,path:'/',drafts:true}), '');
-  for (const patch of [{pending:1},{protectedWork:1},{editorOpen:true},{enteredText:true}])
+  for (const patch of [{pending:1},{protectedWork:1},{editorOpen:true},{unsavedChanges:true}])
     assert.ok(updateHold({...clean,path:'/overview',...patch}),JSON.stringify(patch));
-  assert.ok(updateHold({...clean,path:'/new-order',drafts:true}));
+});
+test('9.81: Orders work screens update without signing out, unless something is unsaved', () => {
+  for (const path of ['/new-order','/checks','/checklists','/stock','/catalogue-prices','/orders','/deliveries','/reports']) {
+    assert.equal(updateHold({...clean,path}), '', path);
+    // A search box with text, or a saved basket, no longer pauses the update on Orders screens.
+    assert.equal(updateHold({...clean,path,enteredText:true,drafts:true}), '', path);
+    assert.match(updateHold({...clean,path,unsavedChanges:true}), /Save or finish/, path);
+    for (const patch of [{pending:1},{protectedWork:1},{editorOpen:true},{ready:false}]) assert.ok(updateHold({...clean,path,...patch}), path+JSON.stringify(patch));
+  }
+  // HACCP and Menu screens are unchanged: they still pause while signed in.
+  for (const path of ['/kitchen','/menu']) assert.match(updateHold({...clean,path}), /return to Overview/);
 });
 test('nested work protection is released independently and cleanup is idempotent', () => {
   const first=protectUpdate(), second=protectUpdate();
@@ -30,7 +40,7 @@ test('only a mounted ready Team list opts Settings into safe updating', () => {
   assert.equal(updateHold({...clean,path:'/settings',teamListReady:true}), '');
   for (const patch of [{teamListReady:false},{ready:false},{pending:1},{drafts:true},{protectedWork:1},{editorOpen:true},{enteredText:true}])
     assert.ok(updateHold({...clean,path:'/settings',teamListReady:true,...patch}),JSON.stringify(patch));
-  assert.ok(updateHold({...clean,path:'/new-order',teamListReady:true}));
+  assert.ok(updateHold({...clean,path:'/kitchen',teamListReady:true}));
   assert.ok(updateHold({...clean,path:'/unknown',teamListReady:true}));
 });
 async function workerCheck(clients: {id:string;url:string;navigate?:(url:string)=>Promise<unknown>}[], sourceId='this-tab', extra:Record<string,unknown>={}) {
