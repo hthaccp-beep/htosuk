@@ -7,7 +7,7 @@ export const productColumnDefinitions = {
  code:['Code',90], category:['Category',135], packSize:['Pack size',110],
  casePrice:['Case £',72], packPrice:['Unit £',72], vat:['VAT',65],
  units:['Ordering units',135], caseUnitName:['Case label',100], packUnitName:['Unit label',100],
- active:['Active',65], spec:['Spec sheet',125], branches:['Branches',180], minParLevel:['Min. stock',85], targetParLevel:['Target stock',90],
+ active:['Active',65], storage:['Storage',150], spec:['Spec sheet',125], branches:['Branches',180], minParLevel:['Min. stock',85], targetParLevel:['Target stock',90],
  systemId:['System ID',180], changes:['Changes',95],
 } as const;
 export type ProductColumn = keyof typeof productColumnDefinitions;
@@ -17,7 +17,7 @@ export const productColumnSizes:ColumnDefinitions=Object.fromEntries(
 );
 export const productColumnWidthsKey='htos-product-bulk-column-widths';
 export const productColumnPresets:Record<string,ProductColumn[]> = {
- Everyday:['code','category','packSize','casePrice','packPrice','vat','active','spec'],
+ Everyday:['code','category','packSize','casePrice','packPrice','vat','storage','active','spec'],
  Prices:['code','packSize','casePrice','packPrice','vat'],
  'All columns':(Object.keys(productColumnDefinitions) as ProductColumn[]).filter(k=>k!=='product'&&k!=='changes'),
 };

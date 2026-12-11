@@ -30,6 +30,9 @@ const data = new Map<string,any>(Object.entries({
     allergens:{'Cereals containing gluten':'CONTAINS',Eggs:'CONTAINS',Soya:'CONTAINS',Milk:'MAY_CONTAIN',Celery:'FREE',Crustaceans:'FREE',Fish:'FREE',Lupin:'FREE',Molluscs:'FREE',Mustard:'FREE','Tree nuts':'FREE',Peanuts:'FREE',Sesame:'MAY_CONTAIN',Sulphites:'FREE'}},
   'menu_recipes/m2':{kind:'dish',name:'Test salmon nigiri',code:'T02',category:'Sushi',status:'draft',allergenStatus:'not_reviewed',allergens:{Fish:'CONTAINS'}},
   'menu_recipes/m3':{kind:'dish',name:'Test edamame',code:'T03',category:'Sides',status:'approved',allergenStatus:'reviewed',allergenReviewedByName:'Preview owner',allergenReviewedAt:'2026-11-30T10:00:00.000Z',allergens:{Soya:'CONTAINS'}},
+  // ?storage=set: products have a storage type (Products › Bulk edit); ?storage=ambient: nothing to probe.
+  ...(()=>{const mode=new URLSearchParams(location.search).get('storage');const s=mode==='set'?['CHILLED','FROZEN','AMBIENT']:mode==='ambient'?['AMBIENT','AMBIENT','AMBIENT']:[];
+   return Object.fromEntries(['Test chicken thighs 2 kg','Test frozen edamame 1 kg','Test jasmine rice 20 kg'].map((name,i)=>[`products/p${i+1}`,{name,supplierId:'s1',...(s[i]?{storage:s[i]}:{})}]));})(),
   'orders/o1':{status:'PLACED',branchId:'b1',supplierId:'s1',supplierNameSnapshot:'Synthetic supplier',items:[{productId:'p1',productNameSnapshot:'Test chicken thighs 2 kg'},{productId:'p2',productNameSnapshot:'Test frozen edamame 1 kg'},{productId:'p3',productNameSnapshot:'Test jasmine rice 20 kg'}],manualItems:[]},
   'suppliers/s1':{name:'Synthetic supplier',active:true},'suppliers/s2':{name:'Test fishmonger',active:true},
 }));
@@ -42,7 +45,7 @@ const db:any = {doc:(path:string)=>({path}),collection:(path:string)=>new Query(
   const result = await fn({get:async(ref:any)=>{ if(!(ref instanceof Query))return snapshot(ref.path);
     const paths=[...data.keys()].filter(p=>p.startsWith(ref.path+'/')&&p.split('/').length===2&&ref.filters.every(([k,v,op]:any)=>{const x=data.get(p)[k];return op==='array-contains'?Array.isArray(x)&&x.includes(v):op==='in'?Array.isArray(v)&&v.includes(x):Array.isArray(v)?JSON.stringify(x)===JSON.stringify(v):x===v;})).sort().slice(0,ref.count);
     return {docs:paths.map(snapshot),size:paths.length}; },
-    create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value})});
+    create:(ref:any,value:any)=>writes.push({path:ref.path,value,create:true}),set:(ref:any,value:any)=>writes.push({path:ref.path,value}),update:(ref:any,value:any)=>writes.push({path:ref.path,value:{...data.get(ref.path),...value}})});
   for (const w of writes) if (w.create&&data.has(w.path)) throw new Error('Duplicate document');
   for (const w of writes) data.set(w.path,structuredClone(w.value));
   return result;

@@ -10,6 +10,7 @@ import {assignedBranches, hasBranchScope, hasSupplierScope} from '../shared/orde
 import {savedListOrder} from '../shared/list-order.ts';
 import {createAuditLogEntry} from './audit-log-service.ts';
 import {DELIVERY_TEMPERATURE_ACTIONS,deliveryTemperatureUser} from '../shared/workspace-access.ts';
+import {isProductStorage,productStorageLabels,type ProductStorage} from '../shared/product-storage.ts';
 import {FORM_GROUPS,
   PROCEDURE_STATUS, answerException, buildTasks, isMeter, CARRY_DAYS, branchClosed, branchDay, closingTime, type BranchDay, londonDate, outsideDraft, validTime, equipmentKinds, checklistKinds, answerTypes, frequencies, storageLabels,
   processKinds, washMethods, parasiteMethods, parasiteFreezeOk, PH_BUFFERS, documentCategories, CERTIFICATE_CATEGORY, readingTypes, sessions, probeOutcomes, packagingLabels, thawingLabels, receiptDecisions, actionStage, actionStages, type ActionStage, emptyReminders, type ReminderSettings, dayScore, addDays, ALLERGENS, type CoolingBatch, type DayScore, type KitchenDocument, type ProcessDetail, type ProcessLimits,
@@ -798,12 +799,39 @@ async function deliveryGet(ctx:Ctx, body:any) {
   const {orderId,order,lines} = await orderFor(ctx,body.orderId);
   const records = (await ctx.tx.get(ctx.db.collection(C.records).where('orderId','==',orderId).limit(50))).docs.map(d=>({...d.data(),id:d.id}) as KitchenRecord).sort((a,b)=>a.observedAt.localeCompare(b.observedAt));
   const probes = (await listEquipment(ctx,order.branchId)).filter(e=>e.kind==='PROBE' && e.active).map(e=>({id:e.id,name:e.name}));
-  const storage:Record<string,Storage> = {};
+  const storage = await productStorageFor(ctx,lines);
+  return {orderId,branchId:order.branchId,supplierName:order.supplierNameSnapshot||'',lines:lines.map(({lineId,name,productId})=>({lineId,name,product:!!productId})),records,probes,storage,limits:await deliveryLimits(ctx),photoRules:(await photoRules(ctx)).byRole};
+}
+/**
+ * Each product's storage: set on the product (Products › Bulk edit, or corrected by staff at delivery).
+ * Before 9.80 it was remembered in ks_product_storage the first time a product was probed; that is still read when the product has none.
+ */
+async function productStorageFor(ctx:Ctx, lines:{lineId:string;productId:string}[]) {
+  const storage:Record<string,ProductStorage> = {};
   for (const line of lines.filter(l=>l.productId)) {
+    const product = (await ctx.tx.get(ctx.db.doc(`products/${line.productId}`))).data();
+    if (isProductStorage(product?.storage)) { storage[line.lineId] = product!.storage; continue; }
     const tag = (await ctx.tx.get(ctx.db.doc(`${C.storage}/${line.productId}`))).data();
-    if (tag?.storage) storage[line.lineId] = tag.storage;
+    if (isProductStorage(tag?.storage)) storage[line.lineId] = tag!.storage;
   }
-  return {orderId,branchId:order.branchId,supplierName:order.supplierNameSnapshot||'',lines:lines.map(({lineId,name})=>({lineId,name})),records,probes,storage,limits:await deliveryLimits(ctx),photoRules:(await photoRules(ctx)).byRole};
+  return storage;
+}
+/** Staff correct how a product on this delivery is stored (Chilled, Frozen, or no probe needed). It is kept for every later delivery. */
+async function deliveryStorage(ctx:Ctx, body:any) {
+  needs(ctx,'record_kitchen_checks');
+  const {orderId,order,lines} = await orderFor(ctx,body.orderId);
+  const line = lines.find(l=>l.productId && l.lineId===body.lineId);
+  if (!line) throw new KitchenError('This item is not on the order. Reload and try again.');
+  if (!isProductStorage(body.storage)) throw new KitchenError('Choose Chilled, Frozen or No probe needed.');
+  const ref = ctx.db.doc(`products/${line.productId}`);
+  const product = (await ctx.tx.get(ref)).data();
+  if (!product) throw new KitchenError('This product is no longer in the catalogue.',404);
+  const before = isProductStorage(product.storage)?product.storage:'';
+  if (before!==body.storage) {
+    ctx.tx.update(ref,{storage:body.storage});
+    audit(ctx,'KS_PRODUCT_STORAGE',line.productId,order.branchId,{orderId,product:line.name,before:before?productStorageLabels[before as ProductStorage]:'Not set',after:productStorageLabels[body.storage as ProductStorage]});
+  }
+  return {lineId:line.lineId,storage:body.storage,byName:ctx.name};
 }
 async function deliveryRecord(ctx:Ctx, body:any) {
   needs(ctx,'record_kitchen_checks');
@@ -857,17 +885,19 @@ async function deliveryRecord(ctx:Ctx, body:any) {
     return {lineId:line.lineId,name:line.name,storage,reading:value,exception:reasons.length>0,batch:text(l.batch,`Batch for “${line.name}”`,60),useBy,packaging,thawing,decision,reasons,
       ...(condition.length?{condition}:{}),...(remark?{remark}:{})};
   });
+  // A product probed for the first time keeps that storage type for later deliveries (staff can still change it).
   const tags:Array<{productId:string;storage:Storage}> = [];
+  const known = planned?await productStorageFor(ctx,lines):{};
   for (const r of readings) {
     const productId = lines.find(l=>l.lineId===r.lineId)!.productId;
-    if (productId && !(await ctx.tx.get(ctx.db.doc(`${C.storage}/${productId}`))).exists) tags.push({productId,storage:r.storage});
+    if (productId && !known[r.lineId] && (await ctx.tx.get(ctx.db.doc(`products/${productId}`))).exists) tags.push({productId,storage:r.storage});
   }
   const record = baseRecord(ctx,id,'DELIVERY_TEMPERATURE',branchId,branchName,at,body,correction);
   Object.assign(record,orderId?{orderId}:{},{delivery:{orderId,supplierName:String(order.supplierNameSnapshot||''),...(supplier?{supplierId:supplier.supplierId,unplanned:true}:{}),probeId,probeName:probe?.name||'',lines:readings,draftChilledMax:limits.chilledMax,draftFrozenMax:limits.frozenMax}});
   record.exceptionReasons = readings.filter(r=>r.exception).map(r=>`${r.name}: ${r.reasons!.join('; ')}.`);
   if (body.concern===true) record.exceptionReasons.push('Staff raised a concern.');
   record.exception = record.exceptionReasons.length>0;
-  for (const tag of tags) ctx.tx.create(ctx.db.doc(`${C.storage}/${tag.productId}`),{storage:tag.storage,setAt:ctx.now,setBy:ctx.uid,setByName:ctx.name,source:id});
+  for (const tag of tags) ctx.tx.update(ctx.db.doc(`products/${tag.productId}`),{storage:tag.storage});
   return {record:finishRecord(ctx,record,branchName,`Delivery from ${record.delivery!.supplierName||'supplier'}: needs follow-up`)};
 }
 
@@ -1393,7 +1423,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     catch (e) { if (e instanceof FormReadError) throw new KitchenError(e.message,e.status); throw e; }
   }
   const supported = ['ks-setup','ks-today','ks-missed','ks-records','ks-record-get','ks-record','ks-review','ks-actions','ks-action-note','ks-action-close',
-    'ks-equipment-save','ks-checklist-save','ks-plan-save','ks-photo-rules-save','ks-checklist-copy','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record',
+    'ks-equipment-save','ks-checklist-save','ks-plan-save','ks-photo-rules-save','ks-checklist-copy','ks-checklist-versions','ks-limits-save','ks-delivery-get','ks-delivery-record','ks-delivery-storage',
     'ks-cooling-active','ks-cooling-stop','ks-process-limits-save','ks-dashboard','ks-scores','ks-export','ks-eho','ks-doc-list','ks-doc-upload','ks-doc-download','ks-doc-share','ks-allergens','ks-photo','ks-reminders-save','ks-manual-list','ks-manual-start','ks-manual-save','ks-manual-approve','ks-manual-versions',
     'ks-manual-approve-many','ks-manual-settings-save','ks-manual-sign','ks-manual-read-status','ks-manual-reviews','ks-manual-review-save','ks-manual-review-close',
     'ks-manual-branch-notes','ks-manual-branch-save','ks-manual-branch-approve','ks-manual-comments','ks-manual-comment','ks-manual-comment-resolve','ks-push-key','ks-push-subscribe','ks-push-unsubscribe'];
@@ -1476,6 +1506,7 @@ export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>
     else if (action==='ks-record') result = await saveRecord(ctx,body);
     else if (action==='ks-delivery-get') result = await deliveryGet(ctx,body);
     else if (action==='ks-delivery-record') result = await deliveryRecord(ctx,body);
+    else if (action==='ks-delivery-storage') result = await deliveryStorage(ctx,body);
     else if (action==='ks-review') result = await review(ctx,body);
     else if (action==='ks-action-note') result = await actionUpdate(ctx,body,false);
     else if (action==='ks-action-close') result = await actionUpdate(ctx,body,true);
