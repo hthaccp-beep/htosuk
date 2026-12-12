@@ -1,4 +1,5 @@
 import {StaffReportSummary} from './StaffUploadSummary';
+import {tr} from './i18n';
 import {PAPER_NOTE,isPaperIssue,recentCheckedByNames,rememberCheckedByName} from './staffQuickReport';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
@@ -33,12 +34,12 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
  const prepDirty=scan.pending,scanBusy=scan.busy;
  useInvoiceDraftGuard(dirty||uploadPending||prepDirty,busy||uploadBusy||scanBusy);
  const change=(update:Partial<ReceiptReport>)=>{setDraft(d=>({...d!,...update}));setDirty(true);setSaved('');};
- const close=()=>{if(!busy&&!uploadBusy&&(!scanBusy||window.confirm('The scan is still uploading. Close anyway? Pages not saved yet will be lost.'))&&(!(dirty||uploadPending||prepDirty)||window.confirm('Discard unsaved delivery report changes?')))onClose();};
+ const close=()=>{if(!busy&&!uploadBusy&&(!scanBusy||window.confirm(tr('The scan is still uploading. Close anyway? Pages not saved yet will be lost.')))&&(!(dirty||uploadPending||prepDirty)||window.confirm(tr('Discard unsaved delivery report changes?'))))onClose();};
  /** After Submit (9.85): the server reads the scan in the background, so staff can close the screen. Staff never see invoice figures. */
  const readInBackground=async(submitted:{id:string;receipt:ReceiptReport},documentId:string|null|undefined)=>{
   if(!documentId||!submitted.receipt.documentIds.includes(documentId))return;
   try{await request({action:'invoice-case-read-background',caseId:submitted.id,documentId});setScanStatus('The AI is reading the invoice in the background. You can close this screen; Accounts will see the result.');}
-  catch{setScanStatus('Your report is submitted. Accounts will start the AI reading.');}
+  catch{setScanStatus(tr('Your report is submitted. Accounts will start the AI reading.'));}
  };
  const issue=(id:string,update:Partial<ReceiptIssue>)=>change({issues:draft!.issues.map(i=>i.id===id?{...i,...update}:i)});
  const toggle=(status:ReceiptStatus,checked:boolean)=>{
@@ -65,13 +66,13 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    if(!draft!.documentIds.length&&!scan.pending)missing.push({text:'take a photo of the invoice or delivery note',focus:''});
    if(!draft!.statuses.length)missing.push({text:'choose "Everything arrived" or "Shorts or problems"',focus:''});
    const empty=draft!.statuses.filter(st=>st!=='RECEIVED'&&!draft!.issues.some(i=>i.kind===st));
-   if(empty.length)missing.push({text:'add an item for '+empty.map(st=>staffStatuses[st].toLowerCase()).join(', '),focus:''});
+   if(empty.length)missing.push({text:tr('add an item for {list}',{list:empty.map(st=>tr(staffStatuses[st]).toLowerCase()).join(', ')}),focus:''});
    const unfinished=draft!.issues.filter(i=>i.kind!=='OTHER'&&!i.lineId);
    if(unfinished.length)missing.push({text:'select the ordered item for each problem',focus:''});
    if(!name)missing.push({text:'type your name in "Checked by"',focus:'ic-checked-by'});
    if(missing.length){
     setTodo(missing.map(m=>m.text));
-    if(!name)setNameError('Type your name in "Checked by" so everyone can see who checked this delivery.');
+    if(!name)setNameError(tr('Type your name in "Checked by" so everyone can see who checked this delivery.'));
     const first=missing.find(m=>m.focus);if(first&&missing[0].focus)document.getElementById(missing[0].focus)?.focus();
     return;
    }
@@ -86,65 +87,65 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   // A scan removed with Remove/Replace is never read.
   const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)?ready:null;
   const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,readable:true,checkedByName:name}:latest});
-  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Sent. Accounts will check it. Keep the paper invoice as usual for now.':'Draft saved.');if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}}
+  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?tr('Sent. Accounts will check it. Keep the paper invoice as usual for now.'):'Draft saved.');if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}}
  };
  const locked=!!record?.receipt.submittedAt;
- return <Modal title="Upload document & report delivery" wide className="ic-compact-dialog ic-staff-report" onClose={close}>
-  <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?'Submitted for checking':'Staff delivery report'}</Tag></div>
+ return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={close}>
+  <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?tr('Submitted for checking'):tr('Staff delivery report')}</Tag></div>
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   {saved&&<p role="status" className="h-notice">{saved}</p>}
-  {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>Accounts sent this report back to you</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}
-  {!record||!draft?<p role="status">{error?'Your report has not been changed.':'Loading delivery report…'}</p>:<>
+  {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>{tr('Accounts sent this report back to you')}</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}
+  {!record||!draft?<p role="status">{error?tr('Your report has not been changed.'):tr('Loading delivery report…')}</p>:<>
    {(locked||activeDocuments(record).some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
-   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
+   <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>{tr('View saved delivery report')}</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
     <section className="ic-section">
-     <h3>1. Photo of the invoice</h3>
+     <h3>{tr('1. Photo of the invoice')}</h3>
      {!locked&&<div className="ic-upload-grid">
-      <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
-      <StaffScanCapture ref={scanRef} record={record} kind={kind} label="Photograph or upload document" disabled={busy} onRecord={setRecord} onState={onScanState}
+      <Field label={tr('Document type')}><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">{tr('Invoice')}</option><option value="DELIVERY">{tr('Delivery note')}</option></select></Field>
+      <StaffScanCapture ref={scanRef} record={record} kind={kind} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState}
        onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
       const removed=record.documents.find(d=>d.id===id);
       newDocs.current=newDocs.current.filter(v=>v!==id);scanRef.current?.forget(id);
       change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});
-      if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved('Removed. Now take a photo or upload the right document above.');window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
-      else setSaved('Removed. It is kept under “Removed documents” for the record.');
+      if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved(tr('Removed. Now take a photo or upload the right document above.'));window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
+      else setSaved(tr('Removed. It is kept under “Removed documents” for the record.'));
      }}/>}
      {!locked&&<RemovedDocuments record={record}/>}
-     {!locked&&<p className="ic-step-note">{draft.documentIds.length>0||scan.pending?'Every page in, including the totals? If a page is blurry or cut off, press Replace and take it again.':'Write any shorts on the paper invoice as usual, then take a photo of every page.'}</p>}
+     {!locked&&<p className="ic-step-note">{draft.documentIds.length>0||scan.pending?tr('Every page in, including the totals? If a page is blurry or cut off, press Replace and take it again.'):tr('Write any shorts on the paper invoice as usual, then take a photo of every page.')}</p>}
     </section>
     <section className="ic-section">
-     <h3>2. What arrived?</h3>
-     {!locked&&<div className="ic-quick-choice" role="group" aria-label="What arrived?">
-      <button type="button" className={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'?'selected':''} aria-pressed={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'} onClick={chooseAll}><strong>Everything arrived</strong><small>Nothing short or wrong</small></button>
-      <button type="button" className={draft.issues.some(isPaperIssue)?'selected':''} aria-pressed={draft.issues.some(isPaperIssue)} onClick={togglePaper}><strong>Shorts or problems</strong><small>Written on the paper invoice. Accounts reads them from the photo.</small></button>
+     <h3>{tr('2. What arrived?')}</h3>
+     {!locked&&<div className="ic-quick-choice" role="group" aria-label={tr('What arrived?')}>
+      <button type="button" className={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'?'selected':''} aria-pressed={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'} onClick={chooseAll}><strong>{tr('Everything arrived')}</strong><small>{tr('Nothing short or wrong')}</small></button>
+      <button type="button" className={draft.issues.some(isPaperIssue)?'selected':''} aria-pressed={draft.issues.some(isPaperIssue)} onClick={togglePaper}><strong>{tr('Shorts or problems')}</strong><small>{tr('Written on the paper invoice. Accounts reads them from the photo.')}</small></button>
      </div>}
-     {!locked&&<Button variant="quiet" className="ic-details-toggle" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{details?'Hide item details':'Add item details (optional)'}</Button>}
+     {!locked&&<Button variant="quiet" className="ic-details-toggle" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{details?tr('Hide item details'):tr('Add item details (optional)')}</Button>}
      {(details||locked)&&<>
-     <div className="ic-status-options">{Object.entries(staffStatuses).map(([key,label])=><label key={key} className={draft.statuses.includes(key as ReceiptStatus)?'selected':''}><input type="checkbox" checked={draft.statuses.includes(key as ReceiptStatus)} onChange={e=>toggle(key as ReceiptStatus,e.target.checked)}/>{label}</label>)}</div>
-     <p className="ic-step-note">Optional: choose the problem and the item, so Accounts does not need to read it from the paper.</p>
+     <div className="ic-status-options">{Object.entries(staffStatuses).map(([key,label])=><label key={key} className={draft.statuses.includes(key as ReceiptStatus)?'selected':''}><input type="checkbox" checked={draft.statuses.includes(key as ReceiptStatus)} onChange={e=>toggle(key as ReceiptStatus,e.target.checked)}/>{tr(label)}</label>)}</div>
+     <p className="ic-step-note">{tr('Optional: choose the problem and the item, so Accounts does not need to read it from the paper.')}</p>
      {(Object.keys(staffStatuses) as ReceiptStatus[]).filter((s):s is ReceiptIssue['kind']=>s!=='RECEIVED'&&draft.statuses.includes(s)).map(status=><section key={status} className="ic-issue-group">
-      <div className="ic-row"><h4>{staffStatuses[status]}{status==='OTHER'?'':' items'}</h4><Button variant="secondary" onClick={()=>addIssue(status)}>Add {status==='OTHER'?'description':'item'}</Button></div>
-      {status==='OUT_OF_STOCK'&&<p className="ic-step-note">Select the item only: none arrived and the supplier confirmed no stock. Use Missing if some arrived.</p>}
+      <div className="ic-row"><h4>{staffStatuses[status]}{status==='OTHER'?'':' items'}</h4><Button variant="secondary" onClick={()=>addIssue(status)}>{tr(status==='OTHER'?'Add description':'Add item')}</Button></div>
+      {status==='OUT_OF_STOCK'&&<p className="ic-step-note">{tr('Select the item only: none arrived and the supplier confirmed no stock. Use Missing if some arrived.')}</p>}
       {draft.issues.filter(i=>i.kind===status).map((i,index)=>{
        const line=record.lines.find(l=>l.id===i.lineId);
        return <details className="ic-issue ic-report-item" key={i.id} open={openItems.has(i.id)} onToggle={e=>{const open=e.currentTarget.open;setOpenItems(old=>{if(old.has(i.id)===open)return old;const next=new Set(old);if(open)next.add(i.id);else next.delete(i.id);return next;});}}>
-        <summary><span>{line?.name||(status==='OTHER'?'Other issue':'Select item '+(index+1))}</span><span className="ic-item-summary">{i.quantity!=null?i.quantity+' '+(line?.unit||'')+' '+staffStatuses[status].toLowerCase():status==='OTHER'?i.notes:'Enter quantity'}</span></summary>
+        <summary><span>{line?.name||(status==='OTHER'?tr('Other issue'):tr('Select item {n}',{n:index+1}))}</span><span className="ic-item-summary">{i.quantity!=null?i.quantity+' '+(line?.unit||'')+' '+staffStatuses[status].toLowerCase():status==='OTHER'?i.notes:'Enter quantity'}</span></summary>
         <div className="ic-item-fields">
          {status!=='OTHER'&&<div className="ic-item-grid">
-          <Field label="Ordered item"><select value={i.lineId||''} onChange={e=>issue(i.id,{lineId:e.target.value,documentIds:[],quantity:status==='OUT_OF_STOCK'?record.lines.find(l=>l.id===e.target.value)?.ordered:undefined})}><option value="">Select an item</option>{record.lines.map(l=><option key={l.id} value={l.id}>{l.name} · {l.ordered} {l.unit} ordered</option>)}</select></Field>
-          {status==='OUT_OF_STOCK'?<div className="ic-stock-summary">{line?<><strong>{locked?i.quantity:line.ordered} {line.unit} not supplied</strong><small>{locked?'Saved original report':'0 received · quantity recorded automatically'}</small>{!locked&&i.quantity!==line.ordered&&<small role="alert">This earlier draft has a partial quantity. Use Missing, or select the item again for full out of stock.</small>}</>:<small>Select an item to record its full quantity.</small>}</div>:<Field label={quantityLabels[status]+(line?' ('+line.unit+')':'')}><input type="number" inputMode="decimal" min="0" max={line?.ordered} step="1" value={i.quantity??''} onChange={e=>issue(i.id,{quantity:e.target.value===''?undefined:Number(e.target.value)})}/></Field>}
+          <Field label={tr('Ordered item')}><select value={i.lineId||''} onChange={e=>issue(i.id,{lineId:e.target.value,documentIds:[],quantity:status==='OUT_OF_STOCK'?record.lines.find(l=>l.id===e.target.value)?.ordered:undefined})}><option value="">{tr('Select an item')}</option>{record.lines.map(l=><option key={l.id} value={l.id}>{l.name} · {l.ordered} {l.unit} ordered</option>)}</select></Field>
+          {status==='OUT_OF_STOCK'?<div className="ic-stock-summary">{line?<><strong>{locked?i.quantity:line.ordered} {line.unit} not supplied</strong><small>{locked?tr('Saved original report'):'0 received · quantity recorded automatically'}</small>{!locked&&i.quantity!==line.ordered&&<small role="alert">{tr('This earlier draft has a partial quantity. Use Missing, or select the item again for full out of stock.')}</small>}</>:<small>{tr('Select an item to record its full quantity.')}</small>}</div>:<Field label={tr(quantityLabels[status])+(line?' ('+line.unit+')':'')}><input type="number" inputMode="decimal" min="0" max={line?.ordered} step="1" value={i.quantity??''} onChange={e=>issue(i.id,{quantity:e.target.value===''?undefined:Number(e.target.value)})}/></Field>}
          </div>}
-         {status==='MISSING'&&line&&<small>Enter how many are missing, not how many arrived. {line.ordered} {line.unit} ordered.</small>}
+         {status==='MISSING'&&line&&<small>{tr('Enter how many are missing, not how many arrived.')} {tr('{qty} {unit} ordered.',{qty:line.ordered,unit:line.unit})}</small>}
          <div className={status==='DAMAGED'||status==='INCORRECT'?'ic-item-grid':'ic-note-row'}>
-          <Field label="Note / reason"><textarea rows={2} value={i.notes} maxLength={2000} placeholder={noteHints[status]} onChange={e=>issue(i.id,{notes:e.target.value})}/></Field>
-          {['DAMAGED','INCORRECT'].includes(status)&&<Field label="What happened to these items?"><select value={i.outcome||''} onChange={e=>issue(i.id,{outcome:e.target.value as ReceiptIssue['outcome']})}><option value="">Choose an outcome</option>{Object.entries(returnLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></Field>}
+          <Field label={tr('Note / reason')}><textarea rows={2} value={i.notes} maxLength={2000} placeholder={noteHints[status]} onChange={e=>issue(i.id,{notes:e.target.value})}/></Field>
+          {['DAMAGED','INCORRECT'].includes(status)&&<Field label={tr('What happened to these items?')}><select value={i.outcome||''} onChange={e=>issue(i.id,{outcome:e.target.value as ReceiptIssue['outcome']})}><option value="">{tr('Choose an outcome')}</option>{Object.entries(returnLabels).map(([key,label])=><option key={key} value={key}>{tr(label)}</option>)}</select></Field>}
          </div>
-         {status==='INCORRECT'&&<Field label="What actually arrived?"><input value={i.actualItem||''} onChange={e=>issue(i.id,{actualItem:e.target.value})}/></Field>}
-         {i.lineId&&status==='DAMAGED'&&!locked&&<DocumentUpload onPendingChange={onUploadPending} record={record} run={run} kind="EVIDENCE" lineId={i.lineId} label="Damage photo (optional)" compact onUploaded={id=>issue(i.id,{documentIds:[...new Set([...i.documentIds,id])]})}/>}
+         {status==='INCORRECT'&&<Field label={tr('What actually arrived?')}><input value={i.actualItem||''} onChange={e=>issue(i.id,{actualItem:e.target.value})}/></Field>}
+         {i.lineId&&status==='DAMAGED'&&!locked&&<DocumentUpload onPendingChange={onUploadPending} record={record} run={run} kind="EVIDENCE" lineId={i.lineId} label={tr('Damage photo (optional)')} compact onUploaded={id=>issue(i.id,{documentIds:[...new Set([...i.documentIds,id])]})}/>}
          {!!i.documentIds.length&&<CaseDocuments record={record} ids={i.documentIds}/>}
-         {!locked&&<div className="ic-item-actions"><Button variant="quiet" onClick={()=>change({issues:draft.issues.filter(v=>v.id!==i.id)})}>Remove item</Button><Button variant="secondary" onClick={()=>setOpenItems(old=>{const next=new Set(old);next.delete(i.id);return next;})}>Collapse item</Button></div>}
+         {!locked&&<div className="ic-item-actions"><Button variant="quiet" onClick={()=>change({issues:draft.issues.filter(v=>v.id!==i.id)})}>{tr('Remove item')}</Button><Button variant="secondary" onClick={()=>setOpenItems(old=>{const next=new Set(old);next.delete(i.id);return next;})}>{tr('Collapse item')}</Button></div>}
         </div>
        </details>;
       })}
@@ -153,12 +154,12 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
     </section>
    </fieldset></details>
    <DeliveryTemperatures orderId={order.id} handle={locked?undefined:checksRef}/>
-   {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
-   {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
+   {draft.notes&&<details className="ic-saved-note"><summary>{tr('Previously saved delivery note')}</summary><p>{draft.notes}</p></details>}
+   {locked&&<><p className="ic-step-note">{tr('Original report preserved. Accounts approval is separate.')}</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
-   {!locked&&<section className="ic-section ic-checked-by"><h3>4. Your name</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label="Tap your name"><span>Tap your name:</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field label={recentNames.length?'Or type your name':'Checked by (your name)'} hint="Needed to send. Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
-   {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">Still to do before you can submit: {todo.join(' · ')}.</p>}
-   {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?'Finishing upload…':'Send'}</Button></>}</div>
+   {!locked&&<section className="ic-section ic-checked-by"><h3>{tr('4. Your name')}</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label={tr('Tap your name')}><span>{tr('Tap your name:')}</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field label={recentNames.length?tr('Or type your name'):tr('Checked by (your name)')} hint={tr('Needed to send. Shown inside HTOS only, never to the supplier.')}><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder={tr('Type your name')} aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">{tr('Still to do before you can submit:')} {todo.map(item=>tr(item)).join(' · ')}.</p>}
+   {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>{tr('Close')}</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>{tr('Save draft')}</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):'Send'}</Button></>}</div>
   </>}
  </Modal>;
 }

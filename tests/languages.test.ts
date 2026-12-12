@@ -7,6 +7,8 @@ import {saveUserLanguage,UserLanguageError} from '../server/user-language-servic
 
 // Screens translated in release 1 (owner chose "staff screens first, all languages", 12 Dec 2026).
 const TRANSLATED_FILES=['Orders.tsx','OrderBuilderParts.tsx','OrderDetailsDialog.tsx','OrderMinimum.tsx','OrderSendWorkflow.tsx','HtosApp.tsx','SignOutConfirmation.tsx','LanguagePicker.tsx'];
+// Release 2 (owner: "translate order history, check list and upload"): every staff page reached from the Orders menu.
+const TRANSLATED_FILES_2=['OrderHistory.tsx','Checklists.tsx','DeliveryChecks.tsx','StaffDeliveryReport.tsx','StaffScanCapture.tsx','StaffUploadSummary.tsx','DeliveryTemperatures.tsx','OrderCommunication.tsx','OfflineOrders.tsx','LaterDeliveries.tsx','InvoiceUploadPreview.tsx','InvoiceUploadStatus.tsx','RefundRequest.tsx','InvoiceCaseCommon.tsx','InvoicePhotoPreparation.tsx','DamageEvidence.tsx','Orders.tsx','HtosApp.tsx','ui.tsx','OrderBuilderParts.tsx'];
 const placeholders=(text:string)=>[...text.matchAll(/\{\w+\}/g)].map(m=>m[0]).sort().join();
 
 test('the owner’s five languages are offered, English first', () => {
@@ -38,6 +40,16 @@ test('no wording on the translated screens slips through untranslated', () => {
     const source=readFileSync(new URL(`../app/htos/${file}`,import.meta.url),'utf8');
     for(const match of source.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)){
       for(const [code,words] of Object.entries(DICTIONARIES))assert.ok(match[1] in words,`${file}: "${match[1]}" has no ${code} translation`);
+    }
+  }
+});
+
+test('release 2 pages: every tr(...) wording has all four translations', () => {
+  for(const file of TRANSLATED_FILES_2){
+    const source=readFileSync(new URL(`../app/htos/${file}`,import.meta.url),'utf8');
+    for(const match of source.matchAll(/\btr\('((?:[^'\\]|\\.)*)'/g)){
+      const english=match[1].replace(/\\'/g,"'");
+      for(const [code,words] of Object.entries(DICTIONARIES))assert.ok(english in words,`${file}: "${english}" has no ${code} translation`);
     }
   }
 });
