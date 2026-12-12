@@ -1,4 +1,5 @@
 // Shared pieces for the quick, phone-first way of recording kitchen checks:
+import {tr} from './i18n';
 // pick the item from a tile list, set the reading on a dial with big buttons, then an optional comment and Submit.
 // The flow is copied from how Leafe works; the wording, food list and look are HTOS's own.
 import React,{useMemo,useState} from 'react';
@@ -48,23 +49,23 @@ export function FoodPicker({list='food',groups=FOOD_GROUPS,value,onPick}:{list?:
   :tab==='fav'?favs:tab==='used'?used:groups.find(g=>g.id===tab)?.items||[],[q,tab,favs,used,groups]);
  const icon=(name:string)=>groups.find(g=>g.items.includes(name))?.icon||'🍽️';
  return <div className="lf-picker">
-  <input className="lf-search" type="search" aria-label="Find a food" placeholder="Find a food" value={find} onChange={e=>setFind(e.target.value)}/>
+  <input className="lf-search" type="search" aria-label={tr('Find a food')} placeholder={tr('Find a food')} value={find} onChange={e=>setFind(e.target.value)}/>
   {!q&&<div className="lf-tabs" role="tablist">
-   {[{id:'fav',label:'★ Favourites'},{id:'used',label:'Most used'},...groups.map(g=>({id:g.id,label:`${g.icon} ${g.label}`}))].map(t=><button key={t.id} type="button" role="tab" aria-selected={tab===t.id} className={tab===t.id?'on':''} onClick={()=>setTab(t.id)}>{t.label}</button>)}
+   {[{id:'fav',label:'★ '+tr('Favourites')},{id:'used',label:tr('Most used')},...groups.map(g=>({id:g.id,label:`${g.icon} ${tr(g.label)}`}))].map(t=><button key={t.id} type="button" role="tab" aria-selected={tab===t.id} className={tab===t.id?'on':''} onClick={()=>setTab(t.id)}>{t.label}</button>)}
   </div>}
   {items.length?<div className="lf-tiles">{items.map(n=><div key={n} className={`lf-tile ${value===n?'on':''}`}>
    <button type="button" className="lf-tile-main" onClick={()=>onPick(n)}><span className="lf-icon" aria-hidden="true">{icon(n)}</span><span>{n}</span></button>
    <button type="button" className={`lf-star ${favs.includes(n)?'on':''}`} aria-label={favs.includes(n)?`Remove ${n} from favourites`:`Add ${n} to favourites`} onClick={()=>toggleFav(n)}>★</button>
   </div>)}</div>
-  :<p className="h-muted lf-empty">{q?'No food matches. Add it below.':tab==='fav'?'Tap the star on any food to keep it here.':'Foods you record on this device will show here.'}</p>}
-  <div className="lf-own"><input aria-label="Add your own food" maxLength={120} placeholder="Not listed? Type the food" value={own} onChange={e=>setOwn(e.target.value)}/><Button type="button" variant="secondary" disabled={!own.trim()} onClick={()=>onPick(own.trim())}>Use this</Button></div>
+  :<p className="h-muted lf-empty">{tr(q?'No food matches. Add it below.':tab==='fav'?'Tap the star on any food to keep it here.':'Foods you record on this device will show here.')}</p>}
+  <div className="lf-own"><input aria-label={tr('Add your own food')} maxLength={120} placeholder={tr('Not listed? Type the food')} value={own} onChange={e=>setOwn(e.target.value)}/><Button type="button" variant="secondary" disabled={!own.trim()} onClick={()=>onPick(own.trim())}>{tr('Use this')}</Button></div>
  </div>;
 }
 
 /** Simple tiles for choosing one thing, such as a probe or a fridge. */
 export function ChoiceTiles({options,value,onPick}:{options:{id:string;label:string;detail?:string;icon?:string;done?:boolean}[];value:string;onPick:(id:string)=>void}){
  return <div className="lf-tiles">{options.map(o=><div key={o.id} className={`lf-tile ${value===o.id?'on':''} ${o.done?'done':''}`}>
-  <button type="button" className="lf-tile-main" onClick={()=>onPick(o.id)}>{o.icon&&<span className="lf-icon" aria-hidden="true">{o.icon}</span>}<span>{o.label}{o.detail&&<small>{o.detail}</small>}</span></button>
+  <button type="button" className="lf-tile-main" onClick={()=>onPick(o.id)}>{o.icon&&<span className="lf-icon" aria-hidden="true">{o.icon}</span>}<span>{tr(o.label)}{o.detail&&<small>{tr(o.detail)}</small>}</span></button>
  </div>)}</div>;
 }
 
@@ -89,12 +90,12 @@ export function ReadingDial({label,value,setValue,lo,hi,start,min,max,unit='°C'
   </svg>
   <div className="lf-reading">
    <button type="button" className="lf-big" aria-label={`Down ${step}`} onClick={()=>bump(-step)}>−</button>
-   <label className="lf-value"><span className="sr-only">{label}</span><input type="number" inputMode="decimal" step={fine} required value={value} placeholder={String(start)} onChange={e=>setValue(e.target.value)}/><span>{unit}</span></label>
+   <label className="lf-value"><span className="sr-only">{tr(label)}</span><input type="number" inputMode="decimal" step={fine} required value={value} placeholder={String(start)} onChange={e=>setValue(e.target.value)}/><span>{unit}</span></label>
    <button type="button" className="lf-big" aria-label={`Up ${step}`} onClick={()=>bump(step)}>+</button>
   </div>
   <div className="lf-fine"><button type="button" onClick={()=>bump(-fine)}>−{fine}</button><button type="button" onClick={()=>bump(fine)}>+{fine}</button></div>
-  <p className="lf-target"><strong>{label}</strong> · {limitText}</p>
-  {ok===false&&<p className="lf-warn" role="alert">Outside the draft limit</p>}
+  <p className="lf-target"><strong>{tr(label)}</strong> · {tr(limitText)}</p>
+  {ok===false&&<p className="lf-warn" role="alert">{tr('Outside the draft limit')}</p>}
  </div>;
 }
 
@@ -106,13 +107,13 @@ export function StepForm({title,steps,onClose,onSubmit,submitLabel='Submit recor
  const step=steps[Math.min(at,steps.length-1)],last=at>=steps.length-1;
  const next=(e:React.FormEvent)=>{e.preventDefault();if(last)onSubmit();else setAt(a=>a+1);};
  return <Modal title={title} wide className="ks-form-page lf-form" onClose={onClose}><form onSubmit={next}>
-  <ol className="lf-steps" aria-label="Steps">{steps.map((s,i)=><li key={s.title} className={i===at?'on':i<at?'done':''}>{s.title}</li>)}</ol>
+  <ol className="lf-steps" aria-label={tr('Steps')}>{steps.map((s,i)=><li key={s.title} className={i===at?'on':i<at?'done':''}>{tr(s.title)}</li>)}</ol>
   <div className="lf-step">{step.body}</div>
   {feedback}
   <div className="h-dialog-foot lf-foot">
-   {at>0?<Button type="button" variant="secondary" onClick={()=>setAt(a=>a-1)}>Back</Button>:<Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>}
-   <Button type="submit" busy={last&&busy} disabled={step.ready===false}>{last?submitLabel:'Next'}</Button>
+   {at>0?<Button type="button" variant="secondary" onClick={()=>setAt(a=>a-1)}>{tr('Back')}</Button>:<Button type="button" variant="secondary" onClick={onClose}>{tr('Cancel')}</Button>}
+   <Button type="submit" busy={last&&busy} disabled={step.ready===false}>{tr(last?submitLabel:'Next')}</Button>
   </div>
-  {step.ready===false&&step.hint&&<p className="h-muted lf-hint">{step.hint}</p>}
+  {step.ready===false&&step.hint&&<p className="h-muted lf-hint">{tr(step.hint)}</p>}
  </form></Modal>;
 }

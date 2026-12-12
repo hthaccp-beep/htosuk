@@ -1,4 +1,5 @@
 import {useSearchParams} from 'react-router-dom';
+import {tr} from './i18n';
 import {useAppStore} from '../../store';
 import {useKitchenBranches,lastBranch} from './KitchenBranches';
 import {Button,Empty,Field,Heading,Modal,Panel,Tag,today,useAction} from './ui';
@@ -50,21 +51,21 @@ export default function KitchenSafety(){
   if(r&&r.exception)setDetail(r.id);else setDone(r?{id:r.id,title:recordTitle(r)}:{id:'',title:'Saved on this device. It will upload when you are back online.'});
  };
  const can=(p:string)=>!!setup?.permissions.includes(p);
- const branchPicker=branches.length>1&&<select aria-label="Branch" value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">Choose a branch</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
+ const branchPicker=branches.length>1&&<select aria-label={tr('Branch')} value={branchId} onChange={e=>go({branch:e.target.value})}><option value="">{tr('Choose a branch')}</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select>;
  return <>
-  <Heading eyebrow="HTOS HACCP" title={KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'HACCP'} scope={branchPicker}>{intro[tab]||'HACCP'}{branchId&&tab!=='overview'?` · ${branches.find(b=>b.id===branchId)?.name}`:''}</Heading>
+  <Heading eyebrow={tr('HTOS HACCP')} title={KITCHEN_SECTIONS.find(t=>t.id===tab)?.label||'HACCP'} scope={branchPicker}>{tr(intro[tab]||'HACCP')}{branchId&&tab!=='overview'?` · ${branches.find(b=>b.id===branchId)?.name}`:''}</Heading>
   <SafetyNote/>
   <OfflineQueueBanner/>
-  {done&&<div className="h-notice lf-saved" role="status"><span>✓ Record submitted: <strong>{done.title}</strong></span>{done.id&&<Button variant="quiet" onClick={()=>{setDetail(done.id);setDone(null);}}>View</Button>}<Button variant="quiet" onClick={()=>setDone(null)}>Close</Button></div>}
+  {done&&<div className="h-notice lf-saved" role="status"><span>✓ {tr('Record submitted:')} <strong>{done.title}</strong></span>{done.id&&<Button variant="quiet" onClick={()=>{setDetail(done.id);setDone(null);}}>{tr('View')}</Button>}<Button variant="quiet" onClick={()=>setDone(null)}>{tr('Close')}</Button></div>}
   {/* The setup guide shows above Daily tasks and HACCP setup until the branch is set up. */}
   {branchId&&setup&&!setup.offline&&['today','setup'].includes(tab)&&<SetupGuide key={branchId+tab} branchId={branchId} branchName={branches.find(b=>b.id===branchId)?.name||''} setup={setup} inSetup={tab==='setup'} go={go} onChanged={refresh}/>}
   {tab==='overview'?<KitchenOverview branchId={branchId} go={go} canRecord={canUser(user,'record_kitchen_checks')}/>
-   :!branches.length?<Empty title="No branches available">Ask your administrator to check your branch access.</Empty>
-   :!branchId?<Empty title="Choose a branch">Pick the branch you are working in to see its checks.</Empty>
-   :tab==='waste'?(canUser(user,'view_stock')?<WasteLog branchId={branchId}/>:<Empty title="This section is not part of your access">Ask your administrator if your role needs the waste log.</Empty>)
-   :!setup?<>{load.feedback}{!load.error&&<p role="status">Loading HACCP…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
+   :!branches.length?<Empty title={tr('No branches available')}>{tr('Ask your administrator to check your branch access.')}</Empty>
+   :!branchId?<Empty title={tr('Choose a branch')}>{tr('Pick the branch you are working in to see its checks.')}</Empty>
+   :tab==='waste'?(canUser(user,'view_stock')?<WasteLog branchId={branchId}/>:<Empty title={tr('This section is not part of your access')}>{tr('Ask your administrator if your role needs the waste log.')}</Empty>)
+   :!setup?<>{load.feedback}{!load.error&&<p role="status">{tr('Loading HACCP…')}</p>}{load.error&&<Button onClick={refresh}>{tr('Try again')}</Button>}</>
    :<DepartmentsProvider key={branchId} list={setup.departments||[]}>
-    {setup.offline&&<div className="h-notice" role="status">You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.</div>}
+    {setup.offline&&<div className="h-notice" role="status">{tr('You are offline. Checks you record are kept on this device and upload when the connection is back. Other sections need a connection.')}</div>}
     {/* Sections are listed in the Kitchen Safety workspace menu. */}
     {(()=>{const section=KITCHEN_SECTIONS.find(t=>t.id===tab);return section&&(setup.offline&&section.online||section.permission&&!can(section.permission))?<Empty title={setup.offline&&section.online?'This section needs a connection':'This section is not part of your access'}>{setup.offline&&section.online?'Reconnect to open '+section.label+'. Daily tasks works offline.':'Ask your administrator if your role needs '+section.label+'.'}</Empty>:null;})()}
     {tab==='today'&&<Today key={branchId+version} branchId={branchId} setup={setup} onRecord={setRecording} onOpen={setDetail} go={go} onChanged={refresh}/>}
@@ -161,7 +162,7 @@ function AlertToggle({branchId}:{branchId:string}){
    await subscribe(true).catch(e=>setNote(`Alerts will show while HTOS is open. Alerts when it is closed could not be turned on: ${e instanceof Error?e.message:String(e)}`));
   }finally{setBusy(false);}
  };
- return <span className="ks-alert-toggle"><Button variant="quiet" busy={busy} onClick={()=>void toggle()}>{on?'🔔 Phone alerts on':'Turn on phone alerts'}</Button>{note&&<small role="status">{note}</small>}</span>;
+ return <span className="ks-alert-toggle"><Button variant="quiet" busy={busy} onClick={()=>void toggle()}>{on?'🔔 Phone alerts on':tr('Turn on phone alerts')}</Button>{note&&<small role="status">{note}</small>}</span>;
 }
 
 /**
@@ -214,9 +215,9 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
   // Staff choose days: keep recording after the minimum is reached.
   const more=t.progress&&canRecord&&t.status==='DONE'&&isToday;
   return <FormRow key={t.slot} title={t.title} detail={[dept,when,extra].filter(Boolean).join(' · ')}
-   status={<>{pending?<Tag tone="amber">Waiting to upload</Tag>:<Tag tone={tone[t.status]}>{t.notMade?'Not made':taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">Follow-up</Tag>}
-    {t.product&&open&&!pending&&<button type="button" className="ks-open ks-notmade" onClick={()=>setNotMade(t)}>Not made</button>}</>}
-   action={more?'Record another':t.recordId&&!cachedAt&&!t.progress?'View':'Open form'}
+   status={<>{pending?<Tag tone="amber">{tr('Waiting to upload')}</Tag>:<Tag tone={tone[t.status]}>{t.notMade?'Not made':taskStatusLabels[t.status]}</Tag>}{t.exception&&<Tag tone="red">{tr('Follow-up')}</Tag>}
+    {t.product&&open&&!pending&&<button type="button" className="ks-open ks-notmade" onClick={()=>setNotMade(t)}>{tr('Not made')}</button>}</>}
+   action={more?tr('Record another'):t.recordId&&!cachedAt&&!t.progress?tr('View'):tr('Open form')}
    onOpen={pending?undefined:more||t.progress&&open?()=>start(t):t.recordId&&!cachedAt?()=>onOpen(t.recordId):open?()=>start(t):undefined}/>;
  };
  const sorted=(p:TaskPeriod)=>tasks.filter(t=>t.period===p).sort((a,b)=>(a.carriedFrom||'9').localeCompare(b.carriedFrom||'9')||(a.dueFrom||a.dueBy).localeCompare(b.dueFrom||b.dueBy)||a.title.localeCompare(b.title));
@@ -230,18 +231,18 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
   const names=g.tasks.map(t=>g.kind==='EQUIPMENT'?t.title.split(' · ')[0]:g.kind==='COOKING'?t.product||t.title:t.title).join(', ');
   const fill=canRecord&&isToday&&g.tasks.some(t=>!doneT(t)&&openStatus(t.status));
   return <FormRow key={g.key} title={`${dept?`${dept} · `:''}${g.label} (${g.tasks.length})`} detail={`${done} of ${g.tasks.length} done · ${names}`}
-   status={<Tag tone={tone[status]}>{taskStatusLabels[status]}</Tag>} action={fill?'Fill in all':'View'} onOpen={()=>setSheet(g)}/>;
+   status={<Tag tone={tone[status]}>{taskStatusLabels[status]}</Tag>} action={fill?tr('Fill in all'):tr('View')} onOpen={()=>setSheet(g)}/>;
  };
  const groupsOf=(rows:Task[])=>groupTasks(rows.map(t=>({...t,departmentId:deptOf(t.departmentId,depts.list)})),checklistKind,depts.list.map(d=>d.id));
- return <Panel title={isToday?'Today’s tasks':`Tasks for ${date}`} subtitle={`Every check for today, once: AM, PM, today’s cooking, food cooling, deliveries, then weekly and monthly tasks.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''}`} action={<div className="h-actions"><AlertToggle branchId={branchId}/><input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
+ return <Panel title={isToday?tr('Today’s tasks'):`Tasks for ${date}`} subtitle={`Every check for today, once: AM, PM, today’s cooking, food cooling, deliveries, then weekly and monthly tasks.${data?.closesAt?` Closes at ${data.closesAt}: checks not done by then are missed.`:''}`} action={<div className="h-actions"><AlertToggle branchId={branchId}/><input className="ks-date" type="date" aria-label={tr('Date')} value={date} max={today()} onChange={e=>e.target.value&&setDate(e.target.value)}/></div>}>
   <DepartmentFilter className="ks-pad-x"/>
-  {cachedAt&&<div className="h-notice ks-pad-x" role="status">Offline: showing checks as they were at {ukDateTime(cachedAt)}. Checks saved on this device show as “Waiting to upload”.</div>}
-  {isToday&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length} {overdue.length===1?'check is':'checks are'} overdue:</strong> {overdue.map(t=>t.title).join(', ')}. Record {overdue.length===1?'it':'them'} now; {overdue.length===1?'it':'they'} will show as done late.</div>}
-  {canRecord&&isToday&&<div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>setExtra(true)}>+ Record something not on the list</Button></div>}
-  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading checks…</p>}</div>:<>
-   <div className="h-mini-stats ks-pad-x"><div><span>Overdue or missed</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>Due now</span><strong>{count(['DUE'])}</strong></div><div><span>Done</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>Open corrective actions</span><strong>{data.openActions}</strong></div></div>
-   {data.closed?<Empty title="Closed today">This branch is closed on this day in Settings › Branches, so no checks are due.</Empty>:<>
-    {!tasks.length&&<Empty title="Nothing scheduled">{setup.permissions.includes('manage_kitchen_safety')?'Add equipment and checklists for this department in HACCP setup.':'Ask a manager to set up this branch’s checks.'}</Empty>}
+  {cachedAt&&<div className="h-notice ks-pad-x" role="status">{tr('Offline: showing checks as they were at {time}. Checks saved on this device show as “Waiting to upload”.',{time:ukDateTime(cachedAt)})}</div>}
+  {isToday&&overdue.length>0&&<div className="h-notice error ks-pad-x" role="alert"><strong>{overdue.length===1?tr('1 check is overdue:'):tr('{n} checks are overdue:',{n:overdue.length})}</strong> {overdue.map(t=>t.title).join(', ')}. {overdue.length===1?tr('Record it now; it will show as done late.'):tr('Record them now; they will show as done late.')}</div>}
+  {canRecord&&isToday&&<div className="h-actions ks-quick ks-pad-x"><Button variant="secondary" onClick={()=>setExtra(true)}>{tr('+ Record something not on the list')}</Button></div>}
+  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">{tr('Loading checks…')}</p>}</div>:<>
+   <div className="h-mini-stats ks-pad-x"><div><span>{tr('Overdue or missed')}</span><strong>{count(['OVERDUE','MISSED'])}</strong></div><div><span>{tr('Due now')}</span><strong>{count(['DUE'])}</strong></div><div><span>{tr('Done')}</span><strong>{count(['DONE','DONE_LATE'])}</strong></div><div><span>{tr('Open corrective actions')}</span><strong>{data.openActions}</strong></div></div>
+   {data.closed?<Empty title={tr('Closed today')}>{tr('This branch is closed on this day in Settings › Branches, so no checks are due.')}</Empty>:<>
+    {!tasks.length&&<Empty title={tr('Nothing scheduled')}>{setup.permissions.includes('manage_kitchen_safety')?'Add equipment and checklists for this department in HACCP setup.':'Ask a manager to set up this branch’s checks.'}</Empty>}
     {PERIODS.map(p=>{const rows=sorted(p.id);return <React.Fragment key={p.id}>
      {rows.length>0&&<RowGroup title={p.label} note={p.note}>{groupsOf(rows).map(groupRow)}</RowGroup>}
      {p.id==='COOKING'&&isToday&&online&&<>
@@ -252,15 +253,15 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
    </>}
    {sheet&&<GroupSheet key={sheet.key} group={sheet} branchId={branchId} equipment={setup.equipment} checklists={setup.checklists} limits={setup.processLimits} deptLabel={depts.list.length>1?deptName(sheet.departmentId,depts.list):''} editable={canRecord&&isToday&&!cachedAt} onOpen={id=>{setSheet(null);onOpen(id);}} onClose={()=>setSheet(null)} onSaved={onChanged}/>}
    {notMade&&<NotMadeDialog branchId={branchId} task={notMade} onClose={()=>setNotMade(null)} onSaved={()=>{setNotMade(null);onChanged();}}/>}
-   <details className="ks-rules ks-pad"><summary>How due, overdue and missed work</summary><ul>
-    <li><b>AM</b> checks start, or are due, before 12 noon. Everything else is <b>PM</b>.</li>
-    <li><b>Groups</b>: checks are grouped by department and type, such as Kitchen fridges and freezers or Bar opening checks. Tap <b>Fill in all</b> to enter every reading on one page and save them together. Anything left empty stays on the list.</li>
-    <li><b>Upcoming</b>: before the due-from time today.</li><li><b>Due now</b>: inside the due window.</li><li><b>Overdue</b>: after the due-by time today with no record yet. It can still be recorded and will show as done late.</li>
-    <li><b>Missed</b>: the branch has closed for the day (or, with no closing time set, midnight UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.</li>
-    <li><b>Recorded somewhere else?</b> It still counts: a fridge reading taken any time in the AM or PM part of the day ticks that check, and cooking recorded with the same food name ticks the planned item.</li>
-    <li><b>Weekly and monthly tasks</b> show at the bottom on their set day. If one is not done that day it moves to the next day's list, for up to {CARRY_DAYS} days, and shows as done late when finished. After that it is missed.</li>
-    <li><b>Today’s cooking</b>: each item set for today is due by closing. Record the time and temperature, or press Not made with a reason. On days when staff choose, record at least the minimum number of items.</li>
-    <li><b>Closed days</b> set in Settings › Branches have no checks.</li><li><b>Done</b>: a record was saved for that check that day.</li></ul></details>
+   <details className="ks-rules ks-pad"><summary>{tr('How due, overdue and missed work')}</summary><ul>
+    <li>{tr('AM checks start, or are due, before 12 noon. Everything else is PM.')}</li>
+    <li><b>{tr('Groups')}</b>: {tr('checks are grouped by department and type, such as Kitchen fridges and freezers or Bar opening checks. Tap Fill in all to enter every reading on one page and save them together. Anything left empty stays on the list.')}</li>
+    <li><b>{tr('Upcoming')}</b>: {tr('before the due-from time today.')}</li><li><b>{tr('Due now')}</b>: {tr('inside the due window.')}</li><li><b>{tr('Overdue')}</b>: {tr('after the due-by time today with no record yet. It can still be recorded and will show as done late.')}</li>
+    <li><b>{tr('Missed')}</b>: {tr('the branch has closed for the day (or, with no closing time set, midnight UK time) with no record. A missed check stays missed; add a note to a corrective action if needed.')}</li>
+    <li><b>{tr('Recorded somewhere else?')}</b> {tr('It still counts: a fridge reading taken any time in the AM or PM part of the day ticks that check, and cooking recorded with the same food name ticks the planned item.')}</li>
+    <li><b>{tr('Weekly and monthly tasks')}</b> {tr('show at the bottom on their set day. If one is not done that day it moves to the next day’s list, for up to {n} days, and shows as done late when finished. After that it is missed.',{n:CARRY_DAYS})}</li>
+    <li><b>{tr('Today’s cooking')}</b>: {tr('each item set for today is due by closing. Record the time and temperature, or press Not made with a reason. On days when staff choose, record at least the minimum number of items.')}</li>
+    <li><b>{tr('Closed days')}</b> {tr('set in Settings › Branches have no checks.')}</li><li><b>{tr('Done')}</b>: {tr('a record was saved for that check that day.')}</li></ul></details>
   </>}
   {extra&&<RecordExtra setup={setup} tasks={data?.tasks||[]} offline={!online} onClose={()=>setExtra(false)} onRecord={r=>{setExtra(false);onRecord(r);}} go={go}/>}
  </Panel>;
@@ -268,7 +269,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
 
 /** Food cooling now, on Daily tasks (option D): every batch with its next reading time. */
 function CoolingNow({branchId,maxMinutes,canRecord,onRecord}:{branchId:string;maxMinutes?:number|null;canRecord:boolean;onRecord:(r:Recording)=>void}){
- return <section className="ks-group ks-day-cooling"><header><h3>Food cooling now</h3><span>Add a reading at each check</span>{canRecord&&<span className="ks-group-actions"><Button variant="quiet" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}>Begin cooling</Button></span>}</header>
+ return <section className="ks-group ks-day-cooling"><header><h3>{tr('Food cooling now')}</h3><span>{tr('Add a reading at each check')}</span>{canRecord&&<span className="ks-group-actions"><Button variant="quiet" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'START'}})}>{tr('Begin cooling')}</Button></span>}</header>
   <Cooling branchId={branchId} maxMinutes={maxMinutes} onRecord={onRecord} compact/>
   <CoolingGuide closed/>
  </section>;
@@ -281,7 +282,7 @@ function DeliveriesToday({branchId,canRecord}:{branchId:string;canRecord:boolean
  const list=orders.filter(o=>o.branchId===branchId&&o.status==='PLACED'&&!o.archived&&(o.deliveryDate||o.createdAt.slice(0,10))===day);
  if(!list.length)return null;
  const opened=list.find(o=>o.id===openId);
- return <RowGroup title="Deliveries today" note="Probe chilled, frozen and fish items on arrival">
+ return <RowGroup title={tr('Deliveries today')} note="Probe chilled, frozen and fish items on arrival">
   {list.map(o=><FormRow key={o.id} title={o.supplierNameSnapshot||'Delivery'} detail={`Ordered in HTOS · ${o.items.length+(o.manualItems?.length||0)} lines`} action="Delivery checks" onOpen={canRecord?()=>setOpenId(o.id):undefined}/>)}
   {opened&&<Modal title={`Delivery checks: ${opened.supplierNameSnapshot}`} wide className="ks-form-page" onClose={()=>setOpenId('')}><DeliveryTemperatures orderId={opened.id}/></Modal>}
  </RowGroup>;
@@ -298,11 +299,11 @@ function RecordExtra({setup,tasks,offline,onClose,onRecord,go}:{setup:KitchenSet
  const dueLists=new Set(tasks.filter(t=>t.checklistId).map(t=>t.checklistId));
  const lists=setup.checklists.filter(c=>c.active&&!dueLists.has(c.id)&&inDept(c.departmentId));
  const proc=(kind:ProcessMode['kind'])=>onRecord({kind:'PROCESS',mode:{kind} as ProcessMode});
- const tile=(icon:string,label:string,hint:string,onClick:()=>void,disabled=false)=><div key={label} className={`lf-tile ${disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={disabled} onClick={onClick}><span className="lf-icon" aria-hidden="true">{icon}</span><span>{label}<small>{hint}</small></span></button></div>;
+ const tile=(icon:string,label:string,hint:string,onClick:()=>void,disabled=false)=><div key={label} className={`lf-tile ${disabled?'off':''}`}><button type="button" className="lf-tile-main" disabled={disabled} onClick={onClick}><span className="lf-icon" aria-hidden="true">{icon}</span><span>{tr(label)}<small>{tr(hint)}</small></span></button></div>;
  const L=setup.processLimits;
- return <Modal title="Record something not on the list" wide className="ks-form-page lf-form" onClose={onClose}>
-  <p className="h-muted">For an extra or unplanned check. Anything already on today’s list is done from its row, so it is only recorded once. A cooking record with the same food name, or a fridge reading in the same AM or PM part of the day, still ticks the planned check.</p>
-  <h3 className="ks-sub">Food</h3>
+ return <Modal title={tr('Record something not on the list')} wide className="ks-form-page lf-form" onClose={onClose}>
+  <p className="h-muted">{tr('For an extra or unplanned check. Anything already on today’s list is done from its row, so it is only recorded once. A cooking record with the same food name, or a fridge reading in the same AM or PM part of the day, still ticks the planned check.')}</p>
+  <h3 className="ks-sub">{tr('Food')}</h3>
   <div className="lf-tiles lf-pad">
    {tile('🍳','Cooking','Core temperature and time',()=>proc('COOKING'))}
    {tile('♨️','Reheating','Core temperature and time',()=>proc('REHEATING'))}
@@ -314,16 +315,16 @@ function RecordExtra({setup,tasks,offline,onClose,onRecord,go}:{setup:KitchenSet
    {tile('🍣','Sushi rice pH','Extra batch, pH and temperature',()=>proc('RICE_PH'))}
    {tile('🐟','Raw fish parasite freezing','Each batch served raw',()=>proc('PARASITE_FREEZE'))}
   </div>
-  <h3 className="ks-sub">Calibration</h3>
+  <h3 className="ks-sub">{tr('Calibration')}</h3>
   <div className="lf-tiles lf-pad">
    {tile('🌡️','Probe thermometer',probes.length?'Iced and boiling water':'Add a probe in HACCP setup first',()=>proc('PROBE_CALIBRATION'),!probes.length)}
    {tile('🧪','pH meter','pH 7.01 and 4.01 buffers',()=>proc('PH_CALIBRATION'))}
   </div>
-  {equipment.length>0&&<><h3 className="ks-sub">Extra equipment reading</h3>
+  {equipment.length>0&&<><h3 className="ks-sub">{tr('Extra equipment reading')}</h3>
    <div className="lf-tiles lf-pad">{equipment.map(e=>tile(equipmentIcon[e.kind]||'🌡️',e.name,limitLabel(e.draftMin,e.draftMax),()=>onRecord({kind:'TEMPERATURE',equipment:e})))}</div></>}
-  {lists.length>0&&<><h3 className="ks-sub">Checklists not due today</h3>
+  {lists.length>0&&<><h3 className="ks-sub">{tr('Checklists not due today')}</h3>
    <div className="lf-tiles lf-pad">{lists.map(c=>tile('📋',c.name,`${c.items.length} check${c.items.length===1?'':'s'}`,()=>onRecord({kind:'CHECKLIST',checklist:c})))}</div></>}
-  <h3 className="ks-sub">Delivery</h3>
+  <h3 className="ks-sub">{tr('Delivery')}</h3>
   <div className="lf-tiles lf-pad">{tile('🚚','A delivery not on today’s list','Pick the supplier, then check each item',()=>{onClose();go({tab:'deliveries'});},offline)}</div>
  </Modal>;
 }
@@ -333,14 +334,14 @@ function RecordExtra({setup,tasks,offline,onClose,onRecord,go}:{setup:KitchenSet
 // Guidance only: the limits the app checks are the draft limits in HACCP setup.
 function CoolingGuide({closed=false}:{closed?:boolean}){
  return <details className="ks-guide" open={!closed}>
-  <summary><strong>Safe cooling guide</strong><small>FSA advice and your HACCP manual</small></summary>
+  <summary><strong>{tr('Safe cooling guide')}</strong><small>{tr('FSA advice and your HACCP manual')}</small></summary>
   <ul>
-   <li><b>Cook it through first.</b> FSA: a core of 70°C held for 2 minutes, or 75°C for 30 seconds. Your manual uses 75°C at the thickest part.</li>
-   <li><b>Cool it fast.</b> FSA: cool it as quickly as possible. Your manual: have it ready for the fridge within 90 minutes.</li>
-   <li><b>Ways to speed it up:</b> split into smaller portions, spread rice and grains thin on a tray, stand covered pans in cold water or ice, stir often, or use a blast chiller. Keep it covered and away from raw food.</li>
-   <li><b>Into the fridge.</b> By law chilled food must be 8°C or below. Your manual keeps fridges and the walk-in at 1°C to 4°C, and cooked rice at 5°C or below.</li>
-   <li><b>Label it.</b> Put on the date it was cooked. Your manual's rule: use within 3 days in the fridge, 7 days in the freezer.</li>
-   <li><b>Not cool in time?</b> Re-cook it if that's suitable, or throw it away, and record what you did.</li>
+   <li><b>{tr('Cook it through first.')}</b> {tr('FSA: a core of 70°C held for 2 minutes, or 75°C for 30 seconds. Your manual uses 75°C at the thickest part.')}</li>
+   <li><b>{tr('Cool it fast.')}</b> {tr('FSA: cool it as quickly as possible. Your manual: have it ready for the fridge within 90 minutes.')}</li>
+   <li><b>{tr('Ways to speed it up:')}</b> {tr('split into smaller portions, spread rice and grains thin on a tray, stand covered pans in cold water or ice, stir often, or use a blast chiller. Keep it covered and away from raw food.')}</li>
+   <li><b>{tr('Into the fridge.')}</b> {tr('By law chilled food must be 8°C or below. Your manual keeps fridges and the walk-in at 1°C to 4°C, and cooked rice at 5°C or below.')}</li>
+   <li><b>{tr('Label it.')}</b> {tr('Put on the date it was cooked. Your manual\'s rule: use within 3 days in the fridge, 7 days in the freezer.')}</li>
+   <li><b>{tr('Not cool in time?')}</b> {tr('Re-cook it if that\'s suitable, or throw it away, and record what you did.')}</li>
   </ul>
  </details>;
 }
@@ -355,38 +356,38 @@ function Cooling({branchId,maxMinutes,onRecord,compact=false}:{branchId:string;m
   try{new Notification(t.final?'Cooling: final reading due':'Cooling: reading due',{body:`${b.product}: ${t.final?'final reading':'next reading'} was due at ${ukTime(t.nextAt)}.`,tag:`${branchId}_cool_${b.id}_${t.nextAt}`.replace(/[^A-Za-z0-9_-]/g,'-')});}catch{/* some phones only allow notifications from an installed app */}}},[batches,now,maxMinutes]);
  const mins=(b:CoolingBatch)=>Math.max(0,Math.round((Date.now()-Date.parse(b.startedAt))/60000));
  const body=<>
-  {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading…</p>}</div>:!batches.length?(compact?<p className="ks-pad-x h-muted">Nothing is cooling right now.</p>:<Empty title="Nothing is cooling right now">Press Begin cooling when you take the first reading.</Empty>)
-   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>Started {ukDateTime(b.startedAt)} · {mins(b)} min ago · {b.steps.map(s=>`${s.reading}°C at ${ukTime(s.at)}`).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">Follow-up</Tag>}<CoolingCountdown batch={b} now={now} maxMinutes={maxMinutes}/></div>
-    <div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'CHECK',batch:b}})}>Add reading</Button><Button variant="secondary" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'FINAL',batch:b}})}>Final reading</Button><Button variant="quiet" onClick={()=>setStopping(b)}>Stop</Button></div></li>)}</ul>}
+  {!batches?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">{tr('Loading…')}</p>}</div>:!batches.length?(compact?<p className="ks-pad-x h-muted">{tr('Nothing is cooling right now.')}</p>:<Empty title={tr('Nothing is cooling right now')}>{tr('Press Begin cooling when you take the first reading.')}</Empty>)
+   :<ul className="ks-list">{batches.map(b=><li key={b.id}><div><strong>{b.product}{b.batch?` · ${b.batch}`:''}</strong><small>{tr('Started {time} · {n} min ago',{time:ukDateTime(b.startedAt),n:mins(b)})} · {b.steps.map(s=>tr('{n}°C at {time}',{n:s.reading,time:ukTime(s.at)})).join(' → ')}</small>{b.steps.some(s=>s.exception)&&<Tag tone="red">{tr('Follow-up')}</Tag>}<CoolingCountdown batch={b} now={now} maxMinutes={maxMinutes}/></div>
+    <div className="h-actions"><Button onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'CHECK',batch:b}})}>{tr('Add reading')}</Button><Button variant="secondary" onClick={()=>onRecord({kind:'PROCESS',mode:{kind:'COOLING',step:'FINAL',batch:b}})}>{tr('Final reading')}</Button><Button variant="quiet" onClick={()=>setStopping(b)}>{tr('Stop')}</Button></div></li>)}</ul>}
   {stopping&&<StopCooling batch={stopping} onClose={()=>setStopping(null)} onDone={()=>{setStopping(null);setVersion(v=>v+1);}}/>}
  </>;
- return compact?body:<Panel title={batches?`Currently cooling (${batches.length})`:'Currently cooling'} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">{body}</Panel>;
+ return compact?body:<Panel title={batches?`Currently cooling (${batches.length})`:tr('Currently cooling')} subtitle="Add a reading at each check. Times are UK time. Finishing cooling does not release the food.">{body}</Panel>;
 }
 const coolPinged=new Set<string>();
-const inMins=(m:number)=>m<=0?'now':m<60?`in ${m} min`:`in ${Math.floor(m/60)} h ${m%60} min`;
+const inMins=(m:number)=>m<=0?tr('now'):m<60?tr('in {m} min',{m}):tr('in {h} h {m} min',{h:Math.floor(m/60),m:m%60});
 function CoolingCountdown({batch,now,maxMinutes}:{batch:CoolingBatch;now:Date;maxMinutes?:number|null}){
- const t=coolingTimer(batch,now,maxMinutes),what=t.final?'Final reading':'Next reading';
+ const t=coolingTimer(batch,now,maxMinutes),what=t.final?tr('Final reading'):tr('Next reading');
  return <p className={`ks-cool-timer ${t.overTime?'is-over':t.late?'is-late':t.minsToNext<=5?'is-soon':''}`} role="status">
-  {t.overTime?<>⏰ Over the {maxMinutes||COOLING_DEFAULT_MINUTES} min limit since {ukTime(t.deadlineAt)}. Take the final reading and decide what to do with the food.</>
-   :t.late?<>⏰ {what} was due at {ukTime(t.nextAt)} ({-t.minsToNext} min late)</>
-   :<>⏱ {what} due at {ukTime(t.nextAt)}, {inMins(t.minsToNext)}{!t.final&&<> · must be cool by {ukTime(t.deadlineAt)}</>}</>}
+  {t.overTime?<>⏰ {tr('Over the {n} min limit since {time}. Take the final reading and decide what to do with the food.',{n:maxMinutes||COOLING_DEFAULT_MINUTES,time:ukTime(t.deadlineAt)})}</>
+   :t.late?<>⏰ {tr('{what} was due at {time} ({n} min late)',{what,time:ukTime(t.nextAt),n:-t.minsToNext})}</>
+   :<>⏱ {tr('{what} due at {time}',{what,time:ukTime(t.nextAt)})}, {inMins(t.minsToNext)}{!t.final&&<> · {tr('must be cool by {time}',{time:ukTime(t.deadlineAt)})}</>}</>}
  </p>;
 }
 function StopCooling({batch,onClose,onDone}:{batch:CoolingBatch;onClose:()=>void;onDone:()=>void}){
  const [reason,setReason]=useState(''),action=useAction();
  return <Modal title={`Stop cooling ${batch.product}`} onClose={onClose}><form onSubmit={e=>{e.preventDefault();void action.run(async()=>{await ks({action:'ks-cooling-stop',id:batch.id,expectedVersion:batch.version,reason});onDone();},'Stopped.');}}>
-  <p>Use this if the food was discarded, used straight away or moved to another process. The readings already saved stay as they are.</p>
-  <Field label="What happened to the food?"><input required maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} placeholder="e.g. Discarded, cooling took too long"/></Field>
-  {action.feedback}<div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy}>Stop cooling</Button></div>
+  <p>{tr('Use this if the food was discarded, used straight away or moved to another process. The readings already saved stay as they are.')}</p>
+  <Field label={tr('What happened to the food?')}><input required maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} placeholder={tr('e.g. Discarded, cooling took too long')}/></Field>
+  {action.feedback}<div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>{tr('Cancel')}</Button><Button type="submit" busy={action.busy}>{tr('Stop cooling')}</Button></div>
  </form></Modal>;
 }
 
 function Actions({branchId,permissions,onOpen}:{branchId:string;permissions:string[];onOpen:(id:string)=>void}){
  const [status,setStatus]=useState<'OPEN'|'CLOSED'>('OPEN'),[actions,setActions]=useState<CorrectiveAction[]|null>(null),load=useAction();
  useEffect(()=>{setActions(null);void load.run(async()=>setActions((await ks({action:'ks-actions',branchId,status})).actions),'');},[branchId,status]);
- return <Panel title="Corrective actions" subtitle="Opened automatically when a check needs follow-up. Staff send it for review; a manager with review access, other than the sender, closes it." action={<select aria-label="Status" value={status} onChange={e=>setStatus(e.target.value as 'OPEN'|'CLOSED')}><option value="OPEN">Open</option><option value="CLOSED">Closed</option></select>}>
-  <div className="ks-pad">{!actions?<>{load.feedback}{!load.error&&<p role="status">Loading…</p>}</>:!actions.length?<p className="h-muted">{status==='OPEN'?'No open corrective actions.':'No closed corrective actions yet.'}</p>
-   :actions.map(a=><div key={a.id} className="ks-card"><ActionPanel action={a} canNote={permissions.includes('record_kitchen_checks')} canClose={permissions.includes('review_kitchen_records')} onChanged={()=>{}}/><Button variant="quiet" onClick={()=>onOpen(a.recordId)}>Open the original record</Button></div>)}</div>
+ return <Panel title={tr('Corrective actions')} subtitle="Opened automatically when a check needs follow-up. Staff send it for review; a manager with review access, other than the sender, closes it." action={<select aria-label={tr('Status')} value={status} onChange={e=>setStatus(e.target.value as 'OPEN'|'CLOSED')}><option value="OPEN">{tr('Open')}</option><option value="CLOSED">{tr('Closed')}</option></select>}>
+  <div className="ks-pad">{!actions?<>{load.feedback}{!load.error&&<p role="status">{tr('Loading…')}</p>}</>:!actions.length?<p className="h-muted">{status==='OPEN'?'No open corrective actions.':'No closed corrective actions yet.'}</p>
+   :actions.map(a=><div key={a.id} className="ks-card"><ActionPanel action={a} canNote={permissions.includes('record_kitchen_checks')} canClose={permissions.includes('review_kitchen_records')} onChanged={()=>{}}/><Button variant="quiet" onClick={()=>onOpen(a.recordId)}>{tr('Open the original record')}</Button></div>)}</div>
  </Panel>;
 }
 
@@ -401,24 +402,24 @@ function Records({branchId,onOpen,onMonthly}:{branchId:string;onOpen:(id:string)
  const dayLabel=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',timeZone:'UTC'});
  const all=data?.records||[],rows=all.filter(r=>!type||r.type===type);
  const counts=Object.entries(recordTypes).map(([k,v])=>({k,v,n:all.filter(r=>r.type===k).length})).filter(c=>c.n>0);
- return <Panel title="Records" subtitle="Every saved record. Records cannot be edited or deleted." action={<div className="h-actions">
-   <div className="ks-seg" role="tablist"><button type="button" role="tab" aria-selected={view==='day'} className={view==='day'?'on':''} onClick={()=>setView('day')}>View records</button><button type="button" role="tab" aria-selected={view==='missed'} className={view==='missed'?'on':''} onClick={()=>setView('missed')}>Missed records</button></div>
-   {onMonthly&&<Button variant="secondary" onClick={onMonthly}>Monthly records</Button>}</div>}>
+ return <Panel title={tr('Records')} subtitle="Every saved record. Records cannot be edited or deleted." action={<div className="h-actions">
+   <div className="ks-seg" role="tablist"><button type="button" role="tab" aria-selected={view==='day'} className={view==='day'?'on':''} onClick={()=>setView('day')}>{tr('View records')}</button><button type="button" role="tab" aria-selected={view==='missed'} className={view==='missed'?'on':''} onClick={()=>setView('missed')}>{tr('Missed records')}</button></div>
+   {onMonthly&&<Button variant="secondary" onClick={onMonthly}>{tr('Monthly records')}</Button>}</div>}>
   {view==='missed'?<MissedRecords branchId={branchId} onDay={d=>{setDate(d);setType('');setView('day');}}/>:<>
-  <div className="ks-week" aria-label="Pick a day">
-   <button type="button" className="ks-week-arrow" aria-label="Earlier week" onClick={()=>{setDate(shift(date,-7));setType('');}}>‹</button>
+  <div className="ks-week" aria-label={tr('Pick a day')}>
+   <button type="button" className="ks-week-arrow" aria-label={tr('Earlier week')} onClick={()=>{setDate(shift(date,-7));setType('');}}>‹</button>
    {week.map(d=><button key={d} type="button" disabled={d>today()} className={`ks-week-day ${d===date?'on':''}`} onClick={()=>{setDate(d);setType('');}}><small>{dayLabel(d)}</small><strong>{Number(d.slice(8))}</strong></button>)}
-   <button type="button" className="ks-week-arrow" aria-label="Later week" disabled={shift(date,7)>today()&&date===today()} onClick={()=>{const n=shift(date,7);setDate(n>today()?today():n);setType('');}}>›</button>
-   <input className="ks-date" type="date" aria-label="Date" value={date} max={today()} onChange={e=>e.target.value&&(setDate(e.target.value),setType(''))}/>
+   <button type="button" className="ks-week-arrow" aria-label={tr('Later week')} disabled={shift(date,7)>today()&&date===today()} onClick={()=>{const n=shift(date,7);setDate(n>today()?today():n);setType('');}}>›</button>
+   <input className="ks-date" type="date" aria-label={tr('Date')} value={date} max={today()} onChange={e=>e.target.value&&(setDate(e.target.value),setType(''))}/>
   </div>
-  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Loading records…</p>}</div>:!all.length?<p className="ks-pad h-muted">No records for this day.</p>:<>
+  {!data?<div className="ks-pad">{load.feedback}{!load.error&&<p role="status">{tr('Loading records…')}</p>}</div>:!all.length?<p className="ks-pad h-muted">{tr('No records for this day.')}</p>:<>
    <div className="lf-tiles lf-pad">
-    <div className={`lf-tile ${type===''?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType('')}><span>All records<small>{all.length} saved</small></span></button></div>
-    {counts.map(c=><div key={c.k} className={`lf-tile ${type===c.k?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType(c.k)}><span>{c.v}<small>{c.n} saved{all.some(r=>r.type===c.k&&r.exception)?' · follow-up':''}</small></span></button></div>)}
+    <div className={`lf-tile ${type===''?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType('')}><span>{tr('All records')}<small>{tr('{n} saved',{n:all.length})}</small></span></button></div>
+    {counts.map(c=><div key={c.k} className={`lf-tile ${type===c.k?'on':''}`}><button type="button" className="lf-tile-main" onClick={()=>setType(c.k)}><span>{c.v}<small>{tr('{n} saved',{n:c.n})}{all.some(r=>r.type===c.k&&r.exception)?' · '+tr('follow-up'):''}</small></span></button></div>)}
    </div>
-   <div className="h-table-wrap"><table className="h-table h-click-table"><thead><tr><th>Time</th><th>Record</th><th>By</th><th>Status</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} onClick={()=>onOpen(r.id)}>
+   <div className="h-table-wrap"><table className="h-table h-click-table"><thead><tr><th>{tr('Time')}</th><th>{tr('Record')}</th><th>{tr('By')}</th><th>{tr('Status')}</th></tr></thead><tbody>{rows.map(r=><tr key={r.id} onClick={()=>onOpen(r.id)}>
     <td>{ukTime(r.observedAt)}</td><td><button type="button" className="h-text-button" onClick={e=>{e.stopPropagation();onOpen(r.id);}}>{recordTitle(r)}</button><small>{recordTypes[r.type]}</small></td><td>{r.recordedByName}</td>
-    <td>{r.exception&&<Tag tone="red">Follow-up</Tag>}{r.correctsRecordId&&<Tag tone="amber">Correction</Tag>}{data.reviews[r.id]?<Tag tone="green">Reviewed</Tag>:<Tag>Not reviewed</Tag>}</td>
+    <td>{r.exception&&<Tag tone="red">{tr('Follow-up')}</Tag>}{r.correctsRecordId&&<Tag tone="amber">{tr('Correction')}</Tag>}{data.reviews[r.id]?<Tag tone="green">{tr('Reviewed')}</Tag>:<Tag>{tr('Not reviewed')}</Tag>}</td>
    </tr>)}</tbody></table></div></>}
   </>}
  </Panel>;
@@ -426,15 +427,15 @@ function Records({branchId,onOpen,onMonthly}:{branchId:string;onOpen:(id:string)
 function MissedRecords({branchId,onDay}:{branchId:string;onDay:(date:string)=>void}){
  const [days,setDays]=useState<{date:string;missed:{key:string;title:string;status:string;dueBy:string}[];done:number;total:number;closed?:boolean}[]|null>(null),load=useAction();
  useEffect(()=>{setDays(null);void load.run(async()=>setDays((await ks({action:'ks-missed',branchId})).days),'');},[branchId]);
- if(!days)return <div className="ks-pad">{load.feedback}{!load.error&&<p role="status">Checking the last 7 days…</p>}</div>;
+ if(!days)return <div className="ks-pad">{load.feedback}{!load.error&&<p role="status">{tr('Checking the last 7 days…')}</p>}</div>;
  const label=(iso:string)=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'});
  const totalMissed=days.reduce((n,d)=>n+d.missed.filter(m=>m.status==='MISSED').length,0);
  return <div className="ks-pad ks-missed">
-  <p className="h-muted">{totalMissed?`${totalMissed} scheduled ${totalMissed===1?'check was':'checks were'} not recorded in the last 7 days.`:'Every scheduled check in the last 7 days was recorded.'} Based on the checklists and equipment set up now.</p>
+  <p className="h-muted">{totalMissed?(totalMissed===1?tr('1 scheduled check was not recorded in the last 7 days.'):tr('{n} scheduled checks were not recorded in the last 7 days.',{n:totalMissed})):tr('Every scheduled check in the last 7 days was recorded.')} {tr('Based on the checklists and equipment set up now.')}</p>
   {[...days].reverse().map(d=><div key={d.date} className="ks-card">
-   <div className="ks-missed-head"><strong>{label(d.date)}</strong>{d.closed?<Tag>Closed</Tag>:d.total===0?<Tag>Nothing scheduled</Tag>:d.missed.length?<Tag tone={d.missed.some(m=>m.status==='MISSED')?'red':'amber'}>{d.missed.length} not done</Tag>:<Tag tone="green">All {d.done} done</Tag>}
-    <Button variant="quiet" onClick={()=>onDay(d.date)}>View records</Button></div>
-   {d.missed.length>0&&<ul className="ks-list">{d.missed.map(m=><li key={m.key}><div><strong>{m.title}</strong><small>{m.status==='OVERDUE'?'Overdue today':'Missed'}{m.dueBy?` · due by ${m.dueBy}`:''}</small></div></li>)}</ul>}
+   <div className="ks-missed-head"><strong>{label(d.date)}</strong>{d.closed?<Tag>{tr('Closed')}</Tag>:d.total===0?<Tag>{tr('Nothing scheduled')}</Tag>:d.missed.length?<Tag tone={d.missed.some(m=>m.status==='MISSED')?'red':'amber'}>{tr('{n} not done',{n:d.missed.length})}</Tag>:<Tag tone="green">{tr('All {n} done',{n:d.done})}</Tag>}
+    <Button variant="quiet" onClick={()=>onDay(d.date)}>{tr('View records')}</Button></div>
+   {d.missed.length>0&&<ul className="ks-list">{d.missed.map(m=><li key={m.key}><div><strong>{m.title}</strong><small>{m.status==='OVERDUE'?tr('Overdue today'):tr('Missed')}{m.dueBy?` · due by ${m.dueBy}`:''}</small></div></li>)}</ul>}
   </div>)}
  </div>;
 }
