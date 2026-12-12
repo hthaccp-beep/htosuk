@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useImperativeHandle,useState} from 'react';
 import {can,useAppStore} from '../../store';
 import {Button,Field,Tag,useAction} from './ui';
 import {ks,ksSave,localNow,newRequestId,toIso,ukDateTime} from './kitchenApi';
@@ -12,8 +12,16 @@ interface DeliveryData {photoRules?:Record<string,string>;orderId:string;supplie
 type Row = {include:boolean;storage:Storage;reading:string;batch:string;useBy:string;packaging:Packaging|'';thawing:Thawing|'';decision:ReceiptDecision|'';condition:DeliveryCondition[];remark:string};
 const emptyReceipt = {batch:'',useBy:'',packaging:'' as const,thawing:'' as const,decision:'' as const,condition:[] as DeliveryCondition[],remark:''};
 
+/** Lets the staff delivery report save the readings with its own Send button (owner, 12 Dec 2026: one button, nothing lost). */
+export interface DeliveryChecksHandle {
+ /** True when readings (or a concern or note) are typed but not saved yet. */
+ hasEntries:()=>boolean;
+ /** Saves the typed readings. Returns false (with the reason shown in the step) if they could not be saved. */
+ save:()=>Promise<boolean>;
+}
+
 /** Delivery temperatures are captured once, here at Receiving, and shown in Kitchen Safety's records. */
-export function DeliveryTemperatures({orderId,step=3}:{orderId:string;step?:number}){
+export function DeliveryTemperatures({orderId,step=3,handle}:{orderId:string;step?:number;handle?:React.Ref<DeliveryChecksHandle>}){
  const user=useAppStore(s=>s.currentUser);
  // Staff with Orders ticked record delivery temperatures here even without HACCP ticked.
  const deliveryUser=user&&deliveryTemperatureUser(user);
@@ -25,12 +33,12 @@ export function DeliveryTemperatures({orderId,step=3}:{orderId:string;step?:numb
  return <section className="ic-section ks-delivery">
   <h3>{step}. Delivery check (HACCP)</h3>
   <p className="ic-step-note">Probe chilled, frozen and fish items as they arrive, and note the batch, use-by, packaging and your decision. Saved once here; managers see them in HACCP.</p>
-  {open?<DeliveryTemperatureForm orderId={orderId}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
+  {open?<DeliveryTemperatureForm orderId={orderId} handle={handle}/>:<Button variant="secondary" onClick={()=>setOpen(true)}>Record or view temperatures</Button>}
  </section>;
 }
 
 /** Either an HTOS order, or (Leafe-style) a supplier and branch for a delivery that was not ordered in HTOS. */
-export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{orderId?:string;supplierId?:string;branchId?:string}){
+export function DeliveryTemperatureForm({orderId='',supplierId='',branchId='',handle}:{orderId?:string;supplierId?:string;branchId?:string;handle?:React.Ref<DeliveryChecksHandle>}){
  const load=useAction(),save=useAction(),keep=useAction(),role=useAppStore(s=>s.currentUser?.role);
  const [showOther,setShowOther]=useState(false),[kept,setKept]=useState('');
  const [data,setData]=useState<DeliveryData|null>(null),[rows,setRows]=useState<Record<string,Row>>({}),[probeId,setProbe]=useState(''),[observed,setObserved]=useState(localNow);
@@ -43,9 +51,15 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
   setRows(Object.fromEntries(next.lines.map(l=>{const s=next.storage[l.lineId];return [l.lineId,{include:needsProbe(s),storage:needsProbe(s)?s as Storage:'CHILLED',reading:'',...emptyReceipt}];})));
  },'');
  useEffect(refresh,[orderId,supplierId,branchId]);
+ // Inside the staff delivery report the readings are saved by the report's Send button, so there is one button to press.
+ const embedded=!!handle;
+ useImperativeHandle(handle,()=>({
+  hasEntries:()=>!!data&&(data.records.filter(r=>!r.correctsRecordId).length===0||!!correcting)&&(Object.entries(rows).some(([,r])=>r.include&&r.reading.trim()!=='')||concern||!!notes.trim()),
+  save:()=>data?saveChecks(true):Promise.resolve(true),
+ }));
  if(!data)return <>{load.feedback}{!load.error&&<p role="status">Loading delivery temperatures…</p>}</>;
  const set=(id:string,patch:Partial<Row>)=>setRows(r=>({...r,[id]:{...r[id],...patch}}));
- const chosen=data.lines.filter(l=>rows[l.lineId]?.include&&(!data.unplanned||l.name.trim()));
+ const chosenAll=data.lines.filter(l=>rows[l.lineId]?.include&&(!data.unplanned||l.name.trim())),chosen=chosenAll;
  // A delivery not ordered in HTOS: staff type each item, like Leafe.
  const rename=(id:string,name:string)=>setData(d=>d&&{...d,lines:d.lines.map(l=>l.lineId===id?{...l,name}:l)});
  const addItem=()=>{const id='u'+(Math.max(0,...data.lines.map(l=>Number(l.lineId.slice(1))||0))+1);setData(d=>d&&{...d,lines:[...d.lines,{lineId:id,name:''}]});setRows(r=>({...r,[id]:{include:true,storage:'CHILLED',reading:'',...emptyReceipt}}));};
@@ -55,8 +69,10 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
  const flagged=chosen.filter(l=>{const r=rows[l.lineId];const v=Number(r.reading);return r.reading!==''&&Number.isFinite(v)&&outsideDraft(v,null,limit(r.storage))
   ||r.condition.some(c=>c!=='GOOD')||r.packaging==='DAMAGED'||r.packaging==='OTHER'||r.thawing==='SUSPECTED'||r.decision==='REJECTED'||r.decision==='HELD'||(!!r.useBy&&r.useBy<day);});
  const need=photoNeed(data.photoRules,role,flagged.length>0||concern);
- const submit=()=>void save.run(async()=>{setQueued('');
-  if(!chosen.length)throw new Error(data.unplanned?'Type the name of at least one item you probed.':'Tick at least one item you probed, then save.');
+ /** typedOnly: from the report's Send, only items with a reading typed are saved (ticked items left blank are skipped). */
+ const saveChecks=(typedOnly=false)=>save.run(async()=>{setQueued('');
+  const chosen=typedOnly?chosenAll.filter(l=>rows[l.lineId].reading.trim()!==''):chosenAll;
+  if(!chosen.length)throw new Error(typedOnly?'Delivery check: type the temperature of at least one item, or clear the note and the "not right" tick.':data.unplanned?'Type the name of at least one item you probed.':'Tick at least one item you probed, then save.');
   if(need==='REQUIRED'&&!photos.length&&!correcting)throw new Error('Add a photo before saving. A photo is required for your role.');
   const result=await ksSave({action:'ks-delivery-record',requestId,...(orderId?{orderId}:{supplierId,branchId}),probeId,observedAt:toIso(observed),notes,concern,immediateAction:immediate,correctsRecordId:correcting?.id,correctionReason:reason,photos:photoBody(photos),
    lines:chosen.map(l=>({lineId:l.lineId,name:data.unplanned?l.name.trim():undefined,storage:rows[l.lineId].storage,reading:rows[l.lineId].reading===''?null:Number(rows[l.lineId].reading),
@@ -64,7 +80,8 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
   setRequestId(newRequestId());setCorrecting(null);setReason('');setNotes('');setImmediate('');setConcern(false);setPhotos([]);
   if(result?.queued){setRows(rs=>Object.fromEntries(Object.entries(rs).map(([k,v])=>[k,{...v,reading:''}])));setQueued('queued');return;}
   setQueued('saved');refresh();
- },'');
+ },embedded?'Delivery check saved.':'');
+ const submit=()=>void saveChecks(false);
  const latest=data.records.filter(r=>!r.correctsRecordId);
  const groups=data.unplanned?{probe:data.lines,notSet:[],other:[]}:deliveryProbeGroups(data.lines,data.storage);
  const listed=[...groups.probe,...groups.notSet,...(showOther?groups.other:[])];
@@ -113,7 +130,7 @@ export function DeliveryTemperatureForm({orderId='',supplierId='',branchId=''}:{
    <label className="h-check"><input type="checkbox" checked={concern} onChange={e=>setConcern(e.target.checked)}/>Something is not right and needs follow-up</label>
    {(flagged.length>0||concern)&&<div className="ks-exception" role="alert"><strong>This will open a corrective action for a manager.</strong><Field label="What did you do straight away?"><textarea rows={2} maxLength={1000} value={immediate} onChange={e=>setImmediate(e.target.value)} placeholder="e.g. Refused the chicken and told the driver"/></Field></div>}
    {need!=='OFF'&&<PhotoPicker photos={photos} setPhotos={setPhotos} required={need==='REQUIRED'}/>}
-   <Button busy={save.busy} onClick={submit}>{correcting?'Save correction':'Save delivery checks'}</Button>
+   {embedded&&!correcting?<p className="ic-step-note ks-saved-with-send">The readings are saved when you press <strong>Send</strong> below.</p>:<Button busy={save.busy} onClick={submit}>{correcting?'Save correction':'Save delivery checks'}</Button>}
   </>)}
   {save.feedback}
   {queued==='saved'&&<div className="h-notice success" role="status">Delivery checks saved.</div>}

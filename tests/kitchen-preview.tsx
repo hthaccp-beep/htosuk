@@ -160,7 +160,7 @@ seed().then(async()=>{
     kitchenTransport.call = async () => { throw new TypeError('Failed to fetch'); };
   } else { localStorage.removeItem('htos-kitchen-queue'); }
 }).then(()=>createRoot(document.getElementById('root')!).render(<HashRouter>{view==='delivery'?<main className="h-content" style={{maxWidth:1180,margin:'0 auto'}}>
-  {view==='delivery'?<section className="h-dialog-inner ic-staff-report" style={{background:'#fff',borderRadius:16}}><h2>Upload document &amp; report delivery</h2><p className="h-muted">Preview of the new section only; the invoice upload and issue steps above it are unchanged.</p><DeliveryTemperatures orderId="o1"/></section>:<KitchenSafety/>}
+  {view==='delivery'?<section className="h-dialog-inner ic-staff-report" style={{background:'#fff',borderRadius:16}}><h2>Upload document &amp; report delivery</h2><p className="h-muted">Preview of the new section only; the invoice upload and issue steps above it are unchanged.</p><DeliveryTemperatures orderId="o1" handle={new URLSearchParams(location.search).get('embedded')==='1'?{current:null}:undefined}/></section>:<KitchenSafety/>}
 </main>:<PreviewShell/>}</HashRouter>));
 /** A stand-in for the real HTOS sidebar, built from the same section list and groups, so screenshots show the menu. */
 function PreviewShell(){

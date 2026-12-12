@@ -1,7 +1,8 @@
 import {StaffReportSummary} from './StaffUploadSummary';
+import {PAPER_NOTE,isPaperIssue,recentCheckedByNames,rememberCheckedByName} from './staffQuickReport';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
-import {DeliveryTemperatures} from './DeliveryTemperatures';
+import {DeliveryTemperatures,type DeliveryChecksHandle} from './DeliveryTemperatures';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {StaffScanCapture,type ScanState,type StaffScanHandle} from './StaffScanCapture';
@@ -18,9 +19,10 @@ const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were
 
 export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
  const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
- const [todo,setTodo]=useState<string[]>([]);
+ const [todo,setTodo]=useState<string[]>([]),[details,setDetails]=useState(false),[recentNames,setRecentNames]=useState<string[]>(recentCheckedByNames);
+ const checksRef=useRef<DeliveryChecksHandle>(null);
  const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
- useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.slice(0,1).map(i=>i.id)));}},[record,draft]);
+ useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.filter(i=>!isPaperIssue(i)).slice(0,1).map(i=>i.id)));setDetails(record.receipt.issues.some(i=>!isPaperIssue(i)));}},[record,draft]);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
  const request=useCheckWorkflow();
  // 9.85: the scan (pages, PDF, background upload) lives in StaffScanCapture; the report only waits for it on Save or Submit.
@@ -43,6 +45,13 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   const statuses=checked?status==='RECEIVED'?['RECEIVED'] as ReceiptStatus[]:[...draft!.statuses.filter(s=>s!=='RECEIVED'),status]:draft!.statuses.filter(s=>s!==status);
   change({statuses,issues:draft!.issues.filter(i=>statuses.includes(i.kind))});
  };
+ /** The two big choices: everything arrived, or the shorts are written on the paper. */
+ const chooseAll=()=>{change({statuses:['RECEIVED'],issues:[]});setDetails(false);setTodo([]);};
+ const togglePaper=()=>{
+  const on=draft!.issues.some(isPaperIssue);
+  if(on){const issues=draft!.issues.filter(i=>!isPaperIssue(i));change({issues,statuses:draft!.statuses.filter(st=>st!=='OTHER'||issues.some(i=>i.kind==='OTHER'))});return;}
+  change({statuses:[...draft!.statuses.filter(st=>st!=='RECEIVED'&&st!=='OTHER'),'OTHER'],issues:[...draft!.issues.filter(i=>draft!.statuses.includes('OTHER')?true:i.kind!=='OTHER'),{id:'paper-'+crypto.randomUUID(),kind:'OTHER',notes:PAPER_NOTE,documentIds:[]}]});setTodo([]);
+ };
  const addIssue=(status:ReceiptIssue['kind'])=>{
   const id=crypto.randomUUID();change({issues:[...draft!.issues,{id,kind:status,notes:'',documentIds:[]}]});setOpenItems(old=>new Set([...old,id]));
  };
@@ -53,9 +62,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   // Everything still missing is listed at once (10 Dec 2026), not one message per press.
   if(submit){
    const missing:{text:string;focus:string}[]=[];
-   if(!draft!.documentIds.length&&!scan.pending)missing.push({text:'upload a photo or file of the invoice or delivery note',focus:''});
-   else if(!draft!.readable&&!scan.pending)missing.push({text:'tick "I can read every page"',focus:'ic-readable'});
-   if(!draft!.statuses.length)missing.push({text:'choose what arrived (Received, or the problems)',focus:''});
+   if(!draft!.documentIds.length&&!scan.pending)missing.push({text:'take a photo of the invoice or delivery note',focus:''});
+   if(!draft!.statuses.length)missing.push({text:'choose "Everything arrived" or "Shorts or problems"',focus:''});
    const empty=draft!.statuses.filter(st=>st!=='RECEIVED'&&!draft!.issues.some(i=>i.kind===st));
    if(empty.length)missing.push({text:'add an item for '+empty.map(st=>staffStatuses[st].toLowerCase()).join(', '),focus:''});
    const unfinished=draft!.issues.filter(i=>i.kind!=='OTHER'&&!i.lineId);
@@ -71,11 +79,14 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
   setTodo([]);setNameError('');
   // Wait for the scan to finish saving (it uploads in the background while staff fill in the report).
   if(scan.pending||scan.busy){setFinishing(true);const ok=await scanRef.current!.finish().finally(()=>setFinishing(false));if(!ok){setTodo(['finish saving the scanned pages (see the message under step 1)']);return;}}
+  // Temperatures typed in step 3 are saved by this same button (owner, 12 Dec 2026), before the report is sent.
+  if(submit&&checksRef.current?.hasEntries()&&!await checksRef.current.save()){setTodo(['fix the delivery check (see the message in step 3)']);return;}
+  // The scan already warns about blurry or cut-off pages, so staff no longer tick "I can read every page" (owner, 12 Dec 2026).
   const latest={...draft!,documentIds:[...new Set([...draft!.documentIds,...newDocs.current])]};
   // A scan removed with Remove/Replace is never read.
   const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)?ready:null;
-  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,checkedByName:name}:latest});
-  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Submitted for Accounts checking. This does not approve the invoice.':'Draft saved.');if(submit)void readInBackground(result.record,readDoc);}
+  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,readable:true,checkedByName:name}:latest});
+  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?'Sent. Accounts will check it. Keep the paper invoice as usual for now.':'Draft saved.');if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}}
  };
  const locked=!!record?.receipt.submittedAt;
  return <Modal title="Upload document & report delivery" wide className="ic-compact-dialog ic-staff-report" onClose={close}>
@@ -87,7 +98,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    {(locked||activeDocuments(record).some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
    <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>View saved delivery report</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
     <section className="ic-section">
-     <h3>1. Upload invoice or delivery note</h3>
+     <h3>1. Photo of the invoice</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
       <StaffScanCapture ref={scanRef} record={record} kind={kind} label="Photograph or upload document" disabled={busy} onRecord={setRecord} onState={onScanState}
@@ -101,12 +112,18 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
       else setSaved('Removed. It is kept under “Removed documents” for the record.');
      }}/>}
      {!locked&&<RemovedDocuments record={record}/>}
-     {draft.documentIds.length>0||scan.pending?<label className="h-check ic-readable-tick"><input id="ic-readable" type="checkbox" checked={draft.readable} onChange={e=>{change({readable:e.target.checked});setTodo([]);}}/>I can read every page: names, quantities, prices and totals. (If a page is missing or blurry, upload a clearer photo first.)</label>:!locked&&<p className="ic-step-note">Add a photo or file of the invoice or delivery note first. Then tick that every page is readable.</p>}
+     {!locked&&<p className="ic-step-note">{draft.documentIds.length>0||scan.pending?'Every page in, including the totals? If a page is blurry or cut off, press Replace and take it again.':'Write any shorts on the paper invoice as usual, then take a photo of every page.'}</p>}
     </section>
     <section className="ic-section">
-     <h3>2. Tell Accounts what arrived</h3>
+     <h3>2. What arrived?</h3>
+     {!locked&&<div className="ic-quick-choice" role="group" aria-label="What arrived?">
+      <button type="button" className={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'?'selected':''} aria-pressed={draft.statuses.length===1&&draft.statuses[0]==='RECEIVED'} onClick={chooseAll}><strong>Everything arrived</strong><small>Nothing short or wrong</small></button>
+      <button type="button" className={draft.issues.some(isPaperIssue)?'selected':''} aria-pressed={draft.issues.some(isPaperIssue)} onClick={togglePaper}><strong>Shorts or problems</strong><small>Written on the paper invoice. Accounts reads them from the photo.</small></button>
+     </div>}
+     {!locked&&<Button variant="quiet" className="ic-details-toggle" aria-expanded={details} onClick={()=>setDetails(v=>!v)}>{details?'Hide item details':'Add item details (optional)'}</Button>}
+     {(details||locked)&&<>
      <div className="ic-status-options">{Object.entries(staffStatuses).map(([key,label])=><label key={key} className={draft.statuses.includes(key as ReceiptStatus)?'selected':''}><input type="checkbox" checked={draft.statuses.includes(key as ReceiptStatus)} onChange={e=>toggle(key as ReceiptStatus,e.target.checked)}/>{label}</label>)}</div>
-     <p className="ic-step-note">Choose Received if everything arrived, or select the issues.</p>
+     <p className="ic-step-note">Optional: choose the problem and the item, so Accounts does not need to read it from the paper.</p>
      {(Object.keys(staffStatuses) as ReceiptStatus[]).filter((s):s is ReceiptIssue['kind']=>s!=='RECEIVED'&&draft.statuses.includes(s)).map(status=><section key={status} className="ic-issue-group">
       <div className="ic-row"><h4>{staffStatuses[status]}{status==='OTHER'?'':' items'}</h4><Button variant="secondary" onClick={()=>addIssue(status)}>Add {status==='OTHER'?'description':'item'}</Button></div>
       {status==='OUT_OF_STOCK'&&<p className="ic-step-note">Select the item only: none arrived and the supplier confirmed no stock. Use Missing if some arrived.</p>}
@@ -132,15 +149,16 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
        </details>;
       })}
      </section>)}
+     </>}
     </section>
    </fieldset></details>
-   <DeliveryTemperatures orderId={order.id}/>
+   <DeliveryTemperatures orderId={order.id} handle={locked?undefined:checksRef}/>
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
-   {!locked&&<section className="ic-section ic-checked-by"><h3>4. Your name and submit</h3><Field label="Checked by (your name)" hint="Required to submit. Type your own name each time, also after Save draft (the name is not kept in a draft). Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   {!locked&&<section className="ic-section ic-checked-by"><h3>4. Your name</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label="Tap your name"><span>Tap your name:</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field label={recentNames.length?'Or type your name':'Checked by (your name)'} hint="Needed to send. Shown inside HTOS only, never to the supplier."><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder="Type your name" aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">Still to do before you can submit: {todo.join(' · ')}.</p>}
-   {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?'Finishing upload…':'Submit for checking'}</Button></>}</div>
+   {uploadPending&&<p role="status" className="ic-step-note">Finish uploading or cancel the selected file before saving the report.</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>Close</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>Save draft</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?'Finishing upload…':'Send'}</Button></>}</div>
   </>}
  </Modal>;
 }
