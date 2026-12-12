@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {kitchenAction} from '../server/kitchen-safety-service.ts';
 import {parseFormDraft, openaiFormRequest, type FormReader} from '../server/kitchen-form-ai.ts';
+import {parseTemperatureReadings,temperatureRequest,type TemperatureReader} from '../server/delivery-temperature-ai.ts';
 import {menuAccessChangeError} from '../server/menu-access-guard.ts';
 import {runKitchenReminders,renderReminder} from '../server/kitchen-reminders.ts';
 import {runKitchenAlerts} from '../server/kitchen-push.ts';
@@ -1270,4 +1271,42 @@ test('product storage: a legacy remembered type is still read; products split in
   assert.deepEqual(groups.probe.map((l:any)=>l.lineId),['p2']);
   assert.deepEqual(groups.notSet.map((l:any)=>l.lineId),['p1']);
   assert.deepEqual(groups.other.map((l:any)=>l.lineId),['p3']);
+});
+
+test('T1: handwritten delivery temperatures are read from the photo, never saved until staff send them', async () => {
+  const f = fixture();
+  const jpg = Buffer.from([255,216,255,224,0,16,74,70,73,70]).toString('base64');
+  let reads = 0;
+  const reply = JSON.stringify({readings:[{lineId:'p1',reading:3.46,sure:true},{lineId:'p2',reading:-18,sure:false},{lineId:'x9',reading:4,sure:true},{lineId:'m1',reading:99,sure:true}]});
+  const reader:TemperatureReader = async (pages,items) => { reads++; assert.equal(pages[0].mime,'image/jpeg'); assert.ok(items.every(i=>i.name)); return {text:reply,model:'test-model'}; };
+  const run = (uid:string, body:any) => kitchenAction(f.db,uid,body,()=>NOW,undefined,reader) as Promise<any>;
+  const items = [{lineId:'p1',name:'Test chicken'},{lineId:'p2',name:'Test prawns'},{lineId:'m1',name:'Test rice'}];
+  const before = f.data.size;
+  const r = await run('cook',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:jpg}],items});
+  assert.deepEqual(r.readings,[{lineId:'p1',reading:3.5,sure:true},{lineId:'p2',reading:-18,sure:false},{lineId:'m1',reading:null,sure:false}],'only listed items, believable readings, one decimal');
+  assert.equal(f.data.size,before+1,'only the day count is written');
+  // Same rule as recording delivery temperatures: a login that cannot record them cannot read them either.
+  await assert.rejects(run('orders',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:jpg}],items}),/does not record/);
+  await assert.rejects(run('viewer',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:jpg}],items}),{status:403});
+  await assert.rejects(run('cook',{action:'ks-delivery-read-temperatures',pages:[{mime:'application/pdf',base64:jpg}],items}),/JPG or PNG/);
+  await assert.rejects(run('cook',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:'A'.repeat(1_000_000)}],items}),/700 KB/);
+  await assert.rejects(run('cook',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:jpg}],items:[]}),/no items/);
+  f.data.set('ks_ai_usage/delivery-2026-12-02',{count:400});
+  await assert.rejects(run('cook',{action:'ks-delivery-read-temperatures',pages:[{mime:'image/jpeg',base64:jpg}],items}),/limit/);
+  assert.equal(reads,1,'refused requests never reach the AI');
+  // Saved through the normal delivery record, marked as read from the photo.
+  await f.run('owner',{action:'ks-limits-save',expectedVersion:0,chilledMax:5,frozenMax:-15});
+  const saved = await f.run('cook',{action:'ks-delivery-record',requestId:'ph1',orderId:'o1',observedAt:NOW,lines:[{lineId:'p1',storage:'CHILLED',reading:3.5,fromPhoto:true},{lineId:'p2',storage:'FROZEN',reading:-18,fromPhoto:'yes'}]});
+  assert.equal(saved.record.delivery.lines[0].fromPhoto,true);
+  assert.ok(!('fromPhoto' in saved.record.delivery.lines[1]),'only a real true counts');
+});
+
+test('T1: the temperature prompt asks only for handwriting, and bad replies read as "not read"', () => {
+  const req:any = temperatureRequest([{mime:'image/jpeg',base64:'AAAA'}],[{lineId:'p1',name:'Salmon'}],'m');
+  assert.match(req.instructions,/HANDWRITTEN/);
+  assert.match(req.instructions,/never temperatures/);
+  assert.equal(req.text.format.strict,true);
+  assert.match(req.input[0].content[0].text,/p1: Salmon/);
+  assert.throws(()=>parseTemperatureReadings('not json',[{lineId:'p1',name:'Salmon'}]),/Type the temperatures/);
+  assert.deepEqual(parseTemperatureReadings('{"readings":[{"lineId":"p1","reading":"3","sure":true}]}',[{lineId:'p1',name:'Salmon'}]),[{lineId:'p1',reading:null,sure:false}]);
 });

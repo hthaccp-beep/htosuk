@@ -31,7 +31,7 @@ const kb=(n:number)=>n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/10
  * Uploading runs in the background while staff fill in the rest of the report.
  * Reuses InvoicePhotoPreparation (crop and clean-up) and the existing upload and preparation commands.
  */
-export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kind:'INVOICE'|'DELIVERY';label:string;disabled?:boolean;onRecord:(record:InvoiceCase)=>void;onDocument:(documentId:string)=>void;onState:(state:ScanState)=>void}>(function StaffScanCapture({record,kind,label,disabled=false,onRecord,onDocument,onState},ref){
+export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kind:'INVOICE'|'DELIVERY';label:string;disabled?:boolean;onRecord:(record:InvoiceCase)=>void;onDocument:(documentId:string)=>void;onState:(state:ScanState)=>void;onPages?:(photos:PreparedPhoto[])=>void}>(function StaffScanCapture({record,kind,label,disabled=false,onRecord,onDocument,onState,onPages},ref){
  const request=useCheckWorkflow();
  const [pages,setPages]=useState<Page[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[opening,setOpening]=useState(false);
  const [saved,setSaved]=useState<{documentId:string;pages:number;bytes:number;prepared:boolean}|null>(null);
@@ -40,6 +40,9 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  version.current=Math.max(version.current,record.version);pagesRef.current=pages;
  const pending=pages.length>0;
  useEffect(()=>{onState({busy:busy||opening,pending,message,error});},[busy,opening,pending,message,error,onState]);
+ // T1 (12 Dec 2026): the scanned pages also go to the delivery check, which reads handwritten temperatures from them.
+ // After Save pages the list empties; the report keeps the last pages it was given.
+ useEffect(()=>{const ready=pages.filter(p=>p.photo).map(p=>p.photo!);if(ready.length&&ready.length===pages.length)onPages?.(ready);},[pages,onPages]);
 
  const addPhoto=async(picked:File)=>{
   setError('');
