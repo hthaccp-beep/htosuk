@@ -136,7 +136,9 @@ export interface DeliveryLine {lineId:string;name:string;storage:Storage;reading
   /** Receipt details from the workbook's receipt forms. Optional: older records have none. */
   batch?:string;useBy?:string;packaging?:Packaging|'';thawing?:Thawing|'';decision?:ReceiptDecision|'';reasons?:string[];
   /** Stage 3: how it looked when it arrived, and a remark on the line. */
-  condition?:DeliveryCondition[];remark?:string}
+  condition?:DeliveryCondition[];remark?:string;
+  /** T1 (12 Dec 2026): read by the AI from the handwriting on the invoice photo, then checked by staff before saving. */
+  fromPhoto?:boolean}
 export interface ProcessDetail {
   kind:ProcessKind;product:string;batch:string;method:string;probeId:string;probeName:string;
   /** Null only for food washing, which has no temperature. */

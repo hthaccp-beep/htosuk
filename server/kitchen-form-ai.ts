@@ -65,26 +65,34 @@ export function openaiFormRequest(file:FormFile, model:string) {
 const openaiKey = (env:NodeJS.ProcessEnv) => env.HTOS_INVOICE_OPENAI_API_KEY?.startsWith('sk-') ? env.HTOS_INVOICE_OPENAI_API_KEY : '';
 const unavailable = 'AI reading is unavailable right now. Try again later, or type the tasks yourself.';
 
+/** One OpenAI Responses call that returns the model's JSON text. Shared by HACCP form reading and delivery temperature reading. */
+export async function openaiJsonText(apiKey:string, request:unknown, label:string, transport:typeof fetch=fetch, timeoutMs=50000):Promise<{text:string;aborted:boolean}> {
+  const controller = new AbortController(), timer = setTimeout(()=>controller.abort(),timeoutMs);
+  try {
+    const response = await transport('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:controller.signal,
+      headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify(request)});
+    if (!response.ok) throw new Error('HTTP '+response.status);
+    const raw = await response.text();
+    if (raw.length>300000) throw new Error('Oversized response.');
+    const reply = JSON.parse(raw);
+    const parts = (reply.output??[]).flatMap((x:any)=>x?.type==='message'?x.content??[]:[]);
+    if (parts.some((x:any)=>x?.type==='refusal')) throw new Error('Reading refused.');
+    const text = parts.filter((x:any)=>x?.type==='output_text').map((x:any)=>x.text).join('');
+    if (!text) throw new Error('Empty reply.');
+    return {text,aborted:false};
+  } catch (e) {
+    console.error(label, e instanceof Error ? e.message : 'unknown');
+    return {text:'',aborted:controller.signal.aborted};
+  } finally { clearTimeout(timer); }
+}
+export const serverOpenaiKey = (env:NodeJS.ProcessEnv=process.env) => openaiKey(env);
+
 /** OpenAI reader, using the same server-only key as invoice and spec-sheet reading. Tests pass their own fetch. */
 export function openaiFormReader(apiKey:string, transport:typeof fetch=fetch, timeoutMs=50000):FormReader {
   return async file => {
-    const controller = new AbortController(), timer = setTimeout(()=>controller.abort(),timeoutMs);
-    try {
-      const response = await transport('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:controller.signal,
-        headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json'},body:JSON.stringify(openaiFormRequest(file,invoiceReaderModel))});
-      if (!response.ok) throw new Error('HTTP '+response.status);
-      const raw = await response.text();
-      if (raw.length>300000) throw new Error('Oversized response.');
-      const reply = JSON.parse(raw);
-      const parts = (reply.output??[]).flatMap((x:any)=>x?.type==='message'?x.content??[]:[]);
-      if (parts.some((x:any)=>x?.type==='refusal')) throw new Error('Reading refused.');
-      const text = parts.filter((x:any)=>x?.type==='output_text').map((x:any)=>x.text).join('');
-      if (!text) throw new Error('Empty reply.');
-      return {text,model:invoiceReaderModel};
-    } catch (e) {
-      console.error('HACCP form AI reading failed', e instanceof Error ? e.message : 'unknown');
-      throw new FormReadError(controller.signal.aborted?'AI reading took too long. Try again, or type the tasks yourself.':unavailable,503);
-    } finally { clearTimeout(timer); }
+    const {text,aborted} = await openaiJsonText(apiKey,openaiFormRequest(file,invoiceReaderModel),'HACCP form AI reading failed',transport,timeoutMs);
+    if (!text) throw new FormReadError(aborted?'AI reading took too long. Try again, or type the tasks yourself.':unavailable,503);
+    return {text,model:invoiceReaderModel};
   };
 }
 

@@ -3,6 +3,7 @@ import {PAPER_NOTE,isPaperIssue,recentCheckedByNames,rememberCheckedByName} from
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
 import {DeliveryTemperatures,type DeliveryChecksHandle} from './DeliveryTemperatures';
+import type {PreparedPhoto} from './photoPreparation';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {StaffScanCapture,type ScanState,type StaffScanHandle} from './StaffScanCapture';
@@ -20,7 +21,7 @@ const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were
 export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
  const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
  const [todo,setTodo]=useState<string[]>([]),[details,setDetails]=useState(false),[recentNames,setRecentNames]=useState<string[]>(recentCheckedByNames);
- const checksRef=useRef<DeliveryChecksHandle>(null);
+ const checksRef=useRef<DeliveryChecksHandle>(null),[photoPages,setPhotoPages]=useState<PreparedPhoto[]>([]);
  const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.filter(i=>!isPaperIssue(i)).slice(0,1).map(i=>i.id)));setDetails(record.receipt.issues.some(i=>!isPaperIssue(i)));}},[record,draft]);
  const {uploadPending,uploadBusy,onUploadPending}=useInvoiceUploadPending();
@@ -101,12 +102,12 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      <h3>1. Photo of the invoice</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label="Document type"><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">Invoice</option><option value="DELIVERY">Delivery note</option></select></Field>
-      <StaffScanCapture ref={scanRef} record={record} kind={kind} label="Photograph or upload document" disabled={busy} onRecord={setRecord} onState={onScanState}
+      <StaffScanCapture ref={scanRef} record={record} kind={kind} label="Photograph or upload document" disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
        onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
       const removed=record.documents.find(d=>d.id===id);
-      newDocs.current=newDocs.current.filter(v=>v!==id);scanRef.current?.forget(id);
+      newDocs.current=newDocs.current.filter(v=>v!==id);scanRef.current?.forget(id);setPhotoPages([]);
       change({documentIds:draft.documentIds.filter(v=>v!==id),readable:false});
       if(replace){if(removed&&(removed.kind==='INVOICE'||removed.kind==='DELIVERY'))setKind(removed.kind);setSaved('Removed. Now take a photo or upload the right document above.');window.setTimeout(()=>document.querySelector('.ic-upload-grid')?.scrollIntoView({behavior:'smooth',block:'center'}),40);}
       else setSaved('Removed. It is kept under “Removed documents” for the record.');
@@ -152,7 +153,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      </>}
     </section>
    </fieldset></details>
-   <DeliveryTemperatures orderId={order.id} handle={locked?undefined:checksRef}/>
+   <DeliveryTemperatures orderId={order.id} handle={locked?undefined:checksRef} photoPages={locked?undefined:photoPages}/>
    {draft.notes&&<details className="ic-saved-note"><summary>Previously saved delivery note</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">Original report preserved. Accounts approval is separate.</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}

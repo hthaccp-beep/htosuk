@@ -56,7 +56,12 @@ const previewFormReader = async () => ({model:'preview',text:JSON.stringify({nam
   {section:'Toilets',label:'Toilets, urinals and seats cleaned and sanitised',answer:'YES_NO',expected:'YES'},{section:'Toilets',label:'Hand wash basin stocked with soap and paper towels',answer:'YES_NO',expected:'YES'},
   {section:'Toilets',label:'Bins emptied',answer:'YES_NO',expected:'YES'},{section:'Changing room',label:'Floor swept and mopped',answer:'YES_NO',expected:'YES'},
   {section:'Changing room',label:'Any signs of pests?',answer:'YES_NO',expected:'NO'},{section:'Sign off',label:'Cleaned by',answer:'TEXT',expected:'YES'}]})});
-const call = (body:any) => kitchenAction(db,'owner',body,()=>clock,previewFormReader);
+// T1 preview: a fixed synthetic "handwriting" reply, never a real AI call. Chicken is clear, edamame is unsure.
+const previewTemperatureReader = async () => ({model:'preview',text:JSON.stringify({readings:[{lineId:'p1',reading:4.2,sure:true},{lineId:'p2',reading:-18,sure:false}]})});
+const call = (body:any) => kitchenAction(db,'owner',body,()=>clock,previewFormReader,previewTemperatureReader);
+const previewParams = new URLSearchParams(location.search);
+// A stand-in scanned page (blank canvas) so the delivery check can show the "read from your photo" flow.
+const previewPhotoPages = previewParams.get('photo')==='1' ? [{plan:{documentHash:'preview-page'},cropSourceUrl:(()=>{const c=document.createElement('canvas');c.width=400;c.height=560;const x=c.getContext('2d')!;x.fillStyle='#fff';x.fillRect(0,0,400,560);return c.toDataURL('image/png');})(),originalUrl:''}] as any : undefined;
 kitchenTransport.call = async body => { await new Promise(r=>setTimeout(r,120)); return call(body); };
 
 async function seed(){
@@ -152,6 +157,7 @@ useAppStore.setState({currentUser:{id:'owner',role:'CREATOR',active:true,display
 const view = new URLSearchParams(location.search).get('view');
 const offline = new URLSearchParams(location.search).get('offline')==='1';
 seed().then(async()=>{
+  if (previewParams.get('sorted')==='1') await call({action:'ks-delivery-storage',orderId:'o1',lineId:'p1',storage:'CHILLED'});
   if (offline) {
     localStorage.setItem('htos-kitchen-setup:b1',JSON.stringify(await call({action:'ks-setup',branchId:'b1'})));
     const day = new Date().toLocaleDateString('en-CA',{timeZone:'Europe/London'});
@@ -160,7 +166,7 @@ seed().then(async()=>{
     kitchenTransport.call = async () => { throw new TypeError('Failed to fetch'); };
   } else { localStorage.removeItem('htos-kitchen-queue'); }
 }).then(()=>createRoot(document.getElementById('root')!).render(<HashRouter>{view==='delivery'?<main className="h-content" style={{maxWidth:1180,margin:'0 auto'}}>
-  {view==='delivery'?<section className="h-dialog-inner ic-staff-report" style={{background:'#fff',borderRadius:16}}><h2>Upload document &amp; report delivery</h2><p className="h-muted">Preview of the new section only; the invoice upload and issue steps above it are unchanged.</p><DeliveryTemperatures orderId="o1" handle={new URLSearchParams(location.search).get('embedded')==='1'?{current:null}:undefined}/></section>:<KitchenSafety/>}
+  {view==='delivery'?<section className="h-dialog-inner ic-staff-report" style={{background:'#fff',borderRadius:16}}><h2>Upload document &amp; report delivery</h2><p className="h-muted">Preview of the new section only; the invoice upload and issue steps above it are unchanged.</p><DeliveryTemperatures orderId="o1" handle={previewParams.get('embedded')==='1'?{current:null}:undefined} photoPages={previewPhotoPages}/></section>:<KitchenSafety/>}
 </main>:<PreviewShell/>}</HashRouter>));
 /** A stand-in for the real HTOS sidebar, built from the same section list and groups, so screenshots show the menu. */
 function PreviewShell(){
