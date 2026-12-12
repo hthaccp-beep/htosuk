@@ -379,3 +379,7 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .ks-sheet-list{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
 .ks-sheet-list header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}.ks-sheet-list h3{margin:0;font-size:16px}.ks-sheet-list header small{color:var(--muted);flex:1}
 .ks-sheet-extras .h-check{white-space:nowrap}
+/* T1 (12 Dec 2026): temperatures read from the invoice photo, checked by staff. */
+.ks-photo-banner{margin:10px 0}.ks-photo-check{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:2px solid #b98a2d;background:#fbf3e2}
+.ks-photo-check p{margin:0;flex:1 1 260px}.ks-from-photo{display:block;margin-top:4px;font-size:.8rem;color:#3f6034}.ks-from-photo.unsure{color:#8a4b12;font-weight:600}
+.ks-unsorted-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:#53634b}.ks-nothing-to-probe p{margin:4px 0}
