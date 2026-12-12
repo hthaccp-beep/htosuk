@@ -1,4 +1,5 @@
 import {defaultFormReader,draftChecklistFromForm,FormReadError,type FormReader} from './kitchen-form-ai.ts';
+import {defaultTemperatureReader,readDeliveryTemperatures,TemperatureReadError,type TemperatureReader} from './delivery-temperature-ai.ts';
 import {WORKBOOK_TEMPLATES} from '../shared/kitchen-templates.ts';
 import {PUSH,subId,validSubscription,type PushSub} from '../shared/kitchen-alerts.ts';
 import {BRANCH_NOTE_LIMIT,CCP_FIELDS,CCP_LIMITS,COMMENT_LIMIT,MANUAL_EDITOR_ROLES,MANUAL_LIMITS,REVIEW_LIMITS,REVIEW_QUESTIONS,REVIEW_TRIGGERS,manualFormLinks,mustRead,type CcpRow,type ManualBranchNote,type ManualComment,type ManualFormLink,type ManualPage,type ManualReadBy,type ManualReview,type ManualSettings,type ReviewTrigger} from '../shared/haccp-manual.ts';
@@ -883,7 +884,7 @@ async function deliveryRecord(ctx:Ctx, body:any) {
     for (const c of condition.filter(c=>c!=='GOOD')) reasons.push(deliveryConditions[c].toLowerCase());
     const remark = text(l.remark,`Remark for “${line.name}”`,300);
     return {lineId:line.lineId,name:line.name,storage,reading:value,exception:reasons.length>0,batch:text(l.batch,`Batch for “${line.name}”`,60),useBy,packaging,thawing,decision,reasons,
-      ...(condition.length?{condition}:{}),...(remark?{remark}:{})};
+      ...(condition.length?{condition}:{}),...(remark?{remark}:{}),...(l.fromPhoto===true?{fromPhoto:true}:{})};
   });
   // A product probed for the first time keeps that storage type for later deliveries (staff can still change it).
   const tags:Array<{productId:string;storage:Storage}> = [];
@@ -1416,7 +1417,12 @@ async function setupProgress(ctx:Ctx, branchId:string) {
   return {hasRecords:page.size>0};
 }
 
-export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString(), formReader:FormReader=defaultFormReader) {
+export async function kitchenAction(db:Firestore, uid:string, body:any, now=()=>new Date().toISOString(), formReader:FormReader=defaultFormReader, temperatureReader:TemperatureReader=defaultTemperatureReader) {
+  // T1 (12 Dec 2026): handwritten delivery temperatures read from the invoice photo. Outside the HACCP transaction; saves only the day's count.
+  if (body?.action==='ks-delivery-read-temperatures') {
+    try { return await readDeliveryTemperatures(db,uid,body,temperatureReader,now); }
+    catch (e) { if (e instanceof TemperatureReadError) throw new KitchenError(e.message,e.status); throw e; }
+  }
   // "Upload a form" (U2): the AI read runs outside the HACCP transaction and saves nothing but the day's read count.
   if (body?.action==='ks-form-read') {
     try { return {draft:await draftChecklistFromForm(db,uid,body,formReader,now)}; }
