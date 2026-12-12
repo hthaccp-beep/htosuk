@@ -5,6 +5,7 @@ import {staffInvoiceStatus,type InvoiceReceiptSummary} from '../../shared/invoic
 import {Button,Tag,day,shortId} from './ui';
 import './staff-upload-summary.css';
 import {UPLOAD_PAGE,staffUploadOrders} from './staffUploadOrders';
+import {isPaperIssue} from './staffQuickReport';
 
 const labels={RECEIVED:'Received',OUT_OF_STOCK:'Out of stock',MISSING:'Missing',DAMAGED:'Damaged',INCORRECT:'Incorrect',OTHER:'Other'};
 export function StaffReportSummary({record}:{record:Pick<InvoiceCase,'documents'|'receipt'|'lines'>}){
@@ -12,8 +13,8 @@ export function StaffReportSummary({record}:{record:Pick<InvoiceCase,'documents'
  return <section className="ic-staff-summary" aria-label="Your upload summary">
   <div className="ic-staff-summary-heading"><strong>Your upload</strong><Tag>{documents?`${documents} document${documents===1?'':'s'} saved`:'No document saved'}</Tag><Tag>{record.receipt.submittedAt?'Report submitted':'Report not submitted'}</Tag></div>
   {record.receipt.checkedByName&&<p className="ic-checked-by-line">Checked by <strong>{record.receipt.checkedByName}</strong></p>}
-  {record.receipt.statuses.length>0&&<p>{record.receipt.statuses.map(s=>labels[s]).join(' · ')}</p>}
-  {record.receipt.issues.length>0&&<ul>{record.receipt.issues.map(i=>{const l=record.lines.find(l=>l.id===i.lineId);return <li key={i.id}><strong>{l?.name||'Delivery note'}</strong> — {labels[i.kind]}{i.quantity!=null?` ${i.quantity} ${l?.unit||''}`:''}{i.notes&&<span> · {i.notes}</span>}</li>;})}</ul>}
+  {record.receipt.statuses.length>0&&<p>{record.receipt.statuses.map(s=>s==='OTHER'&&record.receipt.issues.some(isPaperIssue)?'Shorts or problems on the paper':labels[s]).join(' · ')}</p>}
+  {record.receipt.issues.some(i=>!isPaperIssue(i))&&<ul>{record.receipt.issues.filter(i=>!isPaperIssue(i)).map(i=>{const l=record.lines.find(l=>l.id===i.lineId);return <li key={i.id}><strong>{l?.name||'Delivery note'}</strong> — {labels[i.kind]}{i.quantity!=null?` ${i.quantity} ${l?.unit||''}`:''}{i.notes&&<span> · {i.notes}</span>}</li>;})}</ul>}
   <small>{record.receipt.submittedAt?'Saved for Accounts to check.':'Upload the document, report what arrived, then submit.'}</small>
  </section>;
 }

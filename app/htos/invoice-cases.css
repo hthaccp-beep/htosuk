@@ -480,3 +480,17 @@
 .ic-scan-capture{display:grid;gap:12px;min-width:0}.ic-scan-page{border:1px solid var(--line,#dde3d6);border-radius:12px;padding:10px}
 .ic-scan-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.ic-scan-actions .h-button{min-height:44px;display:inline-flex;align-items:center;gap:8px}
 @media(max-width:700px){.ic-scan-actions .h-button{flex:1 1 140px;justify-content:center}}
+/* "Photo and go" (12 Dec 2026): two big choices and tap-your-name buttons for staff on phones and tablets. */
+.ic-quick-choice{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:4px 0 8px}
+.ic-quick-choice button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:72px;padding:14px 16px;border:2px solid #cfd8c8;border-radius:12px;background:#fff;color:#22301d;text-align:left;font:inherit;cursor:pointer}
+.ic-quick-choice button strong{font-size:1.05rem}
+.ic-quick-choice button small{color:#53634b;font-size:.85rem;line-height:1.35}
+.ic-quick-choice button.selected{border-color:#3f6034;background:#eef4e8;box-shadow:inset 0 0 0 1px #3f6034}
+.ic-quick-choice button.selected strong::before{content:"✓ ";color:#3f6034}
+.ic-quick-choice button:focus-visible,.ic-recent-names button:focus-visible{outline:2px solid #536945;outline-offset:3px}
+.ic-details-toggle{margin:4px 0 8px}
+.ic-recent-names{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.ic-recent-names span{color:#53634b;font-size:.9rem;margin-right:4px}
+.ic-recent-names button{min-height:44px;padding:8px 16px;border:2px solid #cfd8c8;border-radius:22px;background:#fff;color:#22301d;font:inherit;font-weight:600;cursor:pointer}
+.ic-recent-names button.selected{border-color:#3f6034;background:#eef4e8}
+@media(max-width:520px){.ic-quick-choice{grid-template-columns:1fr}}
