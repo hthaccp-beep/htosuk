@@ -1,4 +1,5 @@
 import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
+import {tr} from './i18n';
 import {Camera,Upload,Plus} from 'lucide-react';
 import {Button} from './ui';
 import {InvoicePhotoPreparation} from './InvoicePhotoPreparation';
@@ -50,7 +51,7 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  };
  /** One request at a time, always with the newest record version. */
  const send=async(body:any)=>{const result=await request({caseId:record.id,...body});if(result?.record){version.current=result.record.version;onRecord(result.record);}return result;};
- const upload=async(file:File,docKind:string)=>{validateInvoiceUploadFile(file,docKind==='ORIGINAL');const r=await send({action:'invoice-case-upload',expectedVersion:version.current,kind:docKind,...await filePayload(file)});if(!r?.documentId)throw new Error('The upload was not confirmed. Press Try again.');return r.documentId as string;};
+ const upload=async(file:File,docKind:string)=>{validateInvoiceUploadFile(file,docKind==='ORIGINAL');const r=await send({action:'invoice-case-upload',expectedVersion:version.current,kind:docKind,...await filePayload(file)});if(!r?.documentId)throw new Error(tr('The upload was not confirmed. Press Try again.'));return r.documentId as string;};
  const addPdf=async(file:File)=>{
   setError('');setBusy(true);setMessage('Uploading '+file.name+'…');
   try{const id=await upload(file,kind);onDocument(id);setMessage(`Saved ${file.name} (${kb(file.size)}). Accounts will read this PDF.`);}
@@ -60,10 +61,10 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  const save=async():Promise<boolean>=>{
   const current=pagesRef.current;
   if(!current.length)return true;
-  if(current.some(p=>!p.photo)){setError('Wait for every page to finish scanning, then try again.');return false;}
+  if(current.some(p=>!p.photo)){setError(tr('Wait for every page to finish scanning, then try again.'));return false;}
   setBusy(true);setError('');
   try{
-   setMessage('Making the PDF…');
+   setMessage(tr('Making the PDF…'));
    const name=`${kind==='INVOICE'?'Invoice':'Delivery note'} ${new Date().toLocaleDateString('en-GB').replace(/\//g,'-')}`;
    const scan=await buildScanUpload(current.map(p=>p.photo!),name);
    setMessage(`Uploading the scanned PDF (${current.length} ${current.length===1?'page':'pages'}, ${kb(scan.pdf.size)})… you can carry on below.`);
@@ -94,24 +95,24 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
   <div className="h-field ic-upload-pick" role="group" aria-label={label}>
    <span>{label}</span>
    <div className="ic-upload-buttons">
-    <Button type="button" variant={pages.length?'secondary':''} disabled={locked||opening} onClick={()=>camera.current?.click()}>{pages.length?<><Plus size={17} aria-hidden="true"/> Add page</>:<><Camera size={17} aria-hidden="true"/> Take photo</>}</Button>
-    {!pages.length&&<Button type="button" variant="secondary" disabled={locked||opening} onClick={()=>picker.current?.click()}><Upload size={17} aria-hidden="true"/> Upload file</Button>}
+    <Button type="button" variant={pages.length?'secondary':''} disabled={locked||opening} onClick={()=>camera.current?.click()}>{pages.length?<><Plus size={17} aria-hidden="true"/> {tr('Add page')}</>:<><Camera size={17} aria-hidden="true"/> {tr('Take photo')}</>}</Button>
+    {!pages.length&&<Button type="button" variant="secondary" disabled={locked||opening} onClick={()=>picker.current?.click()}><Upload size={17} aria-hidden="true"/> {tr('Upload file')}</Button>}
    </div>
    <input ref={camera} type="file" accept="image/*" capture="environment" hidden aria-hidden="true" tabIndex={-1} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void addPhoto(f);}}/>
    <input ref={picker} type="file" accept="image/*,application/pdf" hidden aria-label={label+': choose a file'} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.type==='application/pdf')void addPdf(f);else void addPhoto(f);}}/>
-   <small>{pages.length?'Each page is cropped, straightened and cleaned up automatically. Add every page, then press Save pages.':'Take a photo of each page. HTOS turns it into a clean scan and saves all pages as one small PDF.'}</small>
+   <small>{pages.length?tr('Each page is cropped, straightened and cleaned up automatically. Add every page, then press Save pages.'):tr('Take a photo of each page. HTOS turns it into a clean scan and saves all pages as one small PDF.')}</small>
   </div>
-  {opening&&<p role="status" className="ic-step-note">Opening photo…</p>}
+  {opening&&<p role="status" className="ic-step-note">{tr('Opening photo…')}</p>}
   {pages.map((p,i)=><div key={p.key} className="ic-staff-scan ic-scan-page">
-   <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={locked} title={`Page ${i+1}`}
-    intro="Scanned automatically. Drag the corners under Adjust photo only if part of the page is cut off."
+   <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={locked} title={tr('Page {n}',{n:i+1})}
+    intro={tr('Scanned automatically. Drag the corners under Adjust photo only if part of the page is cut off.')}
     onPrepared={photo=>setPages(old=>old.map(x=>x.key===p.key?{...x,photo}:x))}/>
-   <div className="ic-row"><Button variant="quiet" disabled={locked} onClick={()=>setPages(old=>old.filter(x=>x.key!==p.key))}>Remove page {i+1}</Button></div>
+   <div className="ic-row"><Button variant="quiet" disabled={locked} onClick={()=>setPages(old=>old.filter(x=>x.key!==p.key))}>{tr('Remove page {n}',{n:i+1})}</Button></div>
   </div>)}
   {pages.length>0&&<div className="ic-scan-actions">
-   <Button disabled={locked||pages.some(p=>!p.photo)} busy={busy} onClick={()=>void run()}>{error?'Try again':`Save ${pages.length} ${pages.length===1?'page':'pages'}`}</Button>
-   <Button variant="secondary" disabled={locked||opening} onClick={()=>camera.current?.click()}><Plus size={17} aria-hidden="true"/> Add page</Button>
-   {pages.some(p=>!p.photo)&&<small>Scanning…</small>}
+   <Button disabled={locked||pages.some(p=>!p.photo)} busy={busy} onClick={()=>void run()}>{error?tr('Try again'):`Save ${pages.length} ${pages.length===1?'page':'pages'}`}</Button>
+   <Button variant="secondary" disabled={locked||opening} onClick={()=>camera.current?.click()}><Plus size={17} aria-hidden="true"/> {tr('Add page')}</Button>
+   {pages.some(p=>!p.photo)&&<small>{tr('Scanning…')}</small>}
   </div>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   {message&&<p role="status" className={busy?'ic-step-note':'h-notice'}>{busy&&'⏳ '}{message}</p>}

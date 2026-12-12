@@ -1,4 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
+import {tr} from './i18n';
 import {InvoiceUploadPreview,type UploadPendingChange} from './InvoiceUploadPreview';
 import {validateInvoiceUploadFile} from '../../shared/invoice-upload-preview';
 import {useBlocker} from 'react-router-dom';
@@ -32,7 +33,7 @@ export function useInvoiceDraftGuard(dirty:boolean,busy=false){
 }
 export const filePayload=async(file:File)=>{
  validateInvoiceUploadFile(file);
- const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error('The file could not be read. Please select it again.'));reader.readAsDataURL(file);});return {name:file.name,mime:file.type,base64};
+ const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(new Error(tr('The file could not be read. Please select it again.')));reader.readAsDataURL(file);});return {name:file.name,mime:file.type,base64};
 };
 export function DocumentUpload({record,run,kind,onUploaded,onUploadedFile,lineId,label,compact=false,onPendingChange,confirmReadable=true}:{record:InvoiceCase;run:(body:any)=>Promise<any>;kind:DocumentKind;onUploaded?:(id:string)=>void;onUploadedFile?:(file:File,id:string)=>void;lineId?:string;label:string;compact?:boolean;onPendingChange?:UploadPendingChange;confirmReadable?:boolean}){
  const uploaded=activeDocuments(record).filter(d=>d.kind===kind&&(!lineId||d.lineId===lineId));
@@ -44,7 +45,7 @@ export function CaseDocuments({record,ids,inline=false}:{record:InvoiceCase;ids?
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  const open=async(id:string)=>{const seq=++seqRef.current;setBusy(true);setError('');try{const d=await request({action:'invoice-case-document',caseId:record.id,documentId:id});if(!alive.current||seq!==seqRef.current)return;const bytes=Uint8Array.from(atob(d.base64),(c:string)=>c.charCodeAt(0));{const meta=record.documents.find(x=>x.id===id);setPreview({url:URL.createObjectURL(new Blob([bytes],{type:d.mime})),name:meta?documentDownloadName(record,meta):d.name,mime:d.mime});}}catch(e){if(alive.current&&seq===seqRef.current)setError((e as Error).message);}finally{if(alive.current&&seq===seqRef.current)setBusy(false);}};
- return <><div className="ic-documents">{record.documents.filter(d=>!ids||ids.includes(d.id)).map(d=><Button key={d.id} variant="secondary" busy={busy} onClick={()=>void open(d.id)} title={d.name}>{documentDisplayName(record,d)}</Button>)}</div>{error&&<p role="alert" className="h-notice error">{error}</p>}{preview&&(inline?<div className="ic-inline-document"><div className="ic-row"><strong>{preview.name}</strong><Button variant="quiet" onClick={()=>setPreview(null)}>Close document</Button></div>{preview.mime==='application/pdf'?<iframe title={preview.name} src={preview.url}/>:<img alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>Download original</a></div>:<Modal title={preview.name} wide onClose={()=>setPreview(null)}>{preview.mime==='application/pdf'?<iframe className="ic-document-preview" title={preview.name} src={preview.url}/>:<img className="ic-document-preview" alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>Download original</a></Modal>)}</>;
+ return <><div className="ic-documents">{record.documents.filter(d=>!ids||ids.includes(d.id)).map(d=><Button key={d.id} variant="secondary" busy={busy} onClick={()=>void open(d.id)} title={d.name}>{documentDisplayName(record,d)}</Button>)}</div>{error&&<p role="alert" className="h-notice error">{error}</p>}{preview&&(inline?<div className="ic-inline-document"><div className="ic-row"><strong>{preview.name}</strong><Button variant="quiet" onClick={()=>setPreview(null)}>{tr('Close document')}</Button></div>{preview.mime==='application/pdf'?<iframe title={preview.name} src={preview.url}/>:<img alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>{tr('Download original')}</a></div>:<Modal title={preview.name} wide onClose={()=>setPreview(null)}>{preview.mime==='application/pdf'?<iframe className="ic-document-preview" title={preview.name} src={preview.url}/>:<img className="ic-document-preview" alt={preview.name} src={preview.url}/>}<a href={preview.url} download={preview.name}>{tr('Download original')}</a></Modal>)}</>;
 }
 
 const day=(iso:string)=>new Date(iso).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
@@ -55,7 +56,7 @@ const day=(iso:string)=>new Date(iso).toLocaleString('en-GB',{day:'numeric',mont
  */
 export function DocumentRemove({record,doc,command,busy,onRemoved}:{record:InvoiceCase;doc:InvoiceDocument;command:(kind:string,payload?:any)=>Promise<any>;busy:boolean;onRemoved:(id:string,replace:boolean)=>void}){
  const [mode,setMode]=useState<''|'remove'|'replace'>(''),[reason,setReason]=useState<DocumentRemoveReason>('WRONG'),[note,setNote]=useState(''),[problem,setProblem]=useState('');
- if(!mode)return <span className="ic-doc-actions"><Button variant="secondary" disabled={busy} onClick={()=>{setMode('replace');setReason('WRONG');}}>Replace</Button><Button variant="quiet" disabled={busy} onClick={()=>{setMode('remove');setReason('WRONG');}}>Remove</Button></span>;
+ if(!mode)return <span className="ic-doc-actions"><Button variant="secondary" disabled={busy} onClick={()=>{setMode('replace');setReason('WRONG');}}>{tr('Replace')}</Button><Button variant="quiet" disabled={busy} onClick={()=>{setMode('remove');setReason('WRONG');}}>{tr('Remove')}</Button></span>;
  const confirm=async()=>{
   if(reason==='OTHER'&&!note.trim()){setProblem('Add a short reason first.');document.getElementById(`ic-remove-note-${doc.id}`)?.focus();return;}
   setProblem('');
@@ -64,11 +65,11 @@ export function DocumentRemove({record,doc,command,busy,onRemoved}:{record:Invoi
  };
  return <div className="ic-doc-remove" role="group" aria-label={`Remove ${documentDisplayName(record,doc)}`}>
   <strong>{mode==='replace'?'Replace':'Remove'} “{documentDisplayName(record,doc)}”</strong>
-  <p className="ic-muted">It is taken out of the report and never read. It stays under “Removed documents” for the record.</p>
-  <fieldset className="ic-remove-reasons"><legend>Why?</legend>{(Object.keys(documentRemoveReasons) as DocumentRemoveReason[]).map(k=><label key={k} className="h-check"><input type="radio" name={`ic-remove-${doc.id}`} checked={reason===k} onChange={()=>{setReason(k);setProblem('');}}/>{documentRemoveReasons[k]}</label>)}</fieldset>
-  <label className="ic-remove-note">Note {reason==='OTHER'?'(needed)':'(optional)'}<input id={`ic-remove-note-${doc.id}`} maxLength={300} value={note} placeholder="e.g. This is the supplier's order sheet" onChange={e=>{setNote(e.target.value);setProblem('');}}/></label>
+  <p className="ic-muted">{tr('It is taken out of the report and never read. It stays under “Removed documents” for the record.')}</p>
+  <fieldset className="ic-remove-reasons"><legend>{tr('Why?')}</legend>{(Object.keys(documentRemoveReasons) as DocumentRemoveReason[]).map(k=><label key={k} className="h-check"><input type="radio" name={`ic-remove-${doc.id}`} checked={reason===k} onChange={()=>{setReason(k);setProblem('');}}/>{documentRemoveReasons[k]}</label>)}</fieldset>
+  <label className="ic-remove-note">Note {reason==='OTHER'?'(needed)':'(optional)'}<input id={`ic-remove-note-${doc.id}`} maxLength={300} value={note} placeholder={tr('e.g. This is the supplier\'s order sheet')} onChange={e=>{setNote(e.target.value);setProblem('');}}/></label>
   {problem&&<p role="alert" className="h-notice error">{problem}</p>}
-  <div className="ic-row"><Button variant="secondary" disabled={busy} onClick={()=>{setMode('');setProblem('');}}>Cancel</Button><Button busy={busy} onClick={()=>void confirm()}>{mode==='replace'?'Remove and upload the right one':'Remove document'}</Button></div>
+  <div className="ic-row"><Button variant="secondary" disabled={busy} onClick={()=>{setMode('');setProblem('');}}>{tr('Cancel')}</Button><Button busy={busy} onClick={()=>void confirm()}>{mode==='replace'?'Remove and upload the right one':'Remove document'}</Button></div>
  </div>;
 }
 

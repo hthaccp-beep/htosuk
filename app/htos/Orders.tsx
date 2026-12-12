@@ -25,7 +25,7 @@ import type {OrderEmailRoute} from '../../shared/order-email-route';
 import {addPending,type PendingOrder} from '../../shared/offline-orders';
 import {useOfflineState} from './offlineMode';
 import {SendAnotherWay} from './OfflineOrders';
-import {useT} from './i18n';
+import {useT,tr} from './i18n';
 
 function useOnline(){
   const [online,setOnline]=useState(()=>typeof navigator==='undefined'||navigator.onLine);
@@ -166,7 +166,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
       </Modal>}
   </div>;
 }
-export function OrderLines({items,manual=[],showPrices=true}:{items:OrderItem[];manual?:ManualOrderItem[];showPrices?:boolean}){const products=useAppStore(state=>state.products);return <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Item</th><th>Cases</th><th>Units</th>{showPrices&&<th className="number">Line total</th>}</tr></thead><tbody>{items.map(item=><tr key={item.productId}><td><strong>{item.productNameSnapshot}</strong><small lang="zh">{item.chineseNameSnapshot||products.find(product=>product.id===item.productId)?.chineseName}</small><small>{item.itemCodeSnapshot}</small></td><td>{item.caseQty}</td><td>{item.packQty}</td>{showPrices&&<td className="number">{money(calculateOrderTotals([item]).grandTotal)}</td>}</tr>)}{manual.map(m=><tr key={m.id}><td><strong>{m.description}</strong><small>Custom item</small></td><td>{m.caseQty}</td><td>{m.packQty}</td>{showPrices&&<td className="number">{m.pricingStatus==='UNPRICED'?'Unpriced':money(calculateOrderTotals([], [m]).grandTotal)}</td>}</tr>)}</tbody></table></div>;}
+export function OrderLines({items,manual=[],showPrices=true}:{items:OrderItem[];manual?:ManualOrderItem[];showPrices?:boolean}){const products=useAppStore(state=>state.products);return <div className="h-table-wrap"><table className="h-table"><thead><tr><th>{tr('Item')}</th><th>{tr('Cases')}</th><th>{tr('Units')}</th>{showPrices&&<th className="number">{tr('Line total')}</th>}</tr></thead><tbody>{items.map(item=><tr key={item.productId}><td><strong>{item.productNameSnapshot}</strong><small lang="zh">{item.chineseNameSnapshot||products.find(product=>product.id===item.productId)?.chineseName}</small><small>{item.itemCodeSnapshot}</small></td><td>{item.caseQty}</td><td>{item.packQty}</td>{showPrices&&<td className="number">{money(calculateOrderTotals([item]).grandTotal)}</td>}</tr>)}{manual.map(m=><tr key={m.id}><td><strong>{m.description}</strong><small>{tr('Custom item')}</small></td><td>{m.caseQty}</td><td>{m.packQty}</td>{showPrices&&<td className="number">{m.pricingStatus==='UNPRICED'?'Unpriced':money(calculateOrderTotals([], [m]).grandTotal)}</td>}</tr>)}</tbody></table></div>;}
 
 export { OrderBook } from './OrderHistory';
 function DispatchQuantity({value,max,label,disabled,onChange}:{value:number;max:number;label:string;disabled:boolean;onChange:(value:number)=>void}){
@@ -178,16 +178,16 @@ export function ReceiveOrder({order,onClose}:{order:OrderRecord;onClose:()=>void
   const store=useAppStore(),action=useAction();const [items,setItems]=useState(order.items.map(i=>({...i,sentCaseQty:i.sentCaseQty??i.caseQty,sentPackQty:i.sentPackQty??i.packQty}))),[manual,setManual]=useState((order.manualItems||[]).map(i=>({...i,sentCaseQty:i.sentCaseQty??i.caseQty,sentPackQty:i.sentPackQty??i.packQty}))),[notes,setNotes]=useState(order.fulfillmentNotes||'');
   const status=computeFulfillmentStatus(items,manual);
   const access=canUserProcessFulfillment(store.currentUser,order,store.suppliers,store.branches);
-  if(!can(store.currentUser,'view_received_orders')||!access.allowed)return <Modal title="Supplier access required" onClose={onClose}><p>{access.reason||'Your role does not have incoming-order access.'}</p><Button onClick={onClose}>Close</Button></Modal>;
+  if(!can(store.currentUser,'view_received_orders')||!access.allowed)return <Modal title={tr('Supplier access required')} onClose={onClose}><p>{access.reason||'Your role does not have incoming-order access.'}</p><Button onClick={onClose}>{tr('Close')}</Button></Modal>;
   const missingReason=[...items,...manual].some(i=>(i.sentCaseQty<i.caseQty||i.sentPackQty<i.packQty)&&(!i.shortageReason?.trim()||/^Other:\s*$/.test(i.shortageReason)));
   const close=()=>{if(!action.busy)onClose();};
   return <Modal title={order.receivedStatus==='PROCESSED'?'Review dispatch':'Process order'} onClose={close} className="h-process-order" wide>
     <div className="h-process-body">
-      <div className="h-process-meta"><div><small>ORDERING BRANCH</small><strong>{order.branchNameSnapshot}</strong></div><div><small>SUPPLIER</small><strong>{order.supplierNameSnapshot}</strong></div><div><small>DELIVERY</small><strong>{withDeliverySlot(day(order.deliveryDate),order.deliverySlot,true)}</strong></div></div>
-      <p className="h-muted">Check each item and confirm the quantities you are sending. Reduce the quantity and add a reason for anything short.</p>
+      <div className="h-process-meta"><div><small>{tr('ORDERING BRANCH')}</small><strong>{order.branchNameSnapshot}</strong></div><div><small>{tr('SUPPLIER')}</small><strong>{order.supplierNameSnapshot}</strong></div><div><small>{tr('DELIVERY')}</small><strong>{withDeliverySlot(day(order.deliveryDate),order.deliverySlot,true)}</strong></div></div>
+      <p className="h-muted">{tr('Check each item and confirm the quantities you are sending. Reduce the quantity and add a reason for anything short.')}</p>
       <div className={`h-notice ${status.hasShortages?'h-shortage-summary':''}`} role="status">{status.hasShortages?`${status.shortItemCount} item${status.shortItemCount===1?'':'s'} short — check the highlighted rows.`:'All items ready to send in full.'}</div>
-      <p className="h-process-scroll-hint">Swipe across the table to see all quantities and shortage reasons.</p>
-      <div className="h-table-wrap" tabIndex={0} role="region" aria-label="Dispatch quantities"><table className="h-table h-process-lines"><thead><tr><th>Item</th><th>Ordered<br/>boxes / cases</th><th>Send<br/>boxes / cases</th><th>Ordered<br/>units / packs</th><th>Send<br/>units / packs</th><th>Status / shortage reason</th></tr></thead><tbody>
+      <p className="h-process-scroll-hint">{tr('Swipe across the table to see all quantities and shortage reasons.')}</p>
+      <div className="h-table-wrap" tabIndex={0} role="region" aria-label={tr('Dispatch quantities')}><table className="h-table h-process-lines"><thead><tr><th>{tr('Item')}</th><th>{tr('Ordered')}<br/>boxes / cases</th><th>{tr('Send')}<br/>boxes / cases</th><th>{tr('Ordered')}<br/>units / packs</th><th>{tr('Send')}<br/>units / packs</th><th>{tr('Status / shortage reason')}</th></tr></thead><tbody>
       {[...items.map((i,index)=>({i,index,kind:'catalogue'})),...manual.map((i,index)=>({i,index,kind:'manual'}))].map(({i,index,kind})=>{
         const applyChange=<T extends {caseQty:number;packQty:number;sentCaseQty:number;sentPackQty:number;shortageReason?:string}>(item:T,field:string,value:string|number):T=>{
           const next={...item,[field]:value};
@@ -202,16 +202,16 @@ export function ReceiveOrder({order,onClose}:{order:OrderRecord;onClose:()=>void
         const name='productNameSnapshot' in i?i.productNameSnapshot:i.description;
         const caseUnit=getCaseUnitLabel({caseUnitName:i.caseUnitSnapshot}),packUnit=getPackUnitLabel({packUnitName:i.packUnitSnapshot});
         return <tr key={kind+index} className={short?'h-short-line':''}>
-          <td><strong>{name}</strong>{'chineseNameSnapshot' in i&&<small lang="zh">{i.chineseNameSnapshot}</small>}{kind==='manual'&&<small>Custom item</small>}</td>
+          <td><strong>{name}</strong>{'chineseNameSnapshot' in i&&<small lang="zh">{i.chineseNameSnapshot}</small>}{kind==='manual'&&<small>{tr('Custom item')}</small>}</td>
           <td>{i.caseQty}<small>{caseUnit}</small></td><td><DispatchQuantity label={`${name}: ${caseUnit} to send`} disabled={action.busy} max={i.caseQty} value={i.sentCaseQty} onChange={value=>change('sentCaseQty',value)}/></td>
           <td>{i.packQty}<small>{packUnit}</small></td><td><DispatchQuantity label={`${name}: ${packUnit} to send`} disabled={action.busy} max={i.packQty} value={i.sentPackQty} onChange={value=>change('sentPackQty',value)}/></td>
-          <td>{short?<><select aria-label={`${name}: shortage reason`} disabled={action.busy} value={STANDARD_SHORTAGE_REASONS.includes(i.shortageReason as any)?i.shortageReason:i.shortageReason?'Other (See Notes)':''} onChange={e=>change('shortageReason',e.target.value==='Other (See Notes)'?'Other: ':e.target.value)}><option value="">Select reason</option>{STANDARD_SHORTAGE_REASONS.map(r=><option key={r} value={r}>{r}</option>)}</select>{i.shortageReason&&!STANDARD_SHORTAGE_REASONS.includes(i.shortageReason as any)&&<input aria-label={`${name}: shortage note`} disabled={action.busy} value={i.shortageReason} onChange={e=>change('shortageReason',e.target.value)}/>}</>:<span className="h-line-full"><Check size={14}/>Full</span>}</td>
+          <td>{short?<><select aria-label={`${name}: shortage reason`} disabled={action.busy} value={STANDARD_SHORTAGE_REASONS.includes(i.shortageReason as any)?i.shortageReason:i.shortageReason?'Other (See Notes)':''} onChange={e=>change('shortageReason',e.target.value==='Other (See Notes)'?'Other: ':e.target.value)}><option value="">{tr('Select reason')}</option>{STANDARD_SHORTAGE_REASONS.map(r=><option key={r} value={r}>{r}</option>)}</select>{i.shortageReason&&!STANDARD_SHORTAGE_REASONS.includes(i.shortageReason as any)&&<input aria-label={`${name}: shortage note`} disabled={action.busy} value={i.shortageReason} onChange={e=>change('shortageReason',e.target.value)}/>}</>:<span className="h-line-full"><Check size={14}/>{tr('Full')}</span>}</td>
         </tr>;
       })}</tbody></table></div>
-      {canEditOutgoing(store.currentUser!,order)&&<Field label="Dispatch notes"><textarea disabled={action.busy} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Optional notes for the receiving branch"/></Field>}
-      <p className="h-muted">Saving moves this order to Incoming Orders → Order history. The delivery note can be sent from there.</p>{action.feedback}
+      {canEditOutgoing(store.currentUser!,order)&&<Field label={tr('Dispatch notes')}><textarea disabled={action.busy} value={notes} onChange={e=>setNotes(e.target.value)} placeholder={tr('Optional notes for the receiving branch')}/></Field>}
+      <p className="h-muted">{tr('Saving moves this order to Incoming Orders → Order history. The delivery note can be sent from there.')}</p>{action.feedback}
     </div>
-    <div className="h-dialog-foot"><Button variant="secondary" disabled={action.busy} onClick={close}>Cancel</Button><Button busy={action.busy} disabled={missingReason} onClick={()=>action.run(async()=>{if(missingReason)throw new Error('Add a reason for each shortage.');await store.markOrderAsProcessed(order.id,clean(deliveryUpdate(order,store.currentUser!,items,manual,status.status,notes)));onClose();})}><Check size={16}/>Confirm dispatch</Button></div>
+    <div className="h-dialog-foot"><Button variant="secondary" disabled={action.busy} onClick={close}>{tr('Cancel')}</Button><Button busy={action.busy} disabled={missingReason} onClick={()=>action.run(async()=>{if(missingReason)throw new Error(tr('Add a reason for each shortage.'));await store.markOrderAsProcessed(order.id,clean(deliveryUpdate(order,store.currentUser!,items,manual,status.status,notes)));onClose();})}><Check size={16}/>{tr('Confirm dispatch')}</Button></div>
   </Modal>;
 }
 

@@ -39,3 +39,5 @@ export function useT():Translate{
   const code=useLanguage();
   return useCallback((english,vars)=>translate(english,vars,code),[code]);
 }
+/** Plain function for screens re-drawn when the language changes (the page area is keyed by language). */
+export function tr(english:string,vars?:Record<string,string|number>){return translate(english,vars);}
