@@ -1260,6 +1260,16 @@ test('daily tasks group by department and category, with one status per group', 
   assert.equal(groupStatus([tasks[0]]), 'DONE');
 });
 
+test('rice pH checks and staff-choose cooking days become their own groups', () => {
+  const base = {window:'',dueFrom:'',dueBy:'',responsibleRole:'',recordId:'',exception:false,period:'AM' as const,status:'DUE' as const};
+  const groups = groupTasks([
+    {...base,slot:'p:rice:AM',kind:'PROCESS' as const,title:'Rice pH · AM',departmentId:'sushi',planId:'rice',processKind:'RICE_PH' as const,session:'AM' as const},
+    {...base,slot:'k:cook:free',kind:'PROCESS' as const,title:'Cooking: staff choose (at least 3)',departmentId:'kit',planId:'cook',processKind:'COOKING' as const,progress:{done:1,need:3}},
+    {...base,slot:'p:thermo:Check',kind:'PROCESS' as const,title:'Thermometer calibration',departmentId:'kit',planId:'thermo',processKind:'PROBE_CALIBRATION' as const},
+  ], ()=>undefined, ['kit','sushi']);
+  assert.deepEqual(groups.map(g=>[g.kind,g.label]), [['FREE_COOKING','Cooking: staff choose (at least 3)'],['SINGLE','Thermometer calibration'],['RICE','Rice pH']]);
+});
+
 test('product storage: a legacy remembered type is still read; products split into probe, not set and no probe', async () => {
   const {deliveryProbeGroups} = await import('../shared/product-storage.ts');
   const f = fixture();
