@@ -41,3 +41,9 @@ export function useT():Translate{
 }
 /** Plain function for screens re-drawn when the language changes (the page area is keyed by language). */
 export function tr(english:string,vars?:Record<string,string|number>){return translate(english,vars);}
+/** Screen version of shared limitLabel (the saved/English wording stays in shared/kitchen-safety.ts). */
+export function trLimit(min:number|null,max:number|null,unit='°C'){
+  if(min==null&&max==null)return tr('No draft limit set');
+  const range=min!=null&&max!=null?tr('{min} to {max}',{min:`${min}`,max:`${max}${unit}`}):min!=null?tr('at least {n}',{n:`${min}${unit}`}):tr('at most {n}',{n:`${max}${unit}`});
+  return tr('Draft limit {range}',{range})+' · '+tr('Awaiting HACCP approval');
+}

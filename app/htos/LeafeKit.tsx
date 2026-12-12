@@ -55,7 +55,7 @@ export function FoodPicker({list='food',groups=FOOD_GROUPS,value,onPick}:{list?:
   </div>}
   {items.length?<div className="lf-tiles">{items.map(n=><div key={n} className={`lf-tile ${value===n?'on':''}`}>
    <button type="button" className="lf-tile-main" onClick={()=>onPick(n)}><span className="lf-icon" aria-hidden="true">{icon(n)}</span><span>{n}</span></button>
-   <button type="button" className={`lf-star ${favs.includes(n)?'on':''}`} aria-label={favs.includes(n)?`Remove ${n} from favourites`:`Add ${n} to favourites`} onClick={()=>toggleFav(n)}>★</button>
+   <button type="button" className={`lf-star ${favs.includes(n)?'on':''}`} aria-label={favs.includes(n)?tr('Remove {name} from favourites',{name:n}):tr('Add {name} to favourites',{name:n})} onClick={()=>toggleFav(n)}>★</button>
   </div>)}</div>
   :<p className="h-muted lf-empty">{tr(q?'No food matches. Add it below.':tab==='fav'?'Tap the star on any food to keep it here.':'Foods you record on this device will show here.')}</p>}
   <div className="lf-own"><input aria-label={tr('Add your own food')} maxLength={120} placeholder={tr('Not listed? Type the food')} value={own} onChange={e=>setOwn(e.target.value)}/><Button type="button" variant="secondary" disabled={!own.trim()} onClick={()=>onPick(own.trim())}>{tr('Use this')}</Button></div>

@@ -1,5 +1,5 @@
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
-import {tr} from './i18n';
+import {tr,trLimit} from './i18n';
 import {Button,Field,Modal,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
@@ -20,7 +20,7 @@ export function usePhotoRule(){
  return (exception:boolean)=>photoNeed(fromSetup,role,exception);
 }
 export const photoMissing='Add a photo before saving. A photo is required for your role.';
-export function SafetyNote(){return <p className="ks-safety" role="note">{SAFETY_NOTE}</p>;}
+export function SafetyNote(){return <p className="ks-safety" role="note">{tr(SAFETY_NOTE)}</p>;}
 
 function ExceptionFields({exception,concern,setConcern,immediate,setImmediate,reasons}:{exception:boolean;concern:boolean;setConcern:(v:boolean)=>void;immediate:string;setImmediate:(v:string)=>void;reasons:string[]}){
  return <>
@@ -72,7 +72,7 @@ export function TemperatureForm({branchId,equipment,slot='',correcting,onClose,o
   {title:'Reading',ready:value!=null&&Number.isFinite(value)&&!!readingType&&(!correcting||reason.trim().length>0),hint:tr('Set the reading first.'),body:<>
    <p className="h-muted">{equipmentKinds[equipment.kind]}{equipment.location?` · ${equipment.location}`:''}</p>
    <CorrectionField correcting={correcting} reason={reason} setReason={setReason}/>
-   <ReadingDial label={tr('Temperature')} value={reading} setValue={setReading} lo={frozen?-30:hot?0:-5} hi={frozen?0:hot?100:15} start={frozen?-18:hot?80:3} min={equipment.draftMin} max={equipment.draftMax} limitText={limitLabel(equipment.draftMin,equipment.draftMax)}/>
+   <ReadingDial label={tr('Temperature')} value={reading} setValue={setReading} lo={frozen?-30:hot?0:-5} hi={frozen?0:hot?100:15} start={frozen?-18:hot?80:3} min={equipment.draftMin} max={equipment.draftMax} limitText={trLimit(equipment.draftMin,equipment.draftMax)}/>
    <div className="lf-chips" role="radiogroup" aria-label={tr('What did you measure?')}>{Object.entries(readingTypes).map(([k,v])=><label key={k} className={readingType===k?'on':''}><input type="radio" name="readingType" checked={readingType===k} onChange={()=>setReadingType(k as ReadingType)}/>{v}</label>)}</div>
   </>},
   {title:'Comment and submit',body:<FinishStep notes={notes} setNotes={setNotes} observed={observed} setObserved={setObserved} exception={outside} concern={concern} setConcern={setConcern} immediate={immediate} setImmediate={setImmediate} photos={photos} setPhotos={setPhotos}
@@ -99,7 +99,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
  },'Checklist saved.');};
  const done=checklist.items.filter(i=>answers[i.id]).length;
  return <StepForm title={`${correcting?'Correct':''} ${checklist.name}`.trim()} busy={action.busy} feedback={action.feedback} onClose={onClose} onSubmit={save} steps={[
-  {title:'Tasks',ready:missing.length===0&&(!correcting||reason.trim().length>0),hint:`${missing.length} required ${missing.length===1?'task is':'tasks are'} not answered yet.`,body:<>
+  {title:'Tasks',ready:missing.length===0&&(!correcting||reason.trim().length>0),hint:missing.length===1?tr('1 required task is not answered yet.'):tr('{n} required tasks are not answered yet.',{n:missing.length}),body:<>
    <p className="h-muted">{tr('Version {v}',{v:checklist.version})} · {tr('Procedure awaiting HACCP approval')} · {tr('{n} of {total} done',{n:done,total:checklist.items.length})}</p>
    <CorrectionField correcting={correcting} reason={reason} setReason={setReason}/>
    {yesNo.length>1&&<div className="h-actions"><Button type="button" variant="quiet" onClick={()=>setAnswers(a=>{const n={...a};for(const i of yesNo)if(!n[i.id])n[i.id]=i.expected;return n;})}>{tr('Mark the rest as expected')}</Button></div>}
@@ -114,7 +114,7 @@ export function ChecklistForm({branchId,checklist,slot='',correcting,onClose,onS
 export function ChecklistTasks({checklist,answers,set,remarks,setRemarks}:{checklist:Checklist;answers:Record<string,string>;set:(id:string,value:string)=>void;remarks:Record<string,string>;setRemarks:(f:(r:Record<string,string>)=>Record<string,string>)=>void}){
  // A remark on any line (stage 3): tap "Remark" under the task to add one.
  const [remarking,setRemarking]=useState<string[]>([]);
- const remarkBox=(id:string,label:string)=>remarking.includes(id)||remarks[id]?<input className="lf-remark" aria-label={`Remark on ${label}`} maxLength={300} placeholder={tr('Remark')} value={remarks[id]||''} autoFocus={!remarks[id]} onChange={e=>setRemarks(r=>({...r,[id]:e.target.value}))}/>
+ const remarkBox=(id:string,label:string)=>remarking.includes(id)||remarks[id]?<input className="lf-remark" aria-label={tr('Remark on {name}',{name:label})} maxLength={300} placeholder={tr('Remark')} value={remarks[id]||''} autoFocus={!remarks[id]} onChange={e=>setRemarks(r=>({...r,[id]:e.target.value}))}/>
   :<button type="button" className="lf-remark-add" onClick={()=>setRemarking(l=>[...l,id])}>{tr('+ Remark')}</button>;
  const sections=[...new Set(checklist.items.map(i=>i.section||''))];
  return <>
@@ -127,7 +127,7 @@ export function ChecklistTasks({checklist,answers,set,remarks,setRemarks}:{check
       <button type="button" className={`lf-task-no ${v&&v!==item.expected?'on':''}`} onClick={()=>set(item.id,item.expected==='YES'?'NO':'YES')}>{item.expected==='YES'?'No':tr('Yes')}</button>
       {remarkBox(item.id,item.label)}
      </div>;
-     return <div key={item.id} className={`lf-task lf-task-input ${bad?'bad':v?'ok':''}`}><span>{item.label}{!item.required&&<small> {tr('Optional')}</small>}{(item.answer==='NUMBER'||item.answer==='TEMPERATURE')&&<small className="h-muted lf-limit">{limitLabel(item.draftMin,item.draftMax,item.answer==='TEMPERATURE'?'°C':'')}</small>}</span>
+     return <div key={item.id} className={`lf-task lf-task-input ${bad?'bad':v?'ok':''}`}><span>{item.label}{!item.required&&<small> {tr('Optional')}</small>}{(item.answer==='NUMBER'||item.answer==='TEMPERATURE')&&<small className="h-muted lf-limit">{trLimit(item.draftMin,item.draftMax,item.answer==='TEMPERATURE'?'°C':'')}</small>}</span>
       {item.answer==='TEXT'?<input aria-label={item.label} maxLength={500} value={v} onChange={e=>set(item.id,e.target.value)}/>:<input aria-label={item.label} type="number" inputMode="decimal" step="0.1" value={v} onChange={e=>set(item.id,e.target.value)}/>}{remarkBox(item.id,item.label)}</div>;})}
    </fieldset>)}
  </>;
@@ -139,7 +139,7 @@ export function RecordBody({record}:{record:KitchenRecord}){
  return <div className="ks-record-body">
   <div className="h-review-meta"><div><small>{tr('TYPE')}</small><strong>{recordTypes[record.type]}</strong></div><div><small>{tr('CHECK MADE')}</small><strong>{ukDateTime(record.observedAt)}</strong></div><div><small>{tr('SAVED')}</small><strong>{tr('{time} by {name}',{time:ukDateTime(record.savedAt),name:record.recordedByName})}</strong></div><div><small>{tr('PROCEDURE')}</small><strong>{tr('Awaiting HACCP approval')}</strong></div></div>
   {record.correctsRecordId&&<p className="h-notice">{tr('Correction of an earlier record. Reason:')} {record.correctionReason}</p>}
-  {record.type==='TEMPERATURE'&&<p><strong>{record.equipment?.name}</strong>: {record.reading}°C{record.readingType?` (${readingTypes[record.readingType].toLowerCase()})`:''} · {limitLabel(record.equipment?.draftMin??null,record.equipment?.draftMax??null)} ({tr('as saved')})</p>}
+  {record.type==='TEMPERATURE'&&<p><strong>{record.equipment?.name}</strong>: {record.reading}°C{record.readingType?` (${readingTypes[record.readingType].toLowerCase()})`:''} · {trLimit(record.equipment?.draftMin??null,record.equipment?.draftMax??null)} ({tr('as saved')})</p>}
   {record.type==='CHECKLIST'&&<table className="h-table"><thead><tr><th>{tr('Check (version {v})',{v:record.checklist?.version??''})}</th><th>{tr('Answer')}</th></tr></thead><tbody>{record.answers?.map(a=><tr key={a.itemId}><td>{a.section&&<small>{a.section}</small>}{a.label}</td><td>{a.answer==='YES_NO'?(a.value==='YES'?tr('Yes'):a.value==='NO'?tr('No'):'—'):a.value||'—'} {a.exception&&<Tag tone="red">{tr('Follow-up')}</Tag>}{a.remark&&<small className="ks-remark">{tr('Remark:')} {a.remark}</small>}</td></tr>)}</tbody></table>}
   {record.type==='DELIVERY_TEMPERATURE'&&<><p>{record.delivery?.unplanned?tr('Not ordered in HTOS'):`Order ${record.delivery?.orderId}`} · {record.delivery?.supplierName}{record.delivery?.probeName?` · Probe: ${record.delivery.probeName}`:''}</p>
    <div className="h-table-wrap"><table className="h-table"><thead><tr><th>{tr('Item')}</th><th>{tr('Storage')}</th><th className="number">{tr('Reading')}</th><th>{tr('Condition')}</th><th>{tr('Batch')}</th><th>{tr('Use-by')}</th><th>{tr('Packaging')}</th><th>{tr('Thawing')}</th><th>{tr('Decision')}</th></tr></thead><tbody>{record.delivery?.lines.map(l=><tr key={l.lineId}><td>{l.name}{l.exception&&<> <Tag tone="red">{tr('Follow-up')}</Tag></>}</td><td>{storageLabels[l.storage]}</td><td className="number">{l.reading}°C{l.fromPhoto&&<small className="h-muted" title={tr('Read by the AI from the handwriting on the invoice photo and checked by staff before saving')}><br/>{tr('from photo, checked')}</small>}</td><td>{l.condition?.length?l.condition.map(c=>deliveryConditions[c]).join(', '):'—'}{l.remark&&<small className="ks-remark">{l.remark}</small>}</td><td>{l.batch||'—'}</td><td>{l.useBy||'—'}</td><td>{l.packaging?packagingLabels[l.packaging]:'—'}</td><td>{l.thawing?thawingLabels[l.thawing]:'—'}</td><td>{l.decision?receiptDecisions[l.decision]:'—'}</td></tr>)}</tbody></table></div></>}
@@ -302,8 +302,8 @@ export function ProcessForm({branchId,mode,probes,limits,correcting,plan,onClose
  if(phcal)steps.push({title:'Readings',ready:!!method.trim()&&n!=null&&n2!=null&&!!outcome&&(!correcting||!!reason.trim()),hint:'Name the meter, set both buffer readings and what happened to the meter.',body:<>{correction}
   <Field label={tr('pH meter')}><input required maxLength={120} value={method} onChange={e=>setMethod(e.target.value)} placeholder={tr('e.g. Hanna sushi pH meter 1')}/></Field>
   <p className="h-muted">{tr('Calibrate in fresh pH {a} buffer first, then pH {b}. Rinse the electrode between buffers.',{a:PH_BUFFERS.neutral,b:PH_BUFFERS.acid})}</p>
-  <div className="lf-two"><ReadingDial label={`pH ${PH_BUFFERS.neutral} buffer reads`} unit="" value={value} setValue={setValue} lo={6} hi={8} start={PH_BUFFERS.neutral} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.neutral-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.neutral+limits.phTolerance} limitText={limits.phTolerance==null?tr('No draft tolerance set'):`${PH_BUFFERS.neutral} ±${limits.phTolerance}`}/>
-   <ReadingDial label={`pH ${PH_BUFFERS.acid} buffer reads`} unit="" value={value2} setValue={setValue2} lo={3} hi={5} start={PH_BUFFERS.acid} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.acid-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.acid+limits.phTolerance} limitText={limits.phTolerance==null?tr('No draft tolerance set'):`${PH_BUFFERS.acid} ±${limits.phTolerance}`}/></div>
+  <div className="lf-two"><ReadingDial label={tr('pH {n} buffer reads',{n:PH_BUFFERS.neutral})} unit="" value={value} setValue={setValue} lo={6} hi={8} start={PH_BUFFERS.neutral} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.neutral-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.neutral+limits.phTolerance} limitText={limits.phTolerance==null?tr('No draft tolerance set'):`${PH_BUFFERS.neutral} ±${limits.phTolerance}`}/>
+   <ReadingDial label={tr('pH {n} buffer reads',{n:PH_BUFFERS.acid})} unit="" value={value2} setValue={setValue2} lo={3} hi={5} start={PH_BUFFERS.acid} step={0.1} fine={0.01} min={limits.phTolerance==null?null:PH_BUFFERS.acid-limits.phTolerance} max={limits.phTolerance==null?null:PH_BUFFERS.acid+limits.phTolerance} limitText={limits.phTolerance==null?tr('No draft tolerance set'):`${PH_BUFFERS.acid} ±${limits.phTolerance}`}/></div>
   <div className="lf-chips" role="radiogroup" aria-label={tr('What happened to the meter?')}>{Object.entries(probeOutcomes).map(([k,v])=><label key={k} className={outcome===k?'on':''}><input type="radio" name="outcome" checked={outcome===k} onChange={()=>setOutcome(k as ProbeOutcome)}/>{v}</label>)}</div></>});
  else if(probe)steps.push({title:'Pick the probe',ready:!!probeId,hint:'Choose the probe you are checking.',body:<>{correction}<ChoiceTiles value={probeId} onPick={id=>setProbe(id)} options={probes.map(p=>({id:p.id,label:p.name,icon:'🌡️',detail:p.location}))}/></>});
  // Owner, 5 Dec 2026: staff type the food name. The picture lists and options were too many and confusing.
@@ -396,7 +396,7 @@ export function RecordPhotos({record}:{record:KitchenRecord}){
  if(!record.photos?.length)return null;
  return <div className="ks-subsection"><h3>{tr('Photos ({n})',{n:record.photos.length})}</h3>
   {!urls?<Button variant="secondary" busy={load.busy} onClick={()=>void load.run(async()=>{const out:string[]=[];for(const p of record.photos!){const r=await ks({action:'ks-photo',id:p.id});out.push(`data:${p.mime};base64,${r.base64}`);}setUrls(out);},'')}>{tr('Show photos')}</Button>
-   :<div className="ks-photos">{urls.map((u,i)=><a key={i} href={u} target="_blank" rel="noopener" download={`${record.id}-photo-${i+1}.jpg`}><img src={u} alt={`Photo ${i+1} for this record`}/></a>)}</div>}
+   :<div className="ks-photos">{urls.map((u,i)=><a key={i} href={u} target="_blank" rel="noopener" download={`${record.id}-photo-${i+1}.jpg`}><img src={u} alt={tr('Photo {n} for this record',{n:i+1})}/></a>)}</div>}
   {load.feedback}
  </div>;
 }

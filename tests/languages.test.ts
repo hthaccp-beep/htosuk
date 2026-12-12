@@ -10,7 +10,7 @@ const TRANSLATED_FILES=['Orders.tsx','OrderBuilderParts.tsx','OrderDetailsDialog
 // Release 2 (owner: "translate order history, check list and upload"): every staff page reached from the Orders menu.
 const TRANSLATED_FILES_2=['OrderHistory.tsx','Checklists.tsx','DeliveryChecks.tsx','StaffDeliveryReport.tsx','StaffScanCapture.tsx','StaffUploadSummary.tsx','DeliveryTemperatures.tsx','OrderCommunication.tsx','OfflineOrders.tsx','LaterDeliveries.tsx','InvoiceUploadPreview.tsx','InvoiceUploadStatus.tsx','RefundRequest.tsx','InvoiceCaseCommon.tsx','InvoicePhotoPreparation.tsx','DamageEvidence.tsx','Orders.tsx','HtosApp.tsx','ui.tsx','OrderBuilderParts.tsx'];
 // Release 3 (owner: "langua and hacp please build"): HACCP daily tasks, forms and records. Saved record wording stays English.
-const TRANSLATED_FILES_3=['KitchenSafety.tsx','KitchenForms.tsx','KitchenPages.tsx','KitchenChecklists.tsx','KitchenPlans.tsx','KitchenBranches.tsx','LeafeKit.tsx'];
+const TRANSLATED_FILES_3=['KitchenSafety.tsx','KitchenForms.tsx','KitchenPages.tsx','KitchenChecklists.tsx','KitchenPlans.tsx','KitchenBranches.tsx','LeafeKit.tsx','KitchenGroupSheet.tsx','KitchenSetupGuide.tsx','KitchenDepartments.tsx'];
 const placeholders=(text:string)=>[...text.matchAll(/\{\w+\}/g)].map(m=>m[0]).sort().join();
 
 test('the owner’s five languages are offered, English first', () => {

@@ -1,5 +1,6 @@
 import React,{createContext,useContext,useState} from 'react';
 import {Field} from './ui';
+import {tr} from './i18n';
 
 /**
  * Departments in HACCP (owner, 9 Dec 2026): Bar, Kitchen, Sushi and so on, from Settings > Departments,
@@ -30,14 +31,14 @@ export const newItemDept=(s:DeptState)=>s.filter||fallbackDept(s.list);
 export function DepartmentFilter({className=''}:{className?:string}){
  const {list,filter,setFilter}=useDepartments();
  if(list.length<2)return null;
- return <div className={`lf-tabs ks-dept-filter ${className}`} role="tablist" aria-label="Department">
-  {[{id:'',name:'All'},...list].map(d=><button key={d.id||'all'} type="button" role="tab" aria-selected={filter===d.id} className={filter===d.id?'on':''} onClick={()=>setFilter(d.id)}>{d.name}</button>)}
+ return <div className={`lf-tabs ks-dept-filter ${className}`} role="tablist" aria-label={tr('Department')}>
+  {[{id:'',name:tr('All')},...list].map(d=><button key={d.id||'all'} type="button" role="tab" aria-selected={filter===d.id} className={filter===d.id?'on':''} onClick={()=>setFilter(d.id)}>{d.name}</button>)}
  </div>;
 }
 export function DepartmentPicker({value,onChange}:{value:string|undefined;onChange:(id:string)=>void}){
  const {list}=useDepartments();
  if(!list.length)return null;
- return <Field label="Department"><select value={deptOf(value,list)} onChange={e=>onChange(e.target.value)}>{list.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>;
+ return <Field label={tr('Department')}><select value={deptOf(value,list)} onChange={e=>onChange(e.target.value)}>{list.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>;
 }
 export function DeptTag({id}:{id:string|undefined}){
  const {list}=useDepartments();
