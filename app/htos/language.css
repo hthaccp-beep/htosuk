@@ -1,0 +1,22 @@
+/* Language choice: bottom of the menu beside Sign out, and on the sign-in card. */
+.h-language label{position:relative;display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:7px}
+.h-language select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.h-language-text{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.h-language-text>span{font-size:11px;opacity:.8}
+.h-language-text>strong{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-language label:focus-within{outline:2px solid #d6dfcc;outline-offset:3px}
+.h-language-menu{margin-top:10px}
+.h-language-menu label{padding:8px 10px;border:1px solid #ffffff30;color:#e9edde}
+.h-language-menu label:hover{background:#354f31}
+.h-language-error{display:block;font-size:11px;color:#f3d6cb;margin-top:6px;line-height:1.4}
+.h-language-login{margin:18px 0 4px}
+.h-language-login label{padding:10px 12px;border:1px solid var(--line,#dde1d4);background:#fff;color:#243521}
+.h-language-login label:focus-within{outline-color:#3c5d35}
+.h-language-login .h-language-error{color:#7a3b2a}
+/* Icon rail on wide screens: just the globe until the menu is expanded. */
+@media (min-width:1101px){
+  .h-app:not(.is-nav-expanded) .h-language-menu label{justify-content:center;width:48px;min-height:40px;padding:0}
+  .h-app:not(.is-nav-expanded) .h-language-menu .h-language-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+/* Devanagari letters join up: spaced-out capitals (eyebrows, small labels) break the words apart. */
+html[lang="ne"] .h-app *,html[lang="ne"] .h-login *{letter-spacing:normal!important}

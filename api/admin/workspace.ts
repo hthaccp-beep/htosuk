@@ -47,6 +47,7 @@ import {backupAction,backupErrorStatus,driveBackupCron,googleBackupStatus} from 
 import {driveClient} from '../../server/google-drive.ts';
 import {parseServiceAccount,readServerConfig} from '../../server/htos-runtime.ts';
 import {refuseOutdatedClient} from '../../server/client-version.ts';
+import {saveUserLanguage,UserLanguageError} from '../../server/user-language-service.ts';
 
 // Every request is metered: the response carries X-HTOS-Reads (documents this request read), which the
 // device adds to HTOS's own read log. Cron jobs log their reads directly.
@@ -103,6 +104,10 @@ async function handle(req:VercelRequest,res:VercelResponse){
   if(action==='price-record-delete'){
    try{return res.status(200).json(await removePriceRecords(db,uid,req.body));}
    catch(e){return res.status(e instanceof PriceOperationError?e.status:503).json({error:e instanceof PriceOperationError?e.message:'Deletion could not be completed. Retry the same selection.'});}
+  }
+  if(action==='set-language'){
+   try{return res.status(200).json(await saveUserLanguage(db as any,uid,req.body));}
+   catch(e){return res.status(e instanceof UserLanguageError?e.status:503).json({error:e instanceof UserLanguageError?e.message:databaseErrorMessage(e,'Your language could not be saved. It still applies on this device.')});}
   }
   if(action==='overview-dashboard'){
    try{return res.status(200).json(await overviewDashboard(db,uid));}

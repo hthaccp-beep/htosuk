@@ -24,6 +24,7 @@ export interface User {
   role: string; // References RoleDefinition.id
   branchId?: string; // Default or preferred branch
   active: boolean;
+  language?: 'en'|'zh'|'ne'|'pt'|'ro'; // Screen language the person chose (shared/languages.ts)
   displayOrder?: number; // New: For drag and drop sorting
 
   // Department Access

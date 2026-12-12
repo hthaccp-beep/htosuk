@@ -554,7 +554,10 @@ const duration = (minutes: number) => {
   return h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? `${h}h ${m}m` : `${m}m`;
 };
 
-export interface CutoffCountdown { text: string; urgency: 'NORMAL' | 'APPROACHING' | 'URGENT' | 'PASSED'; minutesLeft: number; }
+export interface CutoffCountdown { text: string; urgency: 'NORMAL' | 'APPROACHING' | 'URGENT' | 'PASSED'; minutesLeft: number;
+  /** The same facts in pieces, so the screen can say them in the person's language. */
+  parts?: { left: string; time: string; when: 'today' | 'tomorrow' | 'day'; day: string; thisDelivery: boolean };
+}
 
 /** Countdown for one chosen delivery, or for the soonest one when no date is chosen yet. */
 export function cutoffCountdown(supplier?: Supplier | null, branchId?: string, dateStr?: string, slot?: DeliverySlot | null, now: Date = new Date()): CutoffCountdown | null {
@@ -570,7 +573,8 @@ export function cutoffCountdown(supplier?: Supplier | null, branchId?: string, d
   const what = dateStr ? 'this delivery' : /^(Today|Tomorrow)\b/.test(chosen.label) ? chosen.label.charAt(0).toLowerCase() + chosen.label.slice(1) : chosen.label;
   const minutesLeft = Math.max(1, chosen.minutesLeft);
   const urgency = minutesLeft <= 30 ? 'URGENT' : minutesLeft <= 120 ? 'APPROACHING' : 'NORMAL';
-  return { text: `Order within ${duration(minutesLeft)} for ${what} (cut-off ${at}).`, urgency, minutesLeft };
+  const when = chosen.deadline.date === london.dateStr ? 'today' : chosen.deadline.date === addDays(london.dateStr, 1) ? 'tomorrow' : 'day';
+  return { text: `Order within ${duration(minutesLeft)} for ${what} (cut-off ${at}).`, urgency, minutesLeft, parts: { left: duration(minutesLeft), time: chosen.deadline.time, when, day: dayName(chosen.deadline.date), thisDelivery: !!dateStr } };
 }
 
 /** "10 Dec 2026 · PM" style text for emails, messages and lists. */
