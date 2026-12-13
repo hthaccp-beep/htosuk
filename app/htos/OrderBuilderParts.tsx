@@ -6,7 +6,7 @@ import { Button, Field, Modal, Empty } from './ui';
 import {lineNet} from '../../shared/order-minimum';
 import {money} from './ui';
 import {OrderQuantityInput} from './OrderQuantityInput';
-import {useT} from './i18n';
+import {useT,tr} from './i18n';
 import { checklistHtml, checklistLayout, orderedProductGroups, MAX_CUSTOM_ITEMS, MAX_ORDER_QUANTITY, orderQuantity } from './orderingHelpers';
 
 type Props = {
@@ -38,7 +38,7 @@ export function OrderChecklist(p:{checklistProducts:Product[];categories:Categor
   const printDocument=useMemo(()=>checklist?checklistHtml(p.checklistProducts,p.categories,p.supplierName):'', [checklist,p.checklistProducts,p.categories,p.supplierName]);
   return <>
     <Button variant="secondary" disabled={!p.checklistProducts.length} onClick={()=>setChecklist(true)}><Printer size={16}/> {t('Checklist')}</Button>
-    {checklist&&<Modal title="Order checklist" onClose={()=>setChecklist(false)} wide><div className="h-checklist-intro"><div><strong>{p.supplierName}</strong><p>Full catalogue · Blank boxes for your order quantities</p></div><div className="h-checklist-badges"><span>A4 portrait</span><span>{printLayout.columns} columns</span><span>{printLayout.copies} {printLayout.copies===1?'copy':'copies'}</span></div></div><iframe ref={frame} title="Order checklist preview" className="h-checklist-preview" sandbox="allow-same-origin allow-modals" srcDoc={printDocument}/><div className="h-dialog-foot"><Button variant="secondary" onClick={()=>setChecklist(false)}>Close</Button><Button onClick={()=>{frame.current?.contentWindow?.focus();frame.current?.contentWindow?.print();}}><Printer size={16}/> Print checklist</Button></div></Modal>}
+    {checklist&&<Modal title={tr('Order checklist')} onClose={()=>setChecklist(false)} wide><div className="h-checklist-intro"><div><strong>{p.supplierName}</strong><p>{tr('Full catalogue · Blank boxes for your order quantities')}</p></div><div className="h-checklist-badges"><span>{tr('A4 portrait')}</span><span>{printLayout.columns} columns</span><span>{printLayout.copies} {printLayout.copies===1?'copy':'copies'}</span></div></div><iframe ref={frame} title={tr('Order checklist preview')} className="h-checklist-preview" sandbox="allow-same-origin allow-modals" srcDoc={printDocument}/><div className="h-dialog-foot"><Button variant="secondary" onClick={()=>setChecklist(false)}>{tr('Close')}</Button><Button onClick={()=>{frame.current?.contentWindow?.focus();frame.current?.contentWindow?.print();}}><Printer size={16}/> {tr('Print checklist')}</Button></div></Modal>}
   </>;
 }
 export function ProductPicker(p:Props) {

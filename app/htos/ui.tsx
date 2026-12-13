@@ -1,4 +1,5 @@
 import {tally} from '../../shared/read-tally';
+import {tr} from './i18n';
 import {orderReference} from '../../shared/order-reference.ts';
 import {databaseErrorMessage} from '../../shared/database-errors';
 import {readApiResponse} from '../../shared/api-response';
@@ -33,7 +34,7 @@ export async function api(path: string, body: unknown, options:{notifyChange?:bo
   const action=(body as {action?:string}|null)?.action;
   const quota=useDatabaseStatus.getState().quotaMessage;
   if(quota&&['catalog-preview','catalog-commit','product-bulk'].includes(action||''))throw Object.assign(new Error(quota),{code:'DATABASE_QUOTA_EXCEEDED'});
-  if (!auth?.currentUser) throw new Error('Please sign in again.');
+  if (!auth?.currentUser) throw new Error(tr('Please sign in again.'));
   options.signal?.throwIfAborted();
   const token = await auth.currentUser.getIdToken();
   options.signal?.throwIfAborted();
@@ -57,24 +58,24 @@ export function Field({label, children, hint}: {label:string;children:React.Reac
   return <label className="h-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 export function Empty({title,children,action}: {title:string;children?:React.ReactNode;action?:React.ReactNode}) {
-  return <div className="h-empty"><div className="h-empty-icon"><PackageOpen size={28}/></div><h3>{title}</h3><p>{children}</p>{action}</div>;
+  return <div className="h-empty"><div className="h-empty-icon"><PackageOpen size={28}/></div><h3>{tr(title)}</h3><p>{typeof children==='string'?tr(children):children}</p>{action}</div>;
 }
-export function Tag({children, tone=''}:{children:React.ReactNode;tone?:string}) {return <span className={`h-tag ${tone}`}>{children}</span>;}
+export function Tag({children, tone=''}:{children:React.ReactNode;tone?:string}) {return <span className={`h-tag ${tone}`}>{typeof children==='string'?tr(children):children}</span>;}
 export function Panel({title,subtitle,action,children}:{title:string;subtitle?:string;action?:React.ReactNode;children:React.ReactNode}) {
-  return <section className="h-panel"><div className="h-panel-head"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{action}</div>{children}</section>;
+  return <section className="h-panel"><div className="h-panel-head"><div><h2>{tr(title)}</h2>{subtitle && <p>{tr(subtitle)}</p>}</div>{action}</div>{children}</section>;
 }
 export function Modal({title,children,onClose,wide=false,className='',dismissOnBackdrop=false}:{title:string;children:React.ReactNode;onClose:()=>void;wide?:boolean;className?:string;dismissOnBackdrop?:boolean}) {
   const ref = useRef<HTMLDialogElement>(null), titleId=useId();
   useEffect(()=>{ref.current?.showModal();},[]);
-  return <dialog ref={ref} aria-labelledby={titleId} className={`h-dialog ${wide?'wide':''} ${className}`} onCancel={event=>{event.preventDefault();event.stopPropagation();onClose();}} onClick={e=>{if(dismissOnBackdrop&&e.target===e.currentTarget)onClose();}}><div className="h-dialog-inner"><header><h2 id={titleId}>{title}</h2><button className="h-icon-button" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>{children}</div></dialog>;
+  return <dialog ref={ref} aria-labelledby={titleId} className={`h-dialog ${wide?'wide':''} ${className}`} onCancel={event=>{event.preventDefault();event.stopPropagation();onClose();}} onClick={e=>{if(dismissOnBackdrop&&e.target===e.currentTarget)onClose();}}><div className="h-dialog-inner"><header><h2 id={titleId}>{tr(title)}</h2><button className="h-icon-button" aria-label={tr('Close dialog')} onClick={onClose}><X size={20}/></button></header>{children}</div></dialog>;
 }
 export function useAction() {
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('');
   const running=useRef(false);
   const run=async(task:()=>Promise<unknown>,message='Saved successfully.')=>{if(running.current)return false;running.current=true;const finish=beginPendingWork();setBusy(true);setError('');setSuccess('');try{await task();setSuccess(message);return true;}catch(e){reportDatabaseError(e);setError(databaseErrorMessage(e,e instanceof Error?e.message:'Unable to save. Please try again.'));return false;}finally{finish();running.current=false;setBusy(false);}};
-  return {busy,error,success,run,setError,feedback:<>{error&&<div className="h-notice error" role="alert">{error}</div>}{success&&<div className="h-notice success" role="status">{success}</div>}</>};
+  return {busy,error,success,run,setError,feedback:<>{error&&<div className="h-notice error" role="alert">{tr(error)}</div>}{success&&<div className="h-notice success" role="status">{tr(success)}</div>}</>};
 }
-export function Heading({title,children,action,scope}:{eyebrow:string;title:string;children?:React.ReactNode;action?:React.ReactNode;scope?:React.ReactNode}) {return <div className="h-heading"><div className="h-heading-copy"><div className="h-heading-title"><h1>{title}</h1>{scope&&<div className="h-heading-scope">{scope}</div>}</div>{children&&<p>{children}</p>}</div>{action}</div>;}
+export function Heading({title,children,action,scope}:{eyebrow:string;title:string;children?:React.ReactNode;action?:React.ReactNode;scope?:React.ReactNode}) {return <div className="h-heading"><div className="h-heading-copy"><div className="h-heading-title"><h1>{tr(title)}</h1>{scope&&<div className="h-heading-scope">{scope}</div>}</div>{children&&<p>{children}</p>}</div>{action}</div>;}
 export const Next = () => <ArrowRight size={17}/>;
 /** Shows what is still needed before a greyed button can be used. */
 export function StillToDo({items}:{items:Array<string|false|undefined|null>}){const m=items.filter(Boolean) as string[];return m.length?<p className="h-order-ready todo" role="status">Still to do: {m.join(' · ')}</p>:null;}

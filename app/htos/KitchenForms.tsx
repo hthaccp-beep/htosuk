@@ -1,4 +1,5 @@
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
+import {tr} from './i18n';
 import {Button,Field,Modal,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
@@ -382,11 +383,11 @@ export function PhotoPicker({photos,setPhotos,required=false}:{photos:NewPhoto[]
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const add=async(files:FileList|null)=>{if(!files?.length)return;setError('');setBusy(true);
   try{const next=[...photos];for(const f of Array.from(files).slice(0,3-photos.length))next.push(await shrink(f));setPhotos(next);}
-  catch(e){setError(e instanceof Error?e.message:'Could not add the photo.');}finally{setBusy(false);}};
- return <div className="ks-photos-field"><span className="ks-photos-label">{required?'Photo required (up to 3)':'Photos (optional, up to 3)'}</span>
-  <div className="ks-photos">{photos.map((p,i)=><figure key={i}><img src={p.preview} alt={`Photo ${i+1}`}/><button type="button" className="h-text-button" onClick={()=>setPhotos(photos.filter((_,j)=>j!==i))}>Remove</button></figure>)}
-   {photos.length<3&&<label className="ks-photo-add">{busy?'Adding…':'Add photo'}<input type="file" accept="image/jpeg,image/png" capture="environment" multiple onChange={e=>{void add(e.target.files);e.target.value='';}}/></label>}</div>
-  <small className="h-muted">Photos are saved with the record and cannot be changed later.</small>
+  catch(e){setError(e instanceof Error?e.message:tr('Could not add the photo.'));}finally{setBusy(false);}};
+ return <div className="ks-photos-field"><span className="ks-photos-label">{tr(required?'Photo required (up to 3)':'Photos (optional, up to 3)')}</span>
+  <div className="ks-photos">{photos.map((p,i)=><figure key={i}><img src={p.preview} alt={`Photo ${i+1}`}/><button type="button" className="h-text-button" onClick={()=>setPhotos(photos.filter((_,j)=>j!==i))}>{tr('Remove')}</button></figure>)}
+   {photos.length<3&&<label className="ks-photo-add">{tr(busy?'Adding…':'Add photo')}<input type="file" accept="image/jpeg,image/png" capture="environment" multiple onChange={e=>{void add(e.target.files);e.target.value='';}}/></label>}</div>
+  <small className="h-muted">{tr('Photos are saved with the record and cannot be changed later.')}</small>
   {error&&<div className="h-notice error" role="alert">{error}</div>}
  </div>;
 }
