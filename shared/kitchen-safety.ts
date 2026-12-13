@@ -487,11 +487,12 @@ export function coolingTimer(batch:Pick<CoolingBatch,'startedAt'|'steps'>, now:D
 /**
  * Daily tasks in groups (owner, 10 Dec 2026): one row per department and category, opening one page where every item
  * is filled in and saved together. Fridges and freezers, each checklist kind, and each cooking method are groups.
- * Rice pH and free-choice cooking days keep their own row, because each has its own form.
+ * Rice pH (each AM or PM check) and staff-choose cooking days are groups too (owner, 12 Dec 2026): their lines are filled on the same page.
+ * Calibration keeps its own row and form.
  */
-export type TaskGroupKind = 'EQUIPMENT'|'CHECKLISTS'|'COOKING'|'SINGLE';
+export type TaskGroupKind = 'EQUIPMENT'|'CHECKLISTS'|'COOKING'|'FREE_COOKING'|'RICE'|'SINGLE';
 export interface TaskGroup {key:string;kind:TaskGroupKind;departmentId:string;label:string;tasks:Task[]}
-const groupOrder = ['EQUIPMENT','OPENING','CLEANING','OTHER','CLOSING','COOKING','SINGLE'];
+const groupOrder = ['EQUIPMENT','RICE','OPENING','CLEANING','OTHER','CLOSING','COOKING','FREE_COOKING','SINGLE'];
 export function groupTasks(tasks:Task[], kindOf:(checklistId:string)=>ChecklistKind|undefined, deptOrder:string[]=[]):TaskGroup[] {
   const groups = new Map<string,TaskGroup&{rank:number}>();
   for (const t of tasks) {
@@ -499,8 +500,10 @@ export function groupTasks(tasks:Task[], kindOf:(checklistId:string)=>ChecklistK
     if (t.kind==='TEMPERATURE') { kind='EQUIPMENT'; sub='EQUIPMENT'; label='Fridges, freezers and equipment'; }
     else if (t.kind==='CHECKLIST') { const k = (t.checklistId&&kindOf(t.checklistId))||'OTHER'; kind='CHECKLISTS'; sub=k; label=checklistKinds[k]; }
     else if (t.product && t.planId && t.processKind) { kind='COOKING'; sub='COOKING'; label=processKinds[t.processKind]; }
+    else if (t.progress && t.planId && t.processKind) { kind='FREE_COOKING'; sub='FREE_COOKING'; label=t.title; }
+    else if (t.processKind==='RICE_PH' && t.session) { kind='RICE'; sub='RICE'; label='Rice pH'; }
     else { kind='SINGLE'; sub='SINGLE'; label=t.title; }
-    const key = kind==='SINGLE' ? `single:${t.slot}` : `${t.departmentId}|${sub}|${kind==='COOKING'?t.planId:''}`;
+    const key = kind==='SINGLE'||kind==='FREE_COOKING' ? `${kind}:${t.slot}` : `${t.departmentId}|${sub}|${kind==='COOKING'?t.planId:''}`;
     const d = deptOrder.indexOf(t.departmentId);
     const rank = (d<0?deptOrder.length:d)*100 + groupOrder.indexOf(sub);
     const g = groups.get(key) || {key,kind,departmentId:t.departmentId,label,tasks:[],rank};

@@ -173,7 +173,7 @@ function EditPage({page,chapters,onClose,onSaved}:{page?:ManualPage;chapters:str
     <ul className="ks-suggest-list">{items.map(s=>{const r=suggestedReplacement(s.text),canReplace=!!r&&body.includes(r.from);return <li key={s.id} className={s.status.toLowerCase()}>
      <span>{s.text}</span>
      {s.status==='OPEN'?(skipping===s.id
-      ?<div className="ks-suggest-skip"><input autoFocus aria-label="Why skip it?" placeholder="Why skip it? For example: not needed at our branches" maxLength={SUGGESTION_LIMITS.note} value={skipNote} onChange={e=>setSkipNote(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();skip(s.id);}}}/><Button type="button" variant="secondary" disabled={!skipNote.trim()} onClick={()=>skip(s.id)}>Skip</Button><Button type="button" variant="quiet" onClick={()=>setSkipping('')}>Cancel</Button></div>
+      ?<div className="ks-suggest-skip"><input autoFocus aria-label="Why skip it?" placeholder="Why skip it? For example: not needed at our branches" maxLength={SUGGESTION_LIMITS.note} value={skipNote} onChange={e=>setSkipNote(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();skip(s.id);}}}/><Button type="button" variant="secondary" disabled={!skipNote.trim()} onClick={()=>skip(s.id)} title={skipNote.trim()?undefined:'Write why you are skipping it first'}>Skip</Button><Button type="button" variant="quiet" onClick={()=>setSkipping('')}>Cancel</Button></div>
       :<div className="h-actions">
        <Button type="button" variant="secondary" onClick={()=>applySuggestion(s)}>{canReplace?'Make this change':'Copy into page'}</Button>
        <Button type="button" variant="quiet" onClick={()=>setItem(s.id,{status:'DONE',note:''})}>Mark done</Button>
