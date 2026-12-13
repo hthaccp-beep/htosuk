@@ -1660,5 +1660,11 @@ const words:Record<string,string>={
   "{name}: the rice cannot be acidified after the pH check time.": "{name}：加醋时间不能晚于 pH 检查时间。",
   "{n} of at least {need} recorded": "已记录 {n}，至少需 {need}",
   "{n} of at least {need} recorded today. Add each food you cooked, then save once.": "今天已记录 {n}，至少需 {need}。添加您烹饪的每种食物，然后一次保存。",
+  // Standard required fields and "Before you continue" box (13 Dec 2026).
+  "Your name": "你的名字",
+  "Enter your name": "输入你的名字",
+  "Required field": "必填项",
+  "Before you continue, please:": "继续之前，请：",
+  "Confirm you have checked the order": "确认你已检查订单",
 };
 export default words;

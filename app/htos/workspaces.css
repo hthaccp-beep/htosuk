@@ -43,3 +43,5 @@
 @media(max-width:1150px){.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs){font-size:0}.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-app-version{font-size:10px}}
 @media(max-width:620px){.h-app .h-ws-tabs{gap:2px;padding:2px}.h-app .h-ws-tabs a{padding:7px 9px;font-size:11px;gap:4px}.h-app .h-ws-tabs a:not(.active) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.h-app .h-topbar>div:last-child .h-text-button{font-size:0;gap:0}}
 @media(max-width:620px){.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-update-check{display:none}.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-app-version{font-size:11px;white-space:nowrap}.h-app .h-topbar>div:first-child{gap:10px}}
+/* iPad upright and phones: one tidy top bar row (owner, 13 Dec 2026). The version stays visible (AGENTS.md); Check for updates moves to the bottom of the menu. */
+@media(max-width:1150px){.h-app .h-topbar .h-workspace-caption:has(+.h-ws-tabs) .h-update-check{display:none}.h-app .h-topbar .h-connection:not(.offline):not(.limited){font-size:0;gap:0}.h-app .h-topbar .h-top-date{display:none}}

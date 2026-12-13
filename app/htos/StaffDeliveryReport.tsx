@@ -10,7 +10,7 @@ import {useCheckWorkflow} from './CheckWorkflow';
 import {StaffScanCapture,type ScanState,type StaffScanHandle} from './StaffScanCapture';
 import type {OrderRecord} from '../../types';
 import {returnLabels,type ReceiptReport,type ReceiptStatus,type ReceiptIssue} from '../../shared/invoice-case';
-import {Button,Modal,Tag} from './ui';
+import {Button,Modal,Tag,StillToDo} from './ui';
 import {InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard,DocumentUpload,CaseDocuments,DocumentManager,RemovedDocuments} from './InvoiceCaseCommon';
 import {activeDocuments} from '../../shared/invoice-case';
 import './invoice-cases.css';
@@ -158,8 +158,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
    {draft.notes&&<details className="ic-saved-note"><summary>{tr('Previously saved delivery note')}</summary><p>{draft.notes}</p></details>}
    {locked&&<><p className="ic-step-note">{tr('Original report preserved. Accounts approval is separate.')}</p><LaterDeliveries record={record} disabled={busy||dirty} onChanged={async()=>{await run({action:'invoice-case-get'});}}/></>}
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
-   {!locked&&<section className="ic-section ic-checked-by"><h3>{tr('4. Your name')}</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label={tr('Tap your name')}><span>{tr('Tap your name:')}</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field label={recentNames.length?tr('Or type your name'):tr('Checked by (your name)')} hint={tr('Needed to send. Shown inside HTOS only, never to the supplier.')}><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder={tr('Type your name')} aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
-   {todo.length>0&&<p role="alert" className="h-notice error ic-staff-todo">{tr('Still to do before you can submit:')} {todo.map(item=>tr(item)).join(' · ')}.</p>}
+   {!locked&&<section className="ic-section ic-checked-by"><h3>{tr('4. Your name')}</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label={tr('Tap your name')}><span>{tr('Tap your name:')}</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field required label={recentNames.length?tr('Or type your name'):tr('Checked by (your name)')} hint={tr('Needed to send. Shown inside HTOS only, never to the supplier.')}><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder={tr('Type your name')} aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
+   <StillToDo items={todo} required tried/>
    {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>{tr('Close')}</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>{tr('Save draft')}</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):'Send'}</Button></>}</div>
   </>}
  </Modal>;

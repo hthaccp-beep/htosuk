@@ -254,7 +254,7 @@ function WasteForm({branchId,prices,onClose,onSaved}:{branchId:string;prices:boo
    <div className="sw-two"><Field label="Weight (kg)" hint="Optional, if you weighed it"><input type="number" inputMode="decimal" min="0" step="any" value={f.weightKg} onChange={e=>set('weightKg',e.target.value)}/></Field>
     <Field label="When"><input type="datetime-local" value={f.at} max={localNow()} onChange={e=>set('at',e.target.value)}/></Field></div>
    <Field label="Why was it wasted?"><select value={f.reason} onChange={e=>set('reason',e.target.value)}><option value="">Choose a reason</option>{Object.entries(wasteReasons).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
-   <Field label={f.reason==='OTHER'?'Notes (required)':'Notes'}><textarea rows={2} maxLength={500} value={f.notes} onChange={e=>set('notes',e.target.value)}/></Field>
+   <Field label="Notes" required={f.reason==='OTHER'}><textarea rows={2} maxLength={500} value={f.notes} onChange={e=>set('notes',e.target.value)}/></Field>
    {prices&&item==='PRODUCT'&&product&&estimate!=null&&Number.isFinite(estimate)&&estimate>0&&<p className="sw-lead">Cost at approved prices: <strong>{money(estimate)}</strong></p>}
   </div>
   {save.feedback}

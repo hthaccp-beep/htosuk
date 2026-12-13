@@ -1660,5 +1660,11 @@ const words:Record<string,string>={
   "{name}: the rice cannot be acidified after the pH check time.": "{name}: pH जाँचको समयपछि भातमा अम्ल मिसाउन मिल्दैन।",
   "{n} of at least {need} recorded": "कम्तीमा {need} मध्ये {n} रेकर्ड गरियो",
   "{n} of at least {need} recorded today. Add each food you cooked, then save once.": "आज कम्तीमा {need} मध्ये {n} रेकर्ड गरियो। पकाएको हरेक खाना थप्नुहोस्, अनि एकै पटक सेभ गर्नुहोस्।",
+  // Standard required fields and "Before you continue" box (13 Dec 2026).
+  "Your name": "तपाईंको नाम",
+  "Enter your name": "आफ्नो नाम लेख्नुहोस्",
+  "Required field": "अनिवार्य फिल्ड",
+  "Before you continue, please:": "अगाडि बढ्नु अघि, कृपया:",
+  "Confirm you have checked the order": "तपाईंले अर्डर जाँच गर्नुभयो भनी पुष्टि गर्नुहोस्",
 };
 export default words;

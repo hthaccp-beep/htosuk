@@ -1660,5 +1660,11 @@ const words:Record<string,string>={
   "{name}: the rice cannot be acidified after the pH check time.": "{name}: orezul nu poate fi acidulat după ora verificării pH-ului.",
   "{n} of at least {need} recorded": "{n} din cel puțin {need} înregistrate",
   "{n} of at least {need} recorded today. Add each food you cooked, then save once.": "{n} din cel puțin {need} înregistrate azi. Adăugați fiecare aliment gătit, apoi salvați o dată.",
+  // Standard required fields and "Before you continue" box (13 Dec 2026).
+  "Your name": "Numele dvs.",
+  "Enter your name": "Scrieți-vă numele",
+  "Required field": "Câmp obligatoriu",
+  "Before you continue, please:": "Înainte de a continua, vă rugăm:",
+  "Confirm you have checked the order": "Confirmați că ați verificat comanda",
 };
 export default words;
