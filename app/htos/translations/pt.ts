@@ -1660,5 +1660,11 @@ const words:Record<string,string>={
   "{name}: the rice cannot be acidified after the pH check time.": "{name}: o arroz não pode ser acidificado depois da hora da verificação de pH.",
   "{n} of at least {need} recorded": "{n} de pelo menos {need} registados",
   "{n} of at least {need} recorded today. Add each food you cooked, then save once.": "{n} de pelo menos {need} registados hoje. Adicione cada alimento que cozinhou e guarde uma só vez.",
+  // Standard required fields and "Before you continue" box (13 Dec 2026).
+  "Your name": "O seu nome",
+  "Enter your name": "Escreva o seu nome",
+  "Required field": "Campo obrigatório",
+  "Before you continue, please:": "Antes de continuar, por favor:",
+  "Confirm you have checked the order": "Confirme que verificou a encomenda",
 };
 export default words;

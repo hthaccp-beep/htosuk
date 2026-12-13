@@ -8,9 +8,9 @@ import {beginPendingWork} from '../../shared/pending-work';
 import {activeDocuments,documentRemoveReasons,type InvoiceCase,type InvoiceDocument,type DocumentKind,type DocumentRemoveReason} from '../../shared/invoice-case';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {documentDisplayName,documentDownloadName} from '../../shared/invoice-document-name';
-import {Button,Modal} from './ui';
-export function InvoiceField({label,children,hint}:{label:string;children:React.ReactNode;hint?:string}){
- return <label className="h-field"><span>{label}</span>{React.Children.map(children,child=>React.isValidElement(child)&&['input','select','textarea'].includes(String(child.type))?React.cloneElement(child as React.ReactElement<any>,{'aria-label':label}):child)}{hint&&<small>{hint}</small>}</label>;
+import {Button,Modal,RequiredStar} from './ui';
+export function InvoiceField({label,children,hint,required}:{label:string;children:React.ReactNode;hint?:string;required?:boolean}){
+ return <label className="h-field"><span>{label}{required&&<RequiredStar/>}</span>{React.Children.map(children,child=>React.isValidElement(child)&&['input','select','textarea'].includes(String(child.type))?React.cloneElement(child as React.ReactElement<any>,{'aria-label':label}):child)}{hint&&<small>{hint}</small>}</label>;
 }
 const Field=InvoiceField;
 export function useInvoiceCase(caseId:string){
