@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {tr} from './i18n';
 import {Button,Empty,Field,Modal,Panel,StillToDo,Tag,today,useAction} from './ui';
 import {ks,newItemId,type KitchenSetupData} from './kitchenApi';
 import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type FormGroup,type Frequency,type KitchenRecord} from '../../shared/kitchen-safety';
@@ -17,7 +18,7 @@ const inGroup=(g?:FormGroup)=>g?{formGroup:g}:{};
 
 /** What the server's AI read returns: a draft only. Nothing is saved until the manager presses Save. */
 interface FormDraft {name:string;kind:ChecklistKind;frequency:Frequency;items:{section:string;label:string;answer:Checklist['items'][number]['answer'];expected:'YES'|'NO'}[];notes:string}
-const readFile=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(new Error('The file could not be read on this device.'));r.readAsDataURL(file);});
+const readFile=(file:File)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]||'');r.onerror=()=>reject(new Error(tr('The file could not be read on this device.')));r.readAsDataURL(file);});
 
 /**
  * "Upload a form" (owner, 7 Dec 2026, option U2): upload an existing form, AI reads it into a draft checklist with
@@ -31,13 +32,13 @@ export function UploadForm({branchId,group,onClose,onNext}:{branchId:string;grou
  const choose=(f?:File)=>void action.run(async()=>{
   setFile(null);setDraft(null);
   if(!f)return;
-  if(!['application/pdf','image/jpeg','image/png'].includes(f.type))throw new Error('Choose a PDF, JPG or PNG.');
-  if(f.size>700*1024)throw new Error('Choose a file up to 700 KB. Take the photo at a lower size, or scan one page at a time.');
+  if(!['application/pdf','image/jpeg','image/png'].includes(f.type))throw new Error(tr('Choose a PDF, JPG or PNG.'));
+  if(f.size>700*1024)throw new Error(tr('Choose a file up to 700 KB. Take the photo at a lower size, or scan one page at a time.'));
   setFile({fileName:f.name,mime:f.type,base64:await readFile(f)});
   if(!name)setName(f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').slice(0,50));
  },'');
  const read=()=>void action.run(async()=>{
-  if(!file)throw new Error('Choose the form first.');
+  if(!file)throw new Error(tr('Choose the form first.'));
   const d=(await ks({action:'ks-form-read',...file})).draft as FormDraft;
   setDraft(d);setName(d.name);setFreq(d.frequency);setKind(d.kind);
  },'Read. Check the name and how often, then check every task.');
@@ -47,18 +48,18 @@ export function UploadForm({branchId,group,onClose,onNext}:{branchId:string;grou
   const schedule=freq==='NONE'?emptySchedule():defaultSchedule(freq);
   onNext({...blankChecklist(branchId),...inGroup(group),name:name.trim(),kind,schedule,items},file);
  };
- return <Modal title={group?`Upload a form: ${group}`:'Upload a form'} className="ks-form-page lf-form" onClose={onClose}>
-  <p className="h-muted">Upload a form you already use (PDF, JPG or PNG, up to 700 KB). AI reads its checks into a new HTOS checklist with your own name for it. You check everything before it is saved. Limits and HACCP approval are never set by AI.</p>
-  <Field label="Your form"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>choose(e.target.files?.[0])}/></Field>
-  {file&&!draft&&<div className="h-actions"><Button onClick={read} busy={action.busy}>Read with AI</Button><Button variant="secondary" onClick={()=>next(false)} disabled={!name.trim()}>Type the tasks myself</Button></div>}
+ return <Modal title={group?`Upload a form: ${group}`:tr('Upload a form')} className="ks-form-page lf-form" onClose={onClose}>
+  <p className="h-muted">{tr('Upload a form you already use (PDF, JPG or PNG, up to 700 KB). AI reads its checks into a new HTOS checklist with your own name for it. You check everything before it is saved. Limits and HACCP approval are never set by AI.')}</p>
+  <Field label={tr('Your form')}><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>choose(e.target.files?.[0])}/></Field>
+  {file&&!draft&&<div className="h-actions"><Button onClick={read} busy={action.busy}>{tr('Read with AI')}</Button><Button variant="secondary" onClick={()=>next(false)} disabled={!name.trim()}>{tr('Type the tasks myself')}</Button></div>}
   {file&&!draft&&!name.trim()&&<StillToDo items={['type a name for the checklist to type the tasks yourself']}/>}
   {action.feedback}
   {draft&&<>
-   <p className="h-notice">AI found {draft.items.length} check{draft.items.length===1?'':'s'}. It can misread a row, so compare each one with your form on the next step.{draft.notes&&<><br/><strong>Please check:</strong> {draft.notes}</>}</p>
-   <Field label="Checklist name" hint={`${name.length}/50`}><input required maxLength={50} value={name} onChange={e=>setName(e.target.value)}/></Field>
-   <Field label="How often"><select value={freq} onChange={e=>setFreq(e.target.value as Frequency)}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="NONE">Not scheduled</option></select></Field>
-   <Field label="Type"><select value={kind} onChange={e=>setKind(e.target.value as ChecklistKind)}>{(Object.keys(checklistKinds) as ChecklistKind[]).map(k=><option key={k} value={k}>{checklistKinds[k]}</option>)}</select></Field>
-   <div className="h-dialog-foot lf-foot"><Button variant="secondary" onClick={()=>next(false)}>Type them myself</Button><Button className="rt-save" onClick={()=>next(true)} disabled={!name.trim()}>Next: check the tasks</Button></div>
+   <p className="h-notice">{draft.items.length===1?tr('AI found 1 check.'):tr('AI found {n} checks.',{n:draft.items.length})} {tr('It can misread a row, so compare each one with your form on the next step.')}{draft.notes&&<><br/><strong>{tr('Please check:')}</strong> {draft.notes}</>}</p>
+   <Field label={tr('Checklist name')} hint={`${name.length}/50`}><input required maxLength={50} value={name} onChange={e=>setName(e.target.value)}/></Field>
+   <Field label={tr('How often')}><select value={freq} onChange={e=>setFreq(e.target.value as Frequency)}><option value="DAILY">{tr('Daily')}</option><option value="WEEKLY">{tr('Weekly')}</option><option value="MONTHLY">{tr('Monthly')}</option><option value="NONE">{tr('Not scheduled')}</option></select></Field>
+   <Field label={tr('Type')}><select value={kind} onChange={e=>setKind(e.target.value as ChecklistKind)}>{(Object.keys(checklistKinds) as ChecklistKind[]).map(k=><option key={k} value={k}>{checklistKinds[k]}</option>)}</select></Field>
+   <div className="h-dialog-foot lf-foot"><Button variant="secondary" onClick={()=>next(false)}>{tr('Type them myself')}</Button><Button className="rt-save" onClick={()=>next(true)} disabled={!name.trim()}>{tr('Next: check the tasks')}</Button></div>
    <StillToDo items={[!name.trim()&&'type a checklist name']}/>
   </>}
  </Modal>;

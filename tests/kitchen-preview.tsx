@@ -9,6 +9,7 @@ import {kitchenAction} from '../server/kitchen-safety-service';
 import '../app/htos/htos.css';
 import '../app/htos/brand.css';
 import '../app/htos/polish.css';
+import {tr} from '../app/htos/i18n';
 import '../app/htos/design5.css';
 import '../app/htos/invoice-cases.css';
 import '../app/htos/workspaces.css';
@@ -176,8 +177,8 @@ function PreviewShell(){
     {!phone&&<aside className="h-sidebar" style={{position:'sticky',top:0,height:'100vh',width:236,flex:'none',background:'#22381f',padding:'18px 14px',overflow:'auto',boxSizing:'border-box'}}>
       <div style={{color:'#fff',fontWeight:700,fontSize:18,margin:'4px 8px 10px'}}>HTOS</div>
       <div className="h-workspace-label" style={{fontSize:11,padding:'8px 8px 0'}}>HTOS HACCP</div>
-      <nav className="ws-kitchen" style={{display:'grid'}}>{KITCHEN_SECTIONS.filter(t=>!t.hidden).map((t,i,list)=><React.Fragment key={t.id}>{t.group!==list[i-1]?.group&&<div className="h-nav-group">{KITCHEN_GROUPS[t.group]}</div>}
-        <a href={'#/?branch=b1&tab='+t.id} className={tab===t.id?'active':''} style={{display:'block',padding:'9px 12px',fontSize:13,textDecoration:'none'}}>{t.label}</a></React.Fragment>)}</nav>
+      <nav className="ws-kitchen" style={{display:'grid'}}>{KITCHEN_SECTIONS.filter(t=>!t.hidden).map((t,i,list)=><React.Fragment key={t.id}>{t.group!==list[i-1]?.group&&<div className="h-nav-group">{tr(KITCHEN_GROUPS[t.group])}</div>}
+        <a href={'#/?branch=b1&tab='+t.id} className={tab===t.id?'active':''} style={{display:'block',padding:'9px 12px',fontSize:13,textDecoration:'none'}}>{tr(t.label)}</a></React.Fragment>)}</nav>
     </aside>}
     <main className="h-content" style={{flex:1,minWidth:0,maxWidth:1180,margin:'0 auto',padding:phone?12:'24px 32px',boxSizing:'border-box'}}><KitchenSafety/></main>
   </div>;
