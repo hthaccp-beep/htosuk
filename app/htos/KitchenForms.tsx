@@ -1,6 +1,6 @@
 import React,{createContext,useContext,useEffect,useState,useSyncExternalStore} from 'react';
 import {tr} from './i18n';
-import {Button,Field,Modal,Tag,useAction} from './ui';
+import {Button,Field,Modal,StillToDo,Tag,useAction} from './ui';
 import {ks,ksSave,kitchenQueue,flushKitchenQueue,newRequestId,localNow,toIso,ukDateTime,ukTime,SAFETY_NOTE} from './kitchenApi';
 import {useAppStore} from '../../store';
 import {ChoiceTiles,ReadingDial,StepForm,rememberFood,type Step} from './LeafeKit';
@@ -189,6 +189,7 @@ export function ActionPanel({action:initial,canNote,canClose,onChanged}:{action:
     {canNote&&stage!=='AWAITING_REVIEW'&&<Button busy={run.busy} disabled={!text.trim()} onClick={()=>update('AWAITING_REVIEW','Sent for review.')}>Send for review</Button>}
     {canClose&&stage==='AWAITING_REVIEW'&&<Button variant="secondary" busy={run.busy} disabled={!text.trim()} onClick={()=>update('return','Returned for more work.')}>Return for more work</Button>}
     {canClose&&stage==='AWAITING_REVIEW'&&<Button busy={run.busy} disabled={!text.trim()||sentBy===me} onClick={()=>update('close','Corrective action closed.')}>Close with this outcome</Button>}
+    <StillToDo items={[!text.trim()&&'write a short note of what was done',canClose&&stage==='AWAITING_REVIEW'&&sentBy===me&&'another manager must close it, because you sent it for review']}/>
    </div>
    {stage==='AWAITING_REVIEW'&&canClose&&sentBy===me&&<small className="h-muted">You sent this for review, so someone else needs to close it.</small>}
    {stage==='AWAITING_REVIEW'&&!canClose&&<small className="h-muted">Waiting for a manager to review and close it.</small>}

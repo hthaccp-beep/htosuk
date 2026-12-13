@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {Button,Empty,Field,Modal,Tag,today,useAction} from './ui';
+import {Button,Empty,Field,Modal,StillToDo,Tag,today,useAction} from './ui';
 import {ks,newRequestId,ukDateTime} from './kitchenApi';
 import {BRANCH_NOTE_LIMIT,CCP_FIELDS,CCP_LIMITS,COMMENT_LIMIT,MANUAL_FORM_LINKS,READ_BY_LABELS,REVIEW_LIMITS,REVIEW_QUESTIONS,REVIEW_TRIGGERS,STARTER_CCPS,manualFormLinks,
   type CcpRow,type ManualBranchNote,type ManualComment,type ManualFormLink,type ManualPage,type ManualReview,type ManualSettings,type ReviewActionItem,type ReviewAnswer,type ReviewTrigger} from '../../shared/haccp-manual';
@@ -162,6 +162,7 @@ export function ApproveChapter({chapter,pages,onClose,onSaved}:{chapter:string;p
   <Field label="Next review date for these pages"><input type="date" required value={reviewDue} onChange={e=>setReviewDue(e.target.value)}/></Field>
   {action.feedback}
   <div className="h-dialog-foot"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" busy={action.busy} disabled={!checked.length}>Approve {checked.length||''} page{checked.length===1?'':'s'}</Button></div>
+  <StillToDo items={[!checked.length&&'tick the pages to approve']}/>
  </form></Modal>;
 }
 

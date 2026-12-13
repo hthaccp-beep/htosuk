@@ -225,6 +225,10 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
  const checklistKind=(id:string)=>setup.checklists.find(c=>c.id===id)?.kind;
  const groupRow=(g:TaskGroup)=>{
   if(g.kind==='SINGLE'||g.kind==='CHECKLISTS'&&g.tasks.length===1)return row(g.tasks[0]);
+  // Staff-choose cooking day: one row with its progress; staff can keep adding foods after the minimum.
+  if(g.kind==='FREE_COOKING'){const t=g.tasks[0],dept=depts.list.length>1?deptName(t.departmentId,depts.list):'';
+   return <FormRow key={g.key} title={`${dept?`${dept} · `:''}${t.title}`} detail={`${t.progress?.done||0} of at least ${t.progress?.need} recorded · ${t.window}`}
+    status={<Tag tone={tone[t.status]}>{taskStatusLabels[t.status]}</Tag>} action={canRecord&&isToday?(t.status==='DONE'?'Add more':'Fill in all'):'View'} onOpen={canRecord&&isToday?()=>setSheet(g):undefined}/>;}
   const done=g.tasks.filter(doneT).length,status=groupStatus(g.tasks.map(t=>waiting.has(t.slot)&&!t.recordId?{...t,status:'DONE' as TaskStatus}:t));
   const dept=depts.list.length>1?deptName(g.departmentId,depts.list):'';
   const names=g.tasks.map(t=>g.kind==='EQUIPMENT'?t.title.split(' · ')[0]:g.kind==='COOKING'?t.product||t.title:t.title).join(', ');
@@ -250,7 +254,7 @@ function Today({branchId,setup,onRecord,onOpen,go,onChanged}:{branchId:string;se
      </>}
     </React.Fragment>;})}
    </>}
-   {sheet&&<GroupSheet key={sheet.key} group={sheet} branchId={branchId} equipment={setup.equipment} checklists={setup.checklists} limits={setup.processLimits} deptLabel={depts.list.length>1?deptName(sheet.departmentId,depts.list):''} editable={canRecord&&isToday&&!cachedAt} onOpen={id=>{setSheet(null);onOpen(id);}} onClose={()=>setSheet(null)} onSaved={onChanged}/>}
+   {sheet&&<GroupSheet key={sheet.key} group={sheet} branchId={branchId} equipment={setup.equipment} checklists={setup.checklists} plans={setup.plans||[]} limits={setup.processLimits} deptLabel={depts.list.length>1?deptName(sheet.departmentId,depts.list):''} editable={canRecord&&isToday&&!cachedAt} onOpen={id=>{setSheet(null);onOpen(id);}} onClose={()=>setSheet(null)} onSaved={onChanged}/>}
    {notMade&&<NotMadeDialog branchId={branchId} task={notMade} onClose={()=>setNotMade(null)} onSaved={()=>{setNotMade(null);onChanged();}}/>}
    <details className="ks-rules ks-pad"><summary>How due, overdue and missed work</summary><ul>
     <li><b>AM</b> checks start, or are due, before 12 noon. Everything else is <b>PM</b>.</li>

@@ -3,7 +3,7 @@ import {useAppStore} from '../../store';
 import {hasBranchScope} from '../../shared/order-scope';
 import type {Branch} from '../../types';
 import type {Checklist} from '../../shared/kitchen-safety';
-import {Button,Modal,useAction} from './ui';
+import {Button,Modal,StillToDo,useAction} from './ui';
 import {ks,newItemId} from './kitchenApi';
 
 /**
@@ -81,6 +81,7 @@ export function CopyChecklist({checklist,onClose,onCopied}:{checklist:Checklist;
    </fieldset>
    {action.feedback}
    <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={copy} busy={action.busy} disabled={!picked.length}>Copy to {picked.length||''} branch{picked.length===1?'':'es'}</Button></div>
+   <StillToDo items={[!picked.length&&'tick at least one branch to copy to']}/>
   </>}
  </Modal>;
 }

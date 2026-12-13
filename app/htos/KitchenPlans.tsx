@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useState} from 'react';
-import {Button,Field,Modal,Panel,Tag,useAction} from './ui';
+import {Button,Field,Modal,Panel,StillToDo,Tag,useAction} from './ui';
 import {ks,ksSave,newItemId,newRequestId,type KitchenSetupData} from './kitchenApi';
 import {useAppStore} from '../../store';
 import {photoRuleLabels,type PhotoRule,COOK_KINDS,FREE_MIN_DEFAULT,ROUTINE_KINDS,emptySchedule,processKinds,weekdayNames,type DueWindow,type PlanItem,type ProcessKind,type ProcessPlan,type Task} from '../../shared/kitchen-safety';
@@ -50,6 +50,7 @@ function MenuPicker({dishes,taken,onAdd,onClose}:{dishes:MenuDish[];taken:string
    return <label key={d.id} className="h-check"><input type="checkbox" disabled={added} checked={added||picked.includes(d.name)} onChange={e=>setPicked(p=>e.target.checked?[...p,d.name]:p.filter(x=>x!==d.name))}/>{d.name}{added&&<span className="h-muted"> (already added)</span>}</label>;})}</fieldset>)
    :<p className="h-muted">No dishes match.</p>}</div>
   <div className="h-dialog-foot lf-foot"><Button className="rt-save" disabled={!picked.length} onClick={()=>onAdd(picked)}>Add {picked.length||''} {picked.length===1?'dish':'dishes'}</Button></div>
+  <StillToDo items={[!picked.length&&'tick the dishes to add']}/>
  </Modal>;
 }
 

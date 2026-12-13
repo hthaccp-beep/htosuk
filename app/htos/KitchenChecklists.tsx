@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Button,Empty,Field,Modal,Panel,Tag,today,useAction} from './ui';
+import {Button,Empty,Field,Modal,Panel,StillToDo,Tag,today,useAction} from './ui';
 import {ks,newItemId,type KitchenSetupData} from './kitchenApi';
 import {checklistKinds,emptySchedule,type Checklist,type ChecklistKind,type FormGroup,type Frequency,type KitchenRecord} from '../../shared/kitchen-safety';
 import type {SourceFile} from './KitchenRoutineEdit';
@@ -51,6 +51,7 @@ export function UploadForm({branchId,group,onClose,onNext}:{branchId:string;grou
   <p className="h-muted">Upload a form you already use (PDF, JPG or PNG, up to 700 KB). AI reads its checks into a new HTOS checklist with your own name for it. You check everything before it is saved. Limits and HACCP approval are never set by AI.</p>
   <Field label="Your form"><input type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>choose(e.target.files?.[0])}/></Field>
   {file&&!draft&&<div className="h-actions"><Button onClick={read} busy={action.busy}>Read with AI</Button><Button variant="secondary" onClick={()=>next(false)} disabled={!name.trim()}>Type the tasks myself</Button></div>}
+  {file&&!draft&&!name.trim()&&<StillToDo items={['type a name for the checklist to type the tasks yourself']}/>}
   {action.feedback}
   {draft&&<>
    <p className="h-notice">AI found {draft.items.length} check{draft.items.length===1?'':'s'}. It can misread a row, so compare each one with your form on the next step.{draft.notes&&<><br/><strong>Please check:</strong> {draft.notes}</>}</p>
@@ -58,6 +59,7 @@ export function UploadForm({branchId,group,onClose,onNext}:{branchId:string;grou
    <Field label="How often"><select value={freq} onChange={e=>setFreq(e.target.value as Frequency)}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option><option value="NONE">Not scheduled</option></select></Field>
    <Field label="Type"><select value={kind} onChange={e=>setKind(e.target.value as ChecklistKind)}>{(Object.keys(checklistKinds) as ChecklistKind[]).map(k=><option key={k} value={k}>{checklistKinds[k]}</option>)}</select></Field>
    <div className="h-dialog-foot lf-foot"><Button variant="secondary" onClick={()=>next(false)}>Type them myself</Button><Button className="rt-save" onClick={()=>next(true)} disabled={!name.trim()}>Next: check the tasks</Button></div>
+   <StillToDo items={[!name.trim()&&'type a checklist name']}/>
   </>}
  </Modal>;
 }
