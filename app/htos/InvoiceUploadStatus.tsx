@@ -1,4 +1,5 @@
 import {loadInvoiceSummaries,invoiceSummaryCache} from './loadInvoiceSummaries';
+import {tr} from './i18n';
 import React,{useEffect,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import type {InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
@@ -27,5 +28,5 @@ export function useInvoiceUploadSummaries(orderIds:string[],paused:boolean){
 }
 export function InvoiceUploadStatus({order,summary,enabled,loading,accounts=true}:{order:OrderRecord;summary?:InvoiceReceiptSummary;enabled:boolean;loading:boolean;accounts?:boolean}){
  const status=historyInvoiceStatus(order,summary,enabled,loading,accounts);
- return <span className="h-history-invoice-status"><Tag tone={status.tone}>{status.label}</Tag>{status.detail&&<small>{status.detail}</small>}{enabled&&summary?.checkedBy&&<small>Checked by {summary.checkedBy}</small>}</span>;
+ return <span className="h-history-invoice-status"><Tag tone={status.tone}>{status.label}</Tag>{status.detail&&<small>{status.detail}</small>}{enabled&&summary?.checkedBy&&<small>{tr('Checked by')} {summary.checkedBy}</small>}</span>;
 }

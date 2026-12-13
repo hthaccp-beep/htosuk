@@ -8,7 +8,7 @@ import * as readOnlyActions from '../shared/read-only-actions.ts';
 test('after quota detection, catalogue actions stop locally without token or API requests',async()=>{
  let tokens=0,requests=0;const state={quotaMessage:'Database quota reached'};
  const modules:any={'../../shared/read-tally':{tally:()=>{}},'../../shared/read-only-actions':readOnlyActions,
-  '../../shared/order-reference.ts':{},'../../shared/database-errors':{},'../../shared/api-response':{readApiResponse:async()=>({ok:true})},
+  '../../shared/order-reference.ts':{},'../../shared/database-errors':{},'./i18n':{tr:(english:string)=>english},'../../shared/api-response':{readApiResponse:async()=>({ok:true})},
   '../../hooks/databaseStatus':{useDatabaseStatus:{getState:()=>state},reportDatabaseError:()=>{}},
   '../../shared/pending-work':{beginPendingWork:()=>()=>{}},
   react:{},'lucide-react':{},'../../firebase-config':{auth:{currentUser:{getIdToken:async()=>{tokens++;return 'test';}}}},'../../utils/orderPricing':{}

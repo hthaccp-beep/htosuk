@@ -20,3 +20,6 @@
 }
 /* Devanagari letters join up: spaced-out capitals (eyebrows, small labels) break the words apart. */
 html[lang="ne"] .h-app *,html[lang="ne"] .h-login *{letter-spacing:normal!important}
+/* Longer words in other languages (e.g. Portuguese "encomendas") must not run into the next tab on phones. */
+html:not([lang="en"]) .h-app .h-bottom-nav a{overflow:hidden}
+html:not([lang="en"]) .h-app .h-bottom-nav a span{font-size:12px;line-height:1.2;overflow-wrap:anywhere;hyphens:auto}
