@@ -22,6 +22,8 @@ export type BranchEmailAccount = {
   pass: string;
   cc: string[];
   accountsCc?: string[];
+  /** Extra people a supplier's plain Reply reaches, besides the branch mailbox (owner, 14 Dec 2026). */
+  replyAlso?: string[];
   /** The owner's office copy address, attached when the mailbox is loaded for sending ('' = none). */
   officeCc?: string;
 };
@@ -32,6 +34,7 @@ export type StoredBranchEmailSettings = {
   user: string;
   cc: string[];
   accountsCc?: string[];
+  replyAlso?: string[];
   passwordEncrypted: EncryptedPassword;
   updatedBy: string;
   updatedAt: string;
@@ -73,7 +76,7 @@ const object = (value: unknown): value is Document => !!value && typeof value ==
 const UNAVAILABLE = 'Branch email settings are unavailable. Ask an administrator to check the server configuration.';
 const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
 const CONTROL = /[\x00-\x1f\x7f]/;
-const BODY_KEYS = new Set(['branchId', 'host', 'port', 'secure', 'user', 'password', 'cc', 'accountsCc']);
+const BODY_KEYS = new Set(['branchId', 'host', 'port', 'secure', 'user', 'password', 'cc', 'accountsCc', 'replyAlso']);
 const AUTH_REJECTIONS = new Set([
   'auth/argument-error', 'auth/invalid-argument', 'auth/invalid-id-token', 'auth/id-token-expired',
   'auth/id-token-revoked', 'auth/user-disabled', 'auth/user-not-found',
@@ -122,6 +125,13 @@ export function normalizeBranchEmailCc(value: unknown, _unused = true): string[]
   const result = [...new Set(entries)];
   if (result.length > 18) return fail(400, 'Use at most 18 additional CC email addresses.');
   return result;
+}
+
+/** "Replies also go to": up to 3 addresses that receive a supplier's reply together with the branch mailbox. */
+export function normalizeReplyAlso(value: unknown): string[] {
+  const list = normalizeBranchEmailCc(value);
+  if (list.length > 3) return fail(400, 'Use at most 3 addresses in "Replies also go to".');
+  return list;
 }
 
 function encryptionKey(encoded: string | undefined): Buffer {
@@ -184,7 +194,8 @@ function readMetadata(value: unknown) {
   }
   const cc = value.cc === undefined ? [] : normalizeBranchEmailCc((value.cc as string[]).join(','));
   const accountsCc = value.accountsCc === undefined ? undefined : normalizeBranchEmailCc(Array.isArray(value.accountsCc) ? value.accountsCc.join(',') : null, false);
-  return { ...fields, cc, ...(accountsCc ? {accountsCc} : {}) };
+  const replyAlso = value.replyAlso === undefined ? undefined : normalizeReplyAlso(Array.isArray(value.replyAlso) ? value.replyAlso.join(',') : null);
+  return { ...fields, cc, ...(accountsCc ? {accountsCc} : {}), ...(replyAlso?.length ? {replyAlso} : {}) };
 }
 
 export function readBranchEmailAccount(value: unknown, branchId: string, encodedKey: string | undefined): BranchEmailAccount | undefined {
@@ -295,13 +306,14 @@ export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDepend
       }
       const cc = body!.cc === undefined ? metadata?.cc || [] : normalizeBranchEmailCc(body!.cc);
       const accountsCc = body!.accountsCc === undefined ? metadata?.accountsCc : normalizeBranchEmailCc(body!.accountsCc, false);
+      const replyAlso = (body!.replyAlso === undefined ? metadata?.replyAlso || [] : normalizeReplyAlso(body!.replyAlso)).filter(a => a !== senderEmail.toLowerCase());
       const passwordEncrypted = password
         ? encryptBranchEmailPassword(password, branchId, key)
         : (stored as StoredBranchEmailSettings).passwordEncrypted;
       await deps.saveSettings(branchId, {
-        ...fields, cc, ...(accountsCc ? {accountsCc} : {}), passwordEncrypted, updatedBy: uid, updatedAt: (deps.now || (() => new Date()))().toISOString(),
+        ...fields, cc, ...(accountsCc ? {accountsCc} : {}), ...(replyAlso.length ? {replyAlso} : {}), passwordEncrypted, updatedBy: uid, updatedAt: (deps.now || (() => new Date()))().toISOString(),
       });
-      return res.status(200).json({ success: true, settings: { ...fields, cc, ...(accountsCc ? {accountsCc} : {}), hasPassword: true }, senderEmail, cc: await officeCopy() });
+      return res.status(200).json({ success: true, settings: { ...fields, cc, ...(accountsCc ? {accountsCc} : {}), ...(replyAlso.length ? {replyAlso} : {}), hasPassword: true }, senderEmail, cc: await officeCopy() });
     } catch (error) {
       if (error instanceof BranchEmailSettingsError) return res.status(error.status).json({ error: error.message });
       return res.status(503).json({ error: databaseErrorMessage(error,'Branch email settings could not be processed. Please try again.'), ...(isDatabaseQuotaError(error)?{code:'DATABASE_QUOTA_EXCEEDED'}:{}) });

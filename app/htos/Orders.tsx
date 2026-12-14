@@ -7,7 +7,7 @@ import type {OrderRecord,OrderItem,ManualOrderItem,Product,DeliverySlot} from '.
 import {getCaseUnitLabel,getPackUnitLabel} from '../../types';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
 import {calculateOrderTotals} from '../../utils/orderPricing';
-import {resolveDeliverySlots,validateDeliveryDate,withDeliverySlot} from '../../utils/deliveryScheduler';
+import {resolveDeliverySlots,validateBranchDelivery,withDeliverySlot} from '../../utils/deliveryScheduler';
 import {computeFulfillmentStatus,canUserProcessFulfillment,STANDARD_SHORTAGE_REASONS} from '../../utils/fulfillmentEngine';
 import {Button,Field,Heading,Panel,Modal,money,day,clean,useAction,StillToDo} from './ui';
 import {captureCurrentPrices,canEditOutgoing,deliveryUpdate} from './orderModel';
@@ -86,7 +86,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const validate=()=>{
     validateOrderLines(items,manual);
     if(!branch||!supplier)throw new Error(t('Choose an available branch and supplier.'));
-    if(resolveDeliverySlots(supplier,branchId).length&&!slot)throw new Error(t('Choose AM or PM delivery under Change details.'));const delivery=validateDeliveryDate(date,supplier,branchId,new Date(),slot);if(!delivery.valid)throw new Error(delivery.error);
+    if(resolveDeliverySlots(supplier,branchId).length&&!slot)throw new Error(t('Choose AM or PM delivery under Change details.'));const delivery=validateBranchDelivery(date,supplier,branch||{id:branchId},new Date(),slot);if(!delivery.valid)throw new Error(delivery.error);
     if(items.some(i=>!eligibleProducts.some(p=>p.id===i.productId)))throw new Error(t('An item is no longer available. Remove it before continuing.'));
   };
   const beginReview=()=>{try{validate();action.setError('');setChecked(false);setUntickNote(false);setTried(false);setRoute(null);setStep(2);}catch(e){action.setError((e as Error).message);}};

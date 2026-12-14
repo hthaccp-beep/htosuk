@@ -71,3 +71,10 @@ test('ready check says in plain words what each branch still needs for claim ema
   assert.equal(withGroup[0].ready, true);
   assert.deepEqual(withGroup[0].accounts, ['group@example.test']);
 });
+
+test('"Replies also go to": a supplier reply reaches the branch mailbox and the named people; none saved leaves it unchanged', () => {
+  assert.equal(orderEmailRouting(branch, supplier, account, env).replyTo, 'branch@example.test');
+  const route = orderEmailRouting(branch, supplier, {...account, replyAlso: ['manager@example.test', 'branch@example.test', 'chef@example.test']}, env);
+  assert.equal(route.replyTo, 'branch@example.test, manager@example.test, chef@example.test');
+  assert.deepEqual(route.cc, orderEmailRouting(branch, supplier, account, env).cc);
+});

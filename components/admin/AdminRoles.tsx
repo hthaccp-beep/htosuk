@@ -1,3 +1,4 @@
+import {PERMISSION_GROUPS,ROLE_TEMPLATES,tickState,toggleTick} from '../../shared/permission-groups';
 import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 
@@ -5,8 +6,6 @@ import React, { useState } from 'react';
 import { useAppStore } from '../../store';
 import { RoleDefinition, Permission } from '../../types';
 import { Plus, Trash2, CheckSquare, Loader2, ShieldAlert } from 'lucide-react';
-import { AVAILABLE_PERMISSIONS, RETIRED_PERMISSIONS } from '../../constants';
-const shown = (list: string[] | undefined) => (list || []).filter(p => !RETIRED_PERMISSIONS.includes(p));
 import { ConfirmModal } from '../ConfirmModal';
 import { Modal } from '../Modal';
 
@@ -24,11 +23,11 @@ export const AdminRoles: React.FC = () => {
   const { roles, rolePermissions, addRole, updateRole, deleteRole, updateRolePermissions, currentUser } = useAppStore();
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
   const [editingRolePerms, setEditingRolePerms] = useState<Permission[]>([]);
+  const [startFrom, setStartFrom] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<() => void>(() => {});
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const togglePermission = (permId: Permission) => { if (editingRolePerms.includes(permId)) setEditingRolePerms(editingRolePerms.filter(p => p !== permId)); else setEditingRolePerms([...editingRolePerms, permId]); };
 
   const handleRoleSave = async (e: React.FormEvent) => { 
     e.preventDefault(); 
@@ -63,7 +62,7 @@ export const AdminRoles: React.FC = () => {
     <div>
        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-6 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
          <div><h3 className="text-lg font-bold text-gray-900">Roles & access</h3><p className="text-xs text-gray-500 font-medium">Manage access levels.</p></div>
-         <button onClick={() => { setEditingRole({ id: '', name: '', description: '', isSystem: false }); setEditingRolePerms([]); }} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add role</button>
+         <button onClick={() => { setEditingRole({ id: '', name: '', description: '', isSystem: false }); setEditingRolePerms([]); setStartFrom(''); }} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add role</button>
        </div>
        <div className="space-y-4">
          {roles.map(r => {
@@ -85,10 +84,8 @@ export const AdminRoles: React.FC = () => {
                   </h4>
                   <p className="text-xs text-gray-500 font-medium mt-1">{r.description}</p>
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                     {shown(rolePermissions[r.id]).slice(0, 5).map(p => (
-                        <span key={p} className="text-[10px] bg-blue-50 text-blue-700 px-2 py-1 rounded-md border border-blue-100 font-medium">{AVAILABLE_PERMISSIONS.find(ap=>ap.id===p)?.label || p}</span>
-                     ))}
-                     {shown(rolePermissions[r.id]).length > 5 && <span className="text-[10px] text-gray-400 font-bold self-center">+{shown(rolePermissions[r.id]).length - 5} more</span>}
+                     {(() => { const held = rolePermissions[r.id] || []; const summary = PERMISSION_GROUPS.map(g => ({title: g.title, on: g.ticks.filter(t => tickState(t, held) !== 'off').length, all: g.ticks.length})).filter(g => g.on > 0);
+                        return summary.length ? summary.map(g => <span key={g.title} className="text-[10px] bg-blue-50 text-blue-700 px-2 py-1 rounded-md border border-blue-100 font-medium">{g.title} {g.on === g.all ? '· all' : `· ${g.on} of ${g.all}`}</span>) : r.id !== 'CREATOR' && <span className="text-[10px] text-gray-500">Nothing ticked yet</span>; })()}
                   </div>
                </div>
                <div className="flex gap-2 self-end md:self-center">
@@ -121,18 +118,34 @@ export const AdminRoles: React.FC = () => {
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Description</label><input aria-label="Description" type="text" value={editingRole.description} onChange={e => setEditingRole({...editingRole, description: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  
                  <div className="border-t border-gray-100 pt-4">
-                    <h4 className="font-bold text-sm mb-4 text-gray-800">Permissions</h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                       {AVAILABLE_PERMISSIONS.map(perm => (
-                          <button type="button" role="checkbox" aria-checked={editingRolePerms.includes(perm.id)} aria-label={perm.label} key={perm.id} onClick={() => togglePermission(perm.id)} className={`text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 p-3.5 rounded-xl border cursor-pointer transition-all flex items-start gap-3 active:scale-[0.99] ${editingRolePerms.includes(perm.id) ? 'bg-brand-50 border-brand-200 shadow-sm' : 'bg-white border-gray-200 hover:border-gray-300'}`}>
-                             <div className={`mt-0.5 w-5 h-5 rounded flex-shrink-0 flex items-center justify-center transition-colors ${editingRolePerms.includes(perm.id) ? 'bg-brand-600 text-white' : 'bg-gray-100 text-transparent border border-gray-300'}`}>
-                                <CheckSquare size={14} />
+                    <h4 className="font-bold text-sm mb-1 text-gray-800">What this role can do</h4>
+                    <p className="text-xs text-gray-500 mb-3">Ticks are grouped like the menu. {PERMISSION_GROUPS.reduce((n, g) => n + g.ticks.filter(t => tickState(t, editingRolePerms) !== 'off').length, 0)} of {PERMISSION_GROUPS.reduce((n, g) => n + g.ticks.length, 0)} ticked.</p>
+                    {!roles.find(r => r.id === editingRole.id) && <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                       <label className="text-xs font-bold text-gray-500 uppercase mb-1 block" htmlFor="role-start-from">Start from a ready-made role (optional)</label>
+                       <select id="role-start-from" value={startFrom} onChange={e => { const t = ROLE_TEMPLATES.find(x => x.id === e.target.value); setStartFrom(e.target.value); if (t) { setEditingRolePerms(t.ids as Permission[]); if (!editingRole.name.trim()) setEditingRole({...editingRole, name: t.name, description: editingRole.description || t.description}); } }} className="w-full border border-gray-300 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-brand-500">
+                          <option value="">Start with nothing ticked</option>
+                          {ROLE_TEMPLATES.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                       </select>
+                       <p className="text-xs text-gray-500 mt-1">{ROLE_TEMPLATES.find(t => t.id === startFrom)?.description || 'This only pre-ticks the boxes below. Change any of them, then save.'}</p>
+                    </div>}
+                    <div className="space-y-5">
+                       {PERMISSION_GROUPS.map(group => (
+                          <fieldset key={group.title} className="border-0 p-0 m-0">
+                             <legend className="text-sm font-bold text-gray-900">{group.title} <span className="font-normal text-xs text-gray-500">· {group.hint}</span></legend>
+                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mt-2">
+                                {group.ticks.map(tick => { const state = tickState(tick, editingRolePerms); return (
+                                   <button type="button" role="checkbox" aria-checked={state === 'on' ? true : state === 'partly' ? 'mixed' : false} aria-label={tick.label} key={tick.label} onClick={() => setEditingRolePerms(toggleTick(tick, editingRolePerms))} className={`text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 p-3 rounded-xl border cursor-pointer transition-all flex items-start gap-3 ${state === 'on' ? 'bg-brand-50 border-brand-200 shadow-sm' : state === 'partly' ? 'bg-amber-50 border-amber-200' : 'bg-white border-gray-200 hover:border-gray-300'}`}>
+                                      <div className={`mt-0.5 w-5 h-5 rounded flex-shrink-0 flex items-center justify-center ${state === 'on' ? 'bg-brand-600 text-white' : state === 'partly' ? 'bg-amber-400 text-white' : 'bg-gray-100 text-transparent border border-gray-300'}`}>
+                                         {state === 'partly' ? <span className="text-xs font-bold leading-none">–</span> : <CheckSquare size={14} />}
+                                      </div>
+                                      <div>
+                                         <p className={`text-sm font-bold ${state === 'on' ? 'text-brand-900' : 'text-gray-700'}`}>{tick.label}</p>
+                                         <p className="text-xs text-gray-500 leading-tight mt-0.5">{tick.description}</p>
+                                         {state === 'partly' && <p className="text-xs text-amber-800 leading-tight mt-1">Partly on: this role has only some of what this tick covers. Press once to turn it fully on.</p>}
+                                      </div>
+                                   </button>); })}
                              </div>
-                             <div>
-                                <p className={`text-sm font-bold ${editingRolePerms.includes(perm.id) ? 'text-brand-900' : 'text-gray-700'}`}>{perm.label}</p>
-                                <p className="text-xs text-gray-500 leading-tight mt-0.5">{perm.description}</p>
-                             </div>
-                          </button>
+                          </fieldset>
                        ))}
                     </div>
                  </div>

@@ -594,3 +594,32 @@ export function slotsFromNote(note?: string): DeliverySlotSettings | null {
   };
 }
 
+
+// ---------------------------------------------------------------------------
+// Branch closed days (owner, 14 Dec 2026): a delivery cannot be booked for a day the branch is closed.
+// Reuses the branch's own "Closed on these dates" and the days marked Closed in its opening hours
+// (Settings › Branches › Days & departments), which until now only HACCP read.
+// ---------------------------------------------------------------------------
+type BranchDays = { name?: string; closedDates?: string[]; openingHours?: { closed?: boolean }[] } | null | undefined;
+
+/** Why the branch cannot take a delivery on this date, or '' when it can. */
+export function branchClosedReason(branch: BranchDays, deliveryDateStr: string): string {
+  if (!branch || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDateStr || '')) return '';
+  const name = branch.name || 'This branch';
+  const fix = 'Choose another date, or change the closed days in Settings › Branches › Days & departments.';
+  if (Array.isArray(branch.closedDates) && branch.closedDates.includes(deliveryDateStr)) return `${name} is closed on ${friendlyDay(deliveryDateStr)}, so no delivery can be booked for that day. ${fix}`;
+  const day = new Date(deliveryDateStr + 'T12:00:00Z').getUTCDay();
+  if (Array.isArray(branch.openingHours) && branch.openingHours.length === 7 && branch.openingHours[day]?.closed === true) {
+    const dayNames = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+    return `${name} is closed on ${dayNames[day]}, so no delivery can be booked for that day. ${fix}`;
+  }
+  return '';
+}
+
+/** The supplier's rules first, then the branch's closed days. Screens and the server both use this one check. */
+export function validateBranchDelivery(deliveryDateStr: string, supplier: Supplier | null | undefined, branch: (BranchDays & { id?: string }), now: Date = new Date(), slot?: DeliverySlot | null): ValidationResult {
+  const result = validateDeliveryDate(deliveryDateStr, supplier, branch?.id, now, slot);
+  if (!result.valid) return result;
+  const closed = branchClosedReason(branch, deliveryDateStr);
+  return closed ? { valid: false, error: closed } : result;
+}

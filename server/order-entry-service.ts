@@ -5,7 +5,7 @@ import {orderMinimum} from '../shared/order-minimum.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {hasBranchScope,hasSupplierScope} from '../shared/order-scope.ts';
 import {validateOrderLines} from '../shared/order-entry.ts';
-import {isDeliverySlot,openDeliverySlots,resolveDeliverySlots,validateDeliveryDate} from '../utils/deliveryScheduler.ts';
+import {isDeliverySlot,openDeliverySlots,resolveDeliverySlots,validateDeliveryDate,branchClosedReason} from '../utils/deliveryScheduler.ts';
 import {isSupplierAvailableAtBranch} from '../utils/accessControl.ts';
 import {getCaseUnitLabel,getPackUnitLabel,isCaseQtyAllowed,isPackQtyAllowed} from '../types.ts';
 
@@ -54,6 +54,9 @@ export async function saveOrderEntry(db:any, uid:string, body:any, now = new Dat
     const deliverySlot=!slots.length?undefined:isDeliverySlot(input.deliverySlot)?input.deliverySlot:openDeliverySlots(input.deliveryDate,supplier as any,input.branchId,orderedAt)[0]?.slot;
     const delivery=validateDeliveryDate(input.deliveryDate,supplier as any,input.branchId,orderedAt,deliverySlot);
     if(!delivery.valid) throw new Error(delivery.error);
+    // Branch closed days (14 Dec 2026). An offline order was already confirmed on the phone, so it is recorded as it stands.
+    const closedReason=offline?'':branchClosedReason(branch as any,input.deliveryDate);
+    if(closedReason) throw new Error(closedReason);
     const ids=input.items.map((i:any)=>i.productId);
     if(ids.some((v:any)=>!id(v)) || new Set(ids).size!==ids.length || new Set(input.manualItems.map((m:any)=>m.id)).size!==input.manualItems.length) throw new Error('Invalid or duplicate order items.');
     const products=await Promise.all(ids.map((pid:string)=>tx.get(db.collection('products').doc(pid))));

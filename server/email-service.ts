@@ -208,7 +208,9 @@ export function orderEmailRouting(branch: Document, supplier: Document, account:
   const office=officeCopyFrom(account?.officeCc);
   const cc=[...new Set([from,...(office?[office]:[]),...extra])].filter(a=>!to.includes(a));
   if(to.length+cc.length>20) return reject(400,'Use at most 20 recipients per email.');
-  const route={fromName:String(branch.name||'HTOS').replace(/[\r\n\x00-\x1f\x7f]/g,'').slice(0,120),from,to,cc,replyTo:from};
+  // "Replies also go to" (Branch email settings): a supplier's plain Reply reaches the branch mailbox and these people.
+  const replyAlso=Array.isArray(account?.replyAlso)?addresses((account!.replyAlso as unknown[]).filter(a=>typeof a==='string').join(',')).filter(a=>a!==from).slice(0,3):[];
+  const route={fromName:String(branch.name||'HTOS').replace(/[\r\n\x00-\x1f\x7f]/g,'').slice(0,120),from,to,cc,replyTo:[from,...replyAlso].join(', ')};
   return {...route,routeKey:createHash('sha256').update(JSON.stringify(route)).digest('hex'),ready:true};
 }
 
