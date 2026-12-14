@@ -299,6 +299,7 @@ const words:Record<string,string>={
   "Probe used":"Sonda usada",
   "Not recorded":"Não registado",
   "No probes registered at this branch yet.":"Ainda não há sondas registadas nesta filial.",
+  "A manager adds them in HACCP setup › Equipment (type: Probe thermometer). You can still save the check without one.":"Um gestor adiciona-as em Configuração HACCP › Equipamento (tipo: termómetro de sonda). Pode guardar a verificação sem sonda.",
   "Chilled and frozen items are listed and ticked: probe each one and type the reading. For an item marked \"Storage not set yet\", choose Chilled, Frozen or No probe needed. Your choice is kept for the next delivery.":"Os artigos refrigerados e congelados estão listados e marcados: meça cada um e escreva a leitura. Para um artigo com \"Armazenamento ainda não definido\", escolha Refrigerado, Congelado ou Sem sonda. A sua escolha fica para a próxima entrega.",
   "Storage":"Armazenamento",
   "Item name":"Nome do artigo",

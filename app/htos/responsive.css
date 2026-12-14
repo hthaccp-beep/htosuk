@@ -48,7 +48,9 @@ body{min-width:0}
 .h-order-toolbar input,.h-order-toolbar select,.h-order-toolbar .h-button{min-height:44px}
 .h-basket-dock{padding:8px;border-radius:18px;bottom:max(20px,env(safe-area-inset-bottom));box-shadow:0 8px 28px #17392f30}
 .h-stepper button{min-height:48px}
-.h-dialog{overflow:hidden;max-height:calc(100dvh - 32px);border-radius:20px}
+/* 9.97: overflow:clip (not only hidden) so a pop-up window itself can never scroll. Focusing a hidden tick box
+   (Good / Thawed chips in the delivery check) scrolled the whole window up and left a blank white area. */
+.h-dialog{overflow:hidden;overflow:clip;max-height:calc(100dvh - 32px);border-radius:20px}
 .h-dialog-inner{max-height:calc(100dvh - 34px);overflow:auto;overscroll-behavior:contain;padding:24px;scroll-padding-block:80px}
 .h-dialog-inner>header{position:sticky;top:-24px;background:#fff;z-index:5;padding:16px 0;margin-top:-8px;margin-bottom:16px;border-bottom:1px solid var(--line)}
 .h-dialog-inner>header h2{font-size:clamp(18px,2vw,22px);line-height:1.35}

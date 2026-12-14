@@ -299,6 +299,7 @@ const words:Record<string,string>={
   "Probe used":"Sonda folosită",
   "Not recorded":"Neînregistrat",
   "No probes registered at this branch yet.":"Încă nu există sonde înregistrate la această filială.",
+  "A manager adds them in HACCP setup › Equipment (type: Probe thermometer). You can still save the check without one.":"Un manager le adaugă în Configurare HACCP › Echipamente (tip: termometru cu sondă). Puteți salva verificarea și fără sondă.",
   "Chilled and frozen items are listed and ticked: probe each one and type the reading. For an item marked \"Storage not set yet\", choose Chilled, Frozen or No probe needed. Your choice is kept for the next delivery.":"Produsele refrigerate și congelate sunt listate și bifate: măsurați fiecare și scrieți valoarea. Pentru un produs cu „Depozitare nesetată încă”, alegeți Refrigerat, Congelat sau Fără sondă. Alegerea rămâne pentru livrarea următoare.",
   "Storage":"Depozitare",
   "Item name":"Numele produsului",
