@@ -12,12 +12,14 @@ interface MailboxSettings {
   user: string;
   hasPassword: boolean;
   cc: string[];
+  replyAlso?: string[];
 }
 
 interface SettingsResponse {
   settings: MailboxSettings | null;
   senderEmail: string;
   cc: string;
+  replyAlso?: string;
 }
 
 interface SettingsUpdate {
@@ -28,6 +30,7 @@ interface SettingsUpdate {
   user: string;
   password?: string;
   cc: string;
+  replyAlso?: string;
 }
 
 async function fetchSettings(branchId: string, signal: AbortSignal, update?: SettingsUpdate, forceTokenRefresh = false): Promise<unknown> {
@@ -158,6 +161,7 @@ function parseSettings(value: unknown): SettingsResponse {
       user: data.settings.user,
       hasPassword: data.settings.hasPassword,
       cc: [...data.settings.cc],
+      replyAlso: Array.isArray((data.settings as any).replyAlso) ? (data.settings as any).replyAlso.filter((a: unknown) => typeof a === 'string') : [],
     } : null,
   };
 }
@@ -176,6 +180,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
   const [senderEmail, setSenderEmail] = useState('');
   const [copyEmail, setCopyEmail] = useState('info@hareandtortoise.co.uk');
   const [additionalCc, setAdditionalCc] = useState('');
+  const [replyAlso, setReplyAlso] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -240,6 +245,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
         setSenderEmail(data.senderEmail.trim());
         setCopyEmail(data.cc);
         setAdditionalCc(data.settings?.cc.join(', ') || '');
+        setReplyAlso(data.settings?.replyAlso?.join(', ') || '');
         setLoaded(true);
         if (data.settings && !((data.settings.port === 465 && data.settings.secure) || (data.settings.port === 587 && !data.settings.secure))) {
           setError('Choose a supported secure connection before saving: port 465 with TLS, or port 587 with STARTTLS.');
@@ -280,6 +286,11 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
       setError('Enter up to 18 valid additional CC email addresses, separated by commas.');
       return;
     }
+    const replyList = replyAlso.trim() ? replyAlso.split(',').map(address => address.trim()).filter(Boolean) : [];
+    if (replyList.length > 3 || replyList.some(address => !/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(address))) {
+      setError('“Replies also go to” takes up to 3 complete email addresses, separated by commas.');
+      return;
+    }
     const controller = new AbortController();
     saveRequest.current = controller;
     savingRef.current = true;
@@ -293,6 +304,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
         secure: port === 465,
         user: senderEmail,
         cc: additionalCc.trim(),
+        replyAlso: replyList.join(','),
         ...(password.trim() ? { password } : {}),
       });
       if (!mounted.current || controller.signal.aborted) return;
@@ -367,6 +379,11 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
                 <p id={`${formId}-cc-help`} className="mt-1 text-xs text-gray-500">Optional: add up to 18 email addresses, separated by commas. {copyEmail ? `Order emails always copy ${copyEmail} as well. ` : ''}Leave this box blank to remove additional copies.</p>
               </div>
               <div>
+                <label htmlFor={`${formId}-reply`} className="mb-1 block text-sm font-semibold text-gray-700">Replies also go to</label>
+                <input id={`${formId}-reply`} type="text" inputMode="email" value={replyAlso} onChange={event => setReplyAlso(event.target.value)} maxLength={800} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${formId}-reply-help`} placeholder="manager@example.com" className={inputClass} />
+                <p id={`${formId}-reply-help`} className="mt-1 text-xs text-gray-500">Optional, up to 3 addresses. When a supplier presses Reply, the answer goes to {senderEmail || 'the branch mailbox'} and to these people. Leave blank for the branch mailbox only.</p>
+              </div>
+              <div>
                 <label htmlFor={`${formId}-password`} className="mb-1 block text-sm font-semibold text-gray-700">{saved?.hasPassword ? 'Replace mailbox password' : 'Mailbox password'}</label>
                 <input id={`${formId}-password`} type="password" value={password} onChange={event => setPassword(event.target.value)} required={passwordRequired} autoComplete="new-password" maxLength={4096} aria-describedby={`${formId}-password-help`} className={inputClass} />
                 <p id={`${formId}-password-help`} className="mt-1 text-xs text-gray-500">{passwordRequired ? 'Enter the password for this mailbox to save these settings.' : 'A password is already saved and is never shown. Leave this blank to keep it.'}</p>
@@ -374,7 +391,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?:
             </fieldset>
             <p className="flex items-start gap-2 text-xs text-gray-500"><Lock size={14} className="mt-0.5 shrink-0" />Passwords are protected on the server. Encrypted connections and valid security certificates are always required.</p>
             {(() => {
-              const changed = !saved || host.trim().toLowerCase() !== saved.host.trim().toLowerCase() || port !== saved.port || senderEmail.toLowerCase() !== saved.user.trim().toLowerCase() || !!password || additionalCc.trim() !== saved.cc.join(', ');
+              const changed = !saved || host.trim().toLowerCase() !== saved.host.trim().toLowerCase() || port !== saved.port || senderEmail.toLowerCase() !== saved.user.trim().toLowerCase() || !!password || additionalCc.trim() !== saved.cc.join(', ') || replyAlso.trim() !== (saved.replyAlso || []).join(', ');
               const reason = !saved?.hasPassword ? 'Save the mailbox settings first, then you can send a test email.' : changed ? 'Save your changes first, then send a test email.' : '';
               const sendTest = async () => {
                 setTesting(true); setTestResult(null);

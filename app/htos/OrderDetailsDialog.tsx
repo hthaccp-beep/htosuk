@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {useAppStore,can} from '../../store';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
-import {cutoffCountdown,deliveryDateBounds,friendlyDay,deliverySlotNames,describeSlotCutoff,getLondonDateTime,openDeliverySlots,resolveDeliverySlots,validateDeliveryDate} from '../../utils/deliveryScheduler';
+import {cutoffCountdown,deliveryDateBounds,friendlyDay,deliverySlotNames,describeSlotCutoff,getLondonDateTime,openDeliverySlots,resolveDeliverySlots,validateBranchDelivery} from '../../utils/deliveryScheduler';
 import type {OrderItem,ManualOrderItem,Supplier,DeliverySlot} from '../../types';
 import {basketAfterDetailsChange,type OrderDetails} from './orderDetails';
 import {Button,Field,Modal} from './ui';
@@ -29,17 +29,17 @@ export function OrderDetailsDialog({current,items,manual,editing,started,onClose
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(timer);},[]);
   const slots=supplier?resolveDeliverySlots(supplier,details.branchId):[];
   const open=supplier&&details.date?openDeliverySlots(details.date,supplier,details.branchId,now).map(s=>s.slot):[];
-  const delivery=supplier&&details.date?validateDeliveryDate(details.date,supplier,details.branchId,now,details.slot):null;
+  const delivery=supplier&&details.date?validateBranchDelivery(details.date,supplier,branch||{id:details.branchId},now,details.slot):null;
   const needsSlot=slots.length>0&&!details.slot;
   const countdown=supplier?cutoffCountdown(supplier,details.branchId,details.date&&(!slots.length||details.slot)?details.date:undefined,details.slot,now):null;
-  const availableDates=supplier?mobileDeliveryDates(supplier,details.branchId,now):[];
+  const availableDates=supplier?mobileDeliveryDates(supplier,details.branchId,now,branch):[];
   // Picking a date chooses its first open time (or keeps the chosen one if still open).
   const pickDate=(date:string)=>{const times=supplier?openDeliverySlots(date,supplier,details.branchId,now).map(s=>s.slot):[];change({date,slot:details.slot&&times.includes(details.slot)?details.slot:times[0]});};
   const removed=basketAfterDetailsChange(current,details,items,manual,store.products).removed;
   const change=(patch:Partial<OrderDetails>)=>{setDetails(value=>({...value,...patch}));setError('');};
   return <Modal title={t(started?'Change order details':'Start your order')} onClose={onClose} className="h-order-details-dialog">
     <p className="h-details-intro">{t('Check these three details before choosing products.')}</p>
-    <form onSubmit={event=>{event.preventDefault();const missing=[!branch&&t('Ordering branch'),!supplier&&t('Supplier'),!details.date&&t('Delivery date')].filter(Boolean) as string[];if(missing.length){setError(t('Still to choose: {list}.',{list:missing.join(' · ')}));return;}if(needsSlot){setError(t('Choose a delivery time: Morning (AM) or Afternoon (PM).'));return;}const check=validateDeliveryDate(details.date,supplier,details.branchId,new Date(),details.slot);if(!check.valid){setError(check.error||'Choose an available delivery date.');return;}onConfirm(details);}}>
+    <form onSubmit={event=>{event.preventDefault();const missing=[!branch&&t('Ordering branch'),!supplier&&t('Supplier'),!details.date&&t('Delivery date')].filter(Boolean) as string[];if(missing.length){setError(t('Still to choose: {list}.',{list:missing.join(' · ')}));return;}if(needsSlot){setError(t('Choose a delivery time: Morning (AM) or Afternoon (PM).'));return;}const check=validateBranchDelivery(details.date,supplier,branch||{id:details.branchId},new Date(),details.slot);if(!check.valid){setError(check.error||'Choose an available delivery date.');return;}onConfirm(details);}}>
       <Field label={'1 · '+t('Ordering branch')}><select autoFocus required disabled={editing} value={details.branchId} onChange={event=>{const branchId=event.target.value;change({branchId,supplierId:'',date:'',slot:undefined});}}><option value="">{t('Select branch')}</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></Field>
       <Field label={'2 · '+t('Supplier')}><select required disabled={editing||!branch} value={details.supplierId} onChange={event=>change({supplierId:event.target.value,date:'',slot:undefined})}><option value="">{t('Select supplier')}</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       {branches.length===0&&<p className="h-notice" role="status">{t('You are not set up for any branch yet. Ask your manager to tick your branch in Settings › Team.')}</p>}
