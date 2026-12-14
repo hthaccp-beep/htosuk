@@ -60,8 +60,9 @@ export interface Branch {
   address?: string;
   contactPerson?: string;
   contactPhone?: string;
-  contactEmail?: string; // Specific contact email for this branch
-  email?: string; // Branch email for CC
+  /** No longer used or shown (owner, 14 Dec 2026): Branch Email is the one address for a branch. Old saved values are left alone. */
+  contactEmail?: string;
+  email?: string; // The branch's own mailbox: sends orders, receives replies and delivery notes, printed on orders
   actsAsSupplier?: boolean; // V3.4.4: Branch acts as internal supplier
   displayOrder?: number; // New: For drag and drop sorting
   /** Departments at this branch (owner, 9 Dec 2026): e.g. a takeaway has no Bar. Missing or empty = all departments. */

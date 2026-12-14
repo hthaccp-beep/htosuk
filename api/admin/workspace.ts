@@ -25,7 +25,8 @@ import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
 import {supplierCaseAction} from '../../server/supplier-case-service.ts';
 import {databaseErrorMessage,isDatabaseQuotaError} from '../../shared/database-errors.ts';
 import {orderEmailRouting} from '../../server/email-service.ts';
-import {getBranchEmailAccount} from './branch-email.ts';
+import {getBranchEmailAccount,getOfficeCopy} from './branch-email.ts';
+import {OFFICE_COPY_DOC,parseOfficeCopy} from '../../shared/office-copy.ts';
 import {checkUserActionPermission} from '../../server/order-authorization.ts';
 import {hasBranchScope,hasSupplierScope} from '../../shared/order-scope.ts';
 import {externalServiceEnabled} from '../../server/htos-runtime.ts';
@@ -184,6 +185,17 @@ async function handle(req:VercelRequest,res:VercelResponse){
     return res.status(200).json({...route,ready:externalServiceEnabled('EMAIL'),...(!externalServiceEnabled('EMAIL')?{error:'Email sending is disabled. Ask the workspace owner to enable it before confirming this order.'}:{})});
    }catch(e){return res.status(isDatabaseQuotaError(e)?503:400).json({error:databaseErrorMessage(e,(e as Error).message),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
   }
+  if(action==='office-copy-save'){
+   // The address copied on every supplier email: only the workspace owner may change it.
+   if(user?.active!==true||user.role!=='CREATOR')return res.status(403).json({error:'Only the workspace owner can change the office copy address.'});
+   let officeCopy:string;
+   try{officeCopy=parseOfficeCopy(req.body.officeCopy);}catch(e){return res.status(400).json({error:(e as Error).message});}
+   try{
+    await db.collection('settings').doc(OFFICE_COPY_DOC).set({officeCopy,updatedAt:new Date().toISOString(),updatedBy:uid});
+    try{await recordAdminEvent(req,'SYSTEM',OFFICE_COPY_DOC,'OFFICE_COPY_CHANGE');}catch{/* The address is saved; a missing audit line must not undo it. */}
+    return res.status(200).json({officeCopy});
+   }catch(e){return res.status(503).json({error:databaseErrorMessage(e,'The office copy address could not be saved. Please try again.'),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
+  }
   if(action==='restore-preview'||action==='restore-commit'){
    if(user?.active!==true||user.role!=='CREATOR')return res.status(403).json({error:'Only the workspace owner can restore configuration.'});
    const {collection,records,expected}=req.body;
@@ -210,7 +222,7 @@ async function handle(req:VercelRequest,res:VercelResponse){
   }
   if(action==='backup'&&!checkUserActionPermission({...user,id:uid} as any,'view_prices',roles))return res.status(403).json({error:'Price access is required for a full backup.'});
   if(!authorizeWorkspaceAction(user,action,roles))return res.status(403).json({error:'This administration action is not available to your account.'});
-  if(action==='status')return res.status(200).json(serviceReadiness());
+  if(action==='status')return res.status(200).json({...serviceReadiness(),officeCopy:await getOfficeCopy(),canEditOfficeCopy:user?.role==='CREATOR'});
   if(action==='audit'){
    let query=db.collection('_audit_logs').orderBy('timestamp','desc').orderBy('__name__','desc').limit(100);
    if(req.body.cursor){let cursor:unknown;try{cursor=JSON.parse(String(req.body.cursor));}catch{return res.status(400).json({error:'Invalid audit cursor.'});}if(!Array.isArray(cursor)||cursor.length!==2||cursor.some(v=>typeof v!=='string'))return res.status(400).json({error:'Invalid audit cursor.'});query=query.startAfter(...cursor);}

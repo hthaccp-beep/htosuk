@@ -64,3 +64,7 @@
   .h-settings-action .h-button {width:100%}
  }
 }
+/* Office copy address (14 Dec 2026): one box and its Save button under the order email routing. */
+.h-office-copy {display:grid;gap:10px;width:100%;max-width:520px;border-top:1px solid var(--line);padding-top:16px;margin-top:4px}
+.h-office-copy p {margin:0;font-size:13px}
+.h-office-copy .h-button {justify-self:start}

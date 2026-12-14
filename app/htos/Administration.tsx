@@ -66,8 +66,9 @@ function EmailSettings(){
     <div><dt>Sender name</dt><dd>The ordering branch’s name, shown to the supplier.</dd></div>
     <div><dt>From &amp; reply-to</dt><dd>The ordering branch’s saved email address. Supplier replies return directly to that branch.</dd></div>
     <div><dt>To</dt><dd>The supplier’s saved email address, shown before you confirm and send.</dd></div>
-    <div><dt>Automatic copies</dt><dd>The ordering branch and info@hareandtortoise.co.uk receive a copy. Add any other recipients in the branch’s mailbox settings.</dd></div>
-   </dl><div className="h-settings-action"><p className="h-muted">Manage sender addresses and mailboxes in each branch’s email settings.</p><Button variant="secondary" onClick={()=>setParams({tab:'branches'})}>Open branch settings</Button></div></div>
+    <div><dt>Automatic copies</dt><dd>The ordering branch always receives a copy{services?(services.officeCopy?<>, and so does the office copy address <strong>{services.officeCopy}</strong></>:'. No office copy address is set'):''}. Add any other recipients in the branch’s email settings.</dd></div>
+   </dl>
+   {services&&<OfficeCopy value={services.officeCopy||''} canEdit={!!services.canEditOfficeCopy} onSaved={officeCopy=>setServices({...services,officeCopy})}/>}<div className="h-settings-action"><p className="h-muted">Manage sender addresses and mailboxes in each branch’s email settings.</p><Button variant="secondary" onClick={()=>setParams({tab:'branches'})}>Open branch settings</Button></div></div>
   </Panel>
   <Panel title="Service status" subtitle="Configuration check, not a delivery or scanning test">
    <div className="h-settings-body">{statusError?<p className="h-notice error" role="alert">{statusError}</p>:!services?<p role="status">Checking services…</p>:<>
@@ -76,6 +77,18 @@ function EmailSettings(){
    </>}</div>
   </Panel>
  </div>;
+}
+/** The one address copied on every supplier order and claim email, for all branches (owner, 14 Dec 2026). */
+function OfficeCopy({value,canEdit,onSaved}:{value:string;canEdit:boolean;onSaved:(value:string)=>void}){
+ const action=useAction(),[draft,setDraft]=useState(value);
+ const typed=draft.trim().toLowerCase(),unchanged=typed===value;
+ const invalid=!!typed&&!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(typed);
+ return <form className="h-office-copy" onSubmit={e=>{e.preventDefault();if(typed===''&&!window.confirm('Remove the office copy? Supplier emails will then be copied only to the branch and any additional CC addresses.'))return;void action.run(async()=>{const r=await api('/api/admin/workspace',{action:'office-copy-save',officeCopy:typed});setDraft(r.officeCopy);onSaved(r.officeCopy);},typed?'Office copy address saved. It is used from the next email.':'Office copy removed.');}}>
+  <Field label="Office copy for all supplier emails" hint={canEdit?'One email address, used by every branch for order and claim emails. Leave empty for no office copy.':'Only the workspace owner can change this address.'}><input type="email" inputMode="email" maxLength={254} disabled={!canEdit||action.busy} value={draft} placeholder="office@example.com" onChange={e=>setDraft(e.target.value)}/></Field>
+  {canEdit&&<><Button type="submit" busy={action.busy} disabled={unchanged||invalid}>Save office copy</Button>
+   <p className="h-muted" role="status">{invalid?'Enter one complete email address, for example office@example.com.':unchanged?'Change the address above to save.':typed?`Every branch will copy ${typed} from the next email.`:'Saving will remove the office copy.'}</p></>}
+  {action.feedback}
+ </form>;
 }
 function AuditHistory(){
  const action=useAction(),[logs,setLogs]=useState<any[]>([]),[cursor,setCursor]=useState<string|null>(null);

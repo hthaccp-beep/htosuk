@@ -64,7 +64,7 @@ export function generateCreditClaimPdf(
   doc.setTextColor(...darkTextColor);
   doc.text(branch?.name || 'Hare & Tortoise Branch', 18, startY + 12);
   doc.setTextColor(...mutedTextColor);
-  doc.text(branch?.address || branch?.contactEmail || 'Accounts Department', 18, startY + 17);
+  doc.text(branch?.address || 'Accounts Department', 18, startY + 17);
   doc.text(`Email: ${claim.branchCcEmail || branch?.email || 'accounts@hareandtortoise.co.uk'}`, 18, startY + 22);
 
   doc.setTextColor(...darkTextColor);

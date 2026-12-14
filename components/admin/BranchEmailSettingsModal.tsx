@@ -273,7 +273,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
       return;
     }
     const copyAddresses = additionalCc.trim() ? additionalCc.split(',').map(address => address.trim()) : [];
-    const uniqueCopies = new Set(copyAddresses.map(address => address.toLowerCase()).filter(address => address !== copyEmail.toLowerCase()));
+    const uniqueCopies = new Set(copyAddresses.map(address => address.toLowerCase()).filter(address => !copyEmail || address !== copyEmail.toLowerCase()));
     if (uniqueCopies.size > 18 || copyAddresses.some(address => !/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(address))) {
       setError('Enter up to 18 valid additional CC email addresses, separated by commas.');
       return;
@@ -341,7 +341,8 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
           <form onSubmit={save} className="space-y-4">
             <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">
               <p className="break-all"><span className="font-semibold text-gray-800">From and replies: </span>{senderEmail || 'Branch email is missing'}</p>
-              <p className="mt-1 break-all"><span className="font-semibold text-gray-800">Order copy (CC): </span>{copyEmail}</p>
+              <p className="mt-1 break-all"><span className="font-semibold text-gray-800">Office copy (CC): </span>{copyEmail || 'None set'}</p>
+              <p className="mt-1 text-xs text-gray-500">The office copy is the same for every branch. The workspace owner changes it in Settings › System › Service status.</p>
               <p className="mt-2 text-xs">To change this mailbox address, save the new Branch Email in Branch Details first, then update its password here.</p>
             </div>
             <fieldset disabled={isSaving} className="min-w-0 space-y-4">
@@ -364,7 +365,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
               <div>
                 <label htmlFor={`${formId}-cc`} className="mb-1 block text-sm font-semibold text-gray-700">Additional CC addresses</label>
                 <textarea id={`${formId}-cc`} rows={2} value={additionalCc} onChange={event => setAdditionalCc(event.target.value)} maxLength={4600} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${formId}-cc-help`} placeholder="person@example.com, team@example.com" className={`${inputClass} resize-y`} />
-                <p id={`${formId}-cc-help`} className="mt-1 text-xs text-gray-500">Optional: add up to 18 email addresses, separated by commas. Order emails always copy {copyEmail}. Leave this box blank to remove additional copies.</p>
+                <p id={`${formId}-cc-help`} className="mt-1 text-xs text-gray-500">Optional: add up to 18 email addresses, separated by commas. {copyEmail ? `Order emails always copy ${copyEmail} as well. ` : ''}Leave this box blank to remove additional copies.</p>
               </div>
               <div>
                 <label htmlFor={`${formId}-password`} className="mb-1 block text-sm font-semibold text-gray-700">{saved?.hasPassword ? 'Replace mailbox password' : 'Mailbox password'}</label>

@@ -60,8 +60,8 @@ export const resolveEffectiveBranch = (order: OrderRecord, branch?: Partial<Bran
     address: branch?.address || '',
     contactPerson: branch?.contactPerson || order.orderedByNameSnapshot || branch?.name || order.branchNameSnapshot || 'Branch Staff',
     contactPhone: branch?.contactPhone || 'N/A',
-    email: branch?.email || branch?.contactEmail || order.emailTo || 'N/A',
-    contactEmail: branch?.contactEmail || branch?.email || order.emailTo || 'N/A',
+    email: branch?.email || order.emailTo || 'N/A',
+    contactEmail: branch?.email || order.emailTo || 'N/A',
   };
 };
 
@@ -256,7 +256,7 @@ export const generateOrderEmailContent = (
           For any queries regarding this order, please contact the issuing branch directly using the details above.
         </p>
         <p style="margin: 0;">
-          Please note: Do not send correspondence to info@hareandtortoise.co.uk as this is a generic system email.
+          Please send any reply to the issuing branch only. Other copied addresses are for our records.
         </p>
       </div>
     </div>
@@ -494,7 +494,7 @@ export const generateOrderPDF = async (
   doc.setFontSize(8);
   doc.setTextColor(82,105,91);
   doc.text("For any queries regarding this order, please contact the issuing branch directly using the details above.", 14, y);
-  doc.text("Please note: Do not send correspondence to info@hareandtortoise.co.uk as this is a generic system email.", 14, y + 4);
+  doc.text("Please send any reply to the issuing branch only. Other copied addresses are for our records.", 14, y + 4);
 
   // Return base64 string
   const dataUri = doc.output('datauristring');
@@ -544,7 +544,7 @@ export const generateCreditNoteEmailContent = (
               <div><strong>Claim Ref:</strong> <span style="font-family: monospace; font-weight: bold; color: #991b1b;">${escapeHtml(claim.cnRef)}</span></div>
               <div><strong>Original Order #:</strong> ${escapeHtml(orderReference(order.id))}</div>
               <div><strong>Branch:</strong> ${escapeHtml(branch.name)} (${escapeHtml(branch.code)})</div>
-              <div><strong>Contact Email:</strong> ${escapeHtml(branch.contactEmail || branch.email || 'N/A')}</div>
+              <div><strong>Contact Email:</strong> ${escapeHtml(branch.email || 'N/A')}</div>
             </td>
             <td style="width: 50%; vertical-align: top;">
               <div><strong>Claim Date:</strong> ${escapeHtml(formatShortUkDate(claim.claimDate))}</div>

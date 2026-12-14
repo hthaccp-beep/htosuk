@@ -45,7 +45,6 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
           email: b.email || '',
           contactPerson: b.contactPerson || '',
           contactPhone: b.contactPhone || '',
-          contactEmail: b.contactEmail || '',
           displayOrder: b.displayOrder,
           active: b.active,
           actsAsSupplier: b.actsAsSupplier
@@ -87,7 +86,6 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                           email: row.email || '',
                           contactPerson: row.contactPerson || '',
                           contactPhone: row.contactPhone || '',
-                          contactEmail: row.contactEmail || '',
                           displayOrder: parseInt(row.displayOrder) || (branches.length + addedCount + 1000),
                           active: String(row.active).toLowerCase() !== 'false',
                           actsAsSupplier: String(row.actsAsSupplier).toLowerCase() === 'true'
@@ -251,8 +249,7 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Manager/Contact</label><input aria-label="Manager/Contact" type="text" value={editingBranch.contactPerson || ''} onChange={e => setEditingBranch({...editingBranch, contactPerson: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Phone</label><input aria-label="Phone" type="text" value={editingBranch.contactPhone || ''} onChange={e => setEditingBranch({...editingBranch, contactPhone: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  </div>
-                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch email</label><input aria-label="Branch email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
-                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Contact Email (Internal)</label><input aria-label="Contact Email (Internal)" type="email" value={editingBranch.contactEmail || ''} onChange={e => setEditingBranch({...editingBranch, contactEmail: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                 <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch email</label><input aria-label="Branch email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /><p className="text-xs text-gray-500 mt-1">The branch’s own mailbox. Orders are sent from it, supplier replies and delivery notes come to it, and it is printed on every order.</p></div>
                  
                  <BranchDays branch={editingBranch} onChange={setEditingBranch} />
 

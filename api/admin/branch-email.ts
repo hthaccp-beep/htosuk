@@ -8,6 +8,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import {activeProfile,verifySession} from '../../server/verified-identity.ts';
+import {OFFICE_COPY_DOC,officeCopyFrom} from '../../shared/office-copy.ts';
 
 export const BRANCH_EMAIL_COLLECTION = '_branch_email_settings';
 export const MANDATORY_EMAIL_CC = 'info@hareandtortoise.co.uk';
@@ -22,6 +23,8 @@ export type BranchEmailAccount = {
   pass: string;
   cc: string[];
   accountsCc?: string[];
+  /** The owner's office copy address, attached when the mailbox is loaded for sending ('' = none). */
+  officeCc?: string;
 };
 export type StoredBranchEmailSettings = {
   host: string;
@@ -52,6 +55,8 @@ export interface BranchEmailSettingsDependencies {
   getBranch(branchId: string): Promise<Document | undefined>;
   getSettings(branchId: string): Promise<unknown>;
   saveSettings(branchId: string, settings: StoredBranchEmailSettings): Promise<void>;
+  /** The office copy address in force; left out in tests = the original address. */
+  getOfficeCopy?(): Promise<string>;
   env: Record<string, string | undefined>;
   now?: () => Date;
 }
@@ -269,6 +274,7 @@ export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDepend
       }
       const key = deps.env.EMAIL_SETTINGS_ENCRYPTION_KEY;
       encryptionKey(key);
+      const officeCopy = async () => deps.getOfficeCopy ? deps.getOfficeCopy() : MANDATORY_EMAIL_CC;
       const stored = await deps.getSettings(branchId);
       let metadata: ReturnType<typeof readMetadata> | undefined;
       let existing: BranchEmailAccount | undefined;
@@ -278,7 +284,7 @@ export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDepend
       }
       if (req.method === 'GET') {
         const settings = metadata ? { ...metadata, hasPassword: !!existing } : null;
-        return res.status(200).json({ settings, senderEmail, cc: MANDATORY_EMAIL_CC });
+        return res.status(200).json({ settings, senderEmail, cc: await officeCopy() });
       }
       const fields = smtpFields(body!);
       if (fields.user.toLowerCase() !== senderEmail.toLowerCase()) return fail(400, 'The email username must exactly match this branch’s saved email address.');
@@ -296,7 +302,7 @@ export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDepend
       await deps.saveSettings(branchId, {
         ...fields, cc, ...(accountsCc ? {accountsCc} : {}), passwordEncrypted, updatedBy: uid, updatedAt: (deps.now || (() => new Date()))().toISOString(),
       });
-      return res.status(200).json({ success: true, settings: { ...fields, cc, ...(accountsCc ? {accountsCc} : {}), hasPassword: true }, senderEmail, cc: MANDATORY_EMAIL_CC });
+      return res.status(200).json({ success: true, settings: { ...fields, cc, ...(accountsCc ? {accountsCc} : {}), hasPassword: true }, senderEmail, cc: await officeCopy() });
     } catch (error) {
       if (error instanceof BranchEmailSettingsError) return res.status(error.status).json({ error: error.message });
       return res.status(503).json({ error: databaseErrorMessage(error,'Branch email settings could not be processed. Please try again.'), ...(isDatabaseQuotaError(error)?{code:'DATABASE_QUOTA_EXCEEDED'}:{}) });
@@ -320,7 +326,16 @@ export async function getBranchEmailAccount(branchId: string): Promise<BranchEma
     throw new BranchEmailSettingsError(503, UNAVAILABLE);
   }
   readBranchEmailAccount(undefined, branchId, key); // Fail before database access if the server key is unavailable.
-  return readBranchEmailAccount(await getSettings(branchId), branchId, key);
+  const [settings, officeCc] = await Promise.all([getSettings(branchId), getOfficeCopy()]);
+  const account = readBranchEmailAccount(settings, branchId, key);
+  // Every email that uses this mailbox copies the office address the owner saved in Settings.
+  return account ? {...account, officeCc} : account;
+}
+
+/** The office copy address in force ('' = none). */
+export async function getOfficeCopy(): Promise<string> {
+  const snapshot = await getAdmin().db.collection('settings').doc(OFFICE_COPY_DOC).get();
+  return officeCopyFrom(snapshot.exists ? snapshot.data() : undefined);
 }
 
 const handler = createBranchEmailSettingsHandler({
@@ -331,6 +346,7 @@ const handler = createBranchEmailSettingsHandler({
     return snapshot.exists?snapshot.data():undefined;
   },
   getSettings,
+  getOfficeCopy: () => getOfficeCopy(),
   saveSettings: async (branchId, settings) => {
     await getAdmin().db.collection(BRANCH_EMAIL_COLLECTION).doc(branchId).set(settings);
   },
