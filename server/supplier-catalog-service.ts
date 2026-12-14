@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {parseSupplierCatalogCSV, planSupplierCatalogImport} from '../utils/supplierCatalogImport.ts';
 import {planProductChanges} from './product-workbench-service.ts';
 import {applyOwnerProductPrices} from './owner-product-prices.ts';
-import {canSetPricesDirectly} from '../shared/new-product-pricing.ts';
+import {canSetPricesDirectly,withPriceTick,SET_PRICES_DIRECTLY} from '../shared/new-product-pricing.ts';
 import {productFingerprint} from '../shared/product-workbench.ts';
 import {restoreFingerprint} from './configuration-restore-service.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -16,6 +16,7 @@ import {resolveCatalogueConflicts,validateCatalogueChoices} from '../shared/cata
 import {prepareCatalogueReplacement,validateReplacementRows} from '../shared/catalogue-replacement.ts';
 
 export function prepareSupplierCatalog(user:any, roles:any, body:any, products:any[], categories:any[], branches:any[]) {
+ user=withPriceTick(user,checkUserActionPermission(user,SET_PRICES_DIRECTLY as any,roles));
  if(!checkUserActionPermission(user,'manage_products',roles)||!hasSupplierScope(user,body.supplierId))throw new Error('You cannot import products for this supplier.');
  const replacement=body.mode==='replace-catalogue';
  if(replacement&&(user.role!=='CREATOR'||body.removeMissing!==true))throw new Error('Only the workspace owner can replace a complete supplier catalogue.');
@@ -69,7 +70,7 @@ export async function supplierCatalogImport(db:any,uid:string,body:any) {
  return db.runTransaction(async(tx:any)=>{
   // Authorise before reading catalogue data. Recheck on every transaction retry.
   const [profile,roleDoc]=await Promise.all([tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
-  const user={...profile.data(),id:uid},roles=roleDoc.data()?.map;
+  const roles=roleDoc.data()?.map,user=withPriceTick({...profile.data(),id:uid},checkUserActionPermission({...profile.data(),id:uid} as any,SET_PRICES_DIRECTLY as any,roles));
   if(!checkUserActionPermission(user,'manage_products',roles)||!hasSupplierScope(user,body.supplierId))throw new Error('You cannot import products for this supplier.');
   if(!checkUserActionPermission(user,'view_prices',roles))throw new Error('Price access is required for catalogue imports.');
   if(body.mode==='replace-catalogue'&&user.role!=='CREATOR')throw new Error('Only the workspace owner can replace a complete supplier catalogue.');

@@ -108,6 +108,7 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   { id: 'review_invoices', label: 'Accounts invoice review', description: 'Show invoice checks, claims, credit notes and approval controls. Requires View Prices. Leave off for upload-only staff.', group: 'Operations' },
   { id: 'view_price_changes', label: 'View Price Changes', description: 'View detected price discrepancies and review queues', group: 'Operations' },
   { id: 'approve_price_changes', label: 'Approve Price Changes', description: 'Approve new prices and update official catalog prices', group: 'Administration' },
+  { id: 'set_prices_directly', label: 'Set prices without approval', description: 'Their own price changes on existing products apply straight away (Bulk edit, one product, imported files) and they can remove a price. Without this tick, prices wait in Price approvals. The owner and GM always have it.', group: 'Administration' },
   { id: 'reject_price_changes', label: 'Reject Price Changes', description: 'Reject proposed price changes with reasons', group: 'Administration' },
   { id: 'manage_new_items', label: 'Manage New Items', description: 'Add or link unrecognised invoice products to catalog', group: 'Administration' },
   { id: 'manage_price_monitoring', label: 'Accounts settings', description: 'Open Settings › Accounts: Accounts email for claims and invoice check rules', group: 'System' },

@@ -5,7 +5,7 @@ import {parseStrictPrice} from './price-change-service.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {hasSupplierScope} from '../shared/order-scope.ts';
 import {applyOwnerProductPrices} from './owner-product-prices.ts';
-import {canSetPricesDirectly} from '../shared/new-product-pricing.ts';
+import {canSetPricesDirectly,withPriceTick,SET_PRICES_DIRECTLY} from '../shared/new-product-pricing.ts';
 import {FieldValue} from 'firebase-admin/firestore';
 
 // Retire catalogue entries; historical order snapshots and permanent IDs are retained.
@@ -41,6 +41,7 @@ export async function removeSelectedProducts(db:any,uid:string,body:any){
 }
 
 export function planProductChanges(user:any,roles:any,body:any,products:Product[],categories:Category[],branchIds:string[],policy:{keepExistingDuplicateCodes?:boolean}={}){
+ user=withPriceTick(user,checkUserActionPermission(user,SET_PRICES_DIRECTLY as any,roles));
  if(!checkUserActionPermission(user,'manage_products',roles)||!hasSupplierScope(user,body.supplierId))throw new Error('You cannot edit this supplier’s products.');
  if(!Array.isArray(body.rows)||!body.rows.length||body.rows.length>240)throw new Error('Review 1–240 products per save.');
  if(new Set(body.rows.map((r:any)=>r.id)).size!==body.rows.length)throw new Error('A product is selected more than once.');
@@ -76,7 +77,7 @@ export function planProductChanges(user:any,roles:any,body:any,products:Product[
   // A cleared cell arrives as null and removes that price. Leaving the field
   // out keeps the current price. Only the owner or GM can remove a price.
   const clearCase=row.values.casePrice===null&&old.casePrice!=null,clearPack=row.values.packPrice===null&&old.packPrice!=null;
-  if((clearCase||clearPack)&&!canSetPricesDirectly(user))throw new Error(`Only the owner or GM can remove a price (${old.name}). Type the new price instead.`);
+  if((clearCase||clearPack)&&!canSetPricesDirectly(user))throw new Error(`You need the “Set prices without approval” tick to remove a price (${old.name}). Type the new price instead.`);
   if(clearCase||clearPack||(casePrice!==undefined&&casePrice!==old.casePrice)||(packPrice!==undefined&&packPrice!==old.packPrice)){
    const notice:any={id:`pcn_${body.requestId}_${old.id}`,productId:old.id,productName:changes.name||old.name,itemCode:changes.itemCode??old.itemCode??'',supplierId:old.supplierId,supplierName:body.supplierName||old.supplierId,invoiceNumber:body.reference||'Reviewed product update',invoiceDate:now.slice(0,10),detectedDate:now,effectiveDate:now.slice(0,10),status:'PENDING',uploadedByUserId:user.id,uploadedByUserName:user.displayName||user.id};
    if(old.casePrice!==undefined)notice.oldCasePrice=old.casePrice;
@@ -111,7 +112,7 @@ export async function saveProductWorkbench(db:any,uid:string,body:any){
  return db.runTransaction(async(tx:any)=>{
   const [profile,roles]=await Promise.all([
    tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
-  const user={...profile.data(),id:uid};
+  const user=withPriceTick({...profile.data(),id:uid},checkUserActionPermission({...profile.data(),id:uid} as any,SET_PRICES_DIRECTLY as any,roles.data()?.map));
   if(!checkUserActionPermission(user,'view_prices',roles.data()?.map)||!checkUserActionPermission(user,'manage_products',roles.data()?.map)||!hasSupplierScope(user,body.supplierId))throw new Error('Product editing is not available to your account.');
   const receipt=await tx.get(db.collection('_product_operations').doc(body.requestId));
   if(receipt.exists){if(receipt.data().userId!==uid||receipt.data().supplierId!==body.supplierId||receipt.data().payloadHash!==payloadHash)throw new Error('This save reference was already used for different changes. Reload and save again.');return receipt.data().result;}

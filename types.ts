@@ -568,6 +568,7 @@ export type Permission =
   | 'scan_invoices'
   | 'view_price_changes'
   | 'approve_price_changes'
+  | 'set_prices_directly'
   | 'reject_price_changes'
   | 'manage_new_items'
   | 'view_price_history'

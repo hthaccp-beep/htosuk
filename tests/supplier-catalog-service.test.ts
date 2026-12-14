@@ -567,6 +567,14 @@ test('a cleared unit price (null) is removed for owner and GM; a missing field s
 test('a product editor without direct prices cannot remove a price',async()=>{
  const f=fixture(),product={...f.data.get('products/p'),id:'p'},before=structuredClone(f.data);
  f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices'],supplierIds:['s']});
- await assert.rejects(saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'clear3',rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:null}}]}),/Only the owner or GM can remove a price/);
+ await assert.rejects(saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'clear3',rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:null}}]}),/Set prices without approval/);
  assert.deepEqual(f.data.get('products/p'),before.get('products/p'));
+});
+
+test('a product editor with the Set prices without approval tick removes a price directly',async()=>{
+ const f=fixture(),product={...f.data.get('products/p'),id:'p'};
+ f.data.set('users/owner',{active:true,role:'CUSTOM',permissionMode:'CUSTOM',customPermissions:['manage_products','view_prices','set_prices_directly'],supplierIds:['s']});
+ const result=await saveProductWorkbench(f.db,'owner',{supplierId:'s',requestId:'clear4',rows:[{id:'p',expected:productFingerprint(product),values:{packPrice:null}}]});
+ assert.equal(result.immediatePrices,true);
+ assert.equal(f.data.get('products/p').packPrice,undefined);
 });
