@@ -299,6 +299,7 @@ const words:Record<string,string>={
   "Probe used":"使用的探针",
   "Not recorded":"未记录",
   "No probes registered at this branch yet.":"这个分店还没有登记探针。",
+  "A manager adds them in HACCP setup › Equipment (type: Probe thermometer). You can still save the check without one.":"经理可在 HACCP 设置 › 设备 中添加（类型：探针温度计）。没有探针也可以保存检查。",
   "Chilled and frozen items are listed and ticked: probe each one and type the reading. For an item marked \"Storage not set yet\", choose Chilled, Frozen or No probe needed. Your choice is kept for the next delivery.":"冷藏和冷冻商品已列出并勾选：请逐一测温并输入读数。标有“尚未设置存放方式”的商品，请选冷藏、冷冻或无需测温。你的选择会保留到下次送货。",
   "Storage":"存放方式",
   "Item name":"商品名称",

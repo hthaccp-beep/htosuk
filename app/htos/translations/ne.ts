@@ -299,6 +299,7 @@ const words:Record<string,string>={
   "Probe used":"प्रयोग गरिएको प्रोब",
   "Not recorded":"लेखिएको छैन",
   "No probes registered at this branch yet.":"यो शाखामा अहिलेसम्म कुनै प्रोब दर्ता छैन।",
+  "A manager adds them in HACCP setup › Equipment (type: Probe thermometer). You can still save the check without one.":"म्यानेजरले HACCP सेटअप › उपकरणमा थप्छन् (प्रकार: प्रोब थर्मोमिटर)। प्रोब बिना पनि जाँच सेभ गर्न सकिन्छ।",
   "Chilled and frozen items are listed and ticked: probe each one and type the reading. For an item marked \"Storage not set yet\", choose Chilled, Frozen or No probe needed. Your choice is kept for the next delivery.":"चिसो र जमेका सामानको सूची टिक गरिएको छ: हरेकलाई प्रोब गरेर रिडिङ लेख्नुहोस्। \"भण्डारण अझै राखिएको छैन\" भनिएको सामानका लागि चिसो, जमेको वा प्रोब चाहिँदैन छान्नुहोस्। तपाईंको छनोट अर्को डेलिभरीका लागि रहन्छ।",
   "Storage":"भण्डारण",
   "Item name":"सामानको नाम",

@@ -128,9 +128,9 @@ dialog.ks-form-page .h-dialog-foot{bottom:0;margin:16px -24px 0;padding:16px 24p
 .lf-warn{display:inline-block;background:#fbe3de;color:#8a2f22;font-weight:700;font-size:13px;border-radius:999px;padding:4px 12px;margin:8px 0 0}
 .lf-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .lf-chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0 10px}
-.lf-chips label{border:1.5px solid #cfd8c5;border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600;color:var(--forest);cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
+.lf-chips label{position:relative;border:1.5px solid #cfd8c5;border-radius:999px;padding:9px 16px;font-size:13px;font-weight:600;color:var(--forest);cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
 .lf-chips label.on{background:var(--forest);color:#fff;border-color:var(--forest)}
-.lf-chips input{position:absolute;opacity:0;width:1px;height:1px}
+.lf-chips input{position:absolute;left:0;top:0;opacity:0;width:1px;height:1px}
 .lf-chips label:focus-within{outline:2px solid var(--green);outline-offset:2px}
 .lf-summary{display:flex;flex-direction:column;gap:2px;background:#eef3e6;border-radius:12px;padding:14px 16px;margin-bottom:14px}
 .lf-summary strong{font-size:16px;color:var(--forest)}.lf-summary span{font-size:14px;color:var(--muted)}
