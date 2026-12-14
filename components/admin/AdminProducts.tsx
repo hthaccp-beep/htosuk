@@ -293,7 +293,6 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
             </div>
 
             {onBulk&&<button onClick={onBulk} className="h-button secondary"><Sliders size={16}/> Bulk edit & files</button>}
-            <a href="#/settings?tab=categories" className="h-button secondary">Categories</a>
             {onReadSupplier&&<button onClick={onReadSupplier} className="h-button secondary"><Upload size={16}/> Read supplier file</button>}
 
             <button disabled={!catalogue.ready} onClick={handleAddNewProduct} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add product</button>

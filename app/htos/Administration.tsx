@@ -44,14 +44,17 @@ const SQUARE_SECTION_ON=import.meta.env.VITE_ENABLE_SQUARE==='true';
 const SQUARE_SECTION={id:'square',label:'Square tills',group:'System',permission:'manage_data' as Permission};
 export function Administration(){
  const store=useAppStore(),[params,setParams]=useSearchParams();
- const allowed=[...adminSections,...(SQUARE_SECTION_ON?[SQUARE_SECTION]:[])].filter(s=>can(store.currentUser,s.permission));
+ // Categories live inside Products (owner, 14 Dec 2026). The separate tab stays only for someone who may edit categories but not products.
+ const productsOpen=can(store.currentUser,'manage_products');
+ const allowed=[...adminSections,...(SQUARE_SECTION_ON?[SQUARE_SECTION]:[])].filter(s=>can(store.currentUser,s.permission)&&!(s.id==='categories'&&productsOpen));
  const requested=params.get('tab')||allowed[0]?.id;
- const tab=requested==='services'?'email':requested==='import'?'system':requested==='prices'?'accounts':requested;
+ const tab=requested==='services'?'email':requested==='import'?'system':requested==='prices'?'accounts':requested==='categories'&&productsOpen?'products':requested;
  const current=allowed.find(s=>s.id===tab);
+ useEffect(()=>{if(params.get('tab')==='categories'&&productsOpen)setParams({tab:'products',view:'categories'},{replace:true});},[params,productsOpen,setParams]);
  useEffect(()=>{if(!params.get('tab')&&allowed[0])setParams({tab:allowed[0].id},{replace:true});},[params,allowed[0]?.id,setParams]);
  const groups=[...new Set(allowed.map(s=>s.group))];
  const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,departments:<Departments/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,accounts:<Accounts/>,email:<EmailSettings/>,square:<SquareSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
- const focusedEditor=tab==='products'&&params.get('view')==='bulk';
+ const focusedEditor=false; // Products, Bulk edit and Categories are one screen now, so the Settings heading stays put.
  return <>{!focusedEditor&&<><Heading eyebrow="WORKSPACE SETTINGS" title="Settings">Manage users, branches, suppliers and your catalogue.</Heading>
  <nav className="h-settings-groups" aria-label="Settings groups">{groups.map(group=><button key={group} aria-current={current?.group===group?'page':undefined} className={current?.group===group?'active':''} onClick={()=>setParams({tab:allowed.find(s=>s.group===group)!.id})}>{group}</button>)}</nav>
  <nav className="h-tabs" aria-label="Administration sections">{allowed.filter(s=>s.group===current?.group).map(s=><button key={s.id} aria-current={s.id===tab?'page':undefined} className={s.id===tab?'active':''} onClick={()=>setParams({tab:s.id})}>{s.label}</button>)}</nav></>}
@@ -117,9 +120,17 @@ function BackupSettings(){
  ] as const).filter(([,permission])=>can(user,permission)).map(([label,,controls,description])=><section className="h-transfer-row" key={label}><div><h3>{label}</h3><p>{description}</p></div>{controls}</section>)}</div></Panel></div>;
 }
 
+type ProductView='individual'|'bulk'|'categories';
+/** One Products screen (owner, 14 Dec 2026): the same three views in the same place, whichever one is open. */
+function ProductViewSwitch({view,categories,disabled,onChange}:{view:ProductView;categories:boolean;disabled?:boolean;onChange:(view:ProductView)=>void}){
+ const views:[ProductView,string,string][]=[['individual','Product list','Find a product, edit one at a time, drag to reorder'],['bulk','Bulk edit & files','Edit many at once, import and export files'],...(categories?[['categories','Categories','The groups products are listed under'] as [ProductView,string,string]]:[])];
+ return <nav className="h-product-views" aria-label="Products views">{views.map(([id,label,hint])=><button key={id} type="button" title={hint} disabled={disabled&&id!==view} aria-current={id===view?'page':undefined} className={id===view?'active':''} onClick={()=>{if(id!==view)onChange(id);}}><strong>{label}</strong><small>{hint}</small></button>)}</nav>;
+}
 function ProductsSection(){
  const [params,setParams]=useSearchParams();
- const mode=params.get('view')==='bulk'?'bulk':'individual';
+ const user=useAppStore(s=>s.currentUser),categoriesOpen=can(user,'manage_categories');
+ const requested=params.get('view');
+ const mode:ProductView=requested==='bulk'?'bulk':requested==='categories'&&categoriesOpen?'categories':'individual';
  // Supplier choices belong to the current task, never a bookmarked URL.
  useEffect(()=>{if(params.has('supplier'))setParams(prev=>{const next=new URLSearchParams(prev);next.delete('supplier');return next;},{replace:true});},[params,setParams]);
  const setMode=(value:string)=>setParams(prev=>{const next=new URLSearchParams(prev);next.set('view',value);next.delete('supplier');return next;});
@@ -127,6 +138,7 @@ function ProductsSection(){
 
  return <div className="h-catalogue-workspace">
   {quotaMessage&&<p className="h-notice error" role="alert">Catalogue loading and saving are paused. Keep this page open to retain your file review and edits. Previously loaded products may be out of date.</p>}
-  {mode==='individual'?<div className="h-admin"><Products onBulk={()=>setMode('bulk')}/></div>:<ProductWorkbench onIndividual={()=>setMode('individual')}/>}
+  {mode==='bulk'?<ProductWorkbench viewSwitch={(guard,disabled)=><ProductViewSwitch view="bulk" categories={categoriesOpen} disabled={disabled} onChange={v=>{if(guard())setMode(v);}}/>}/>
+   :<><ProductViewSwitch view={mode} categories={categoriesOpen} onChange={setMode}/><div className="h-admin">{mode==='categories'?<Categories/>:<Products/>}</div></>}
  </div>;
 }
