@@ -1,3 +1,5 @@
+import {canSetPricesDirectly} from '../../shared/new-product-pricing';
+import {productStorageLabels,PRODUCT_STORAGES} from '../../shared/product-storage';
 import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 import { NEW_PRODUCT_PRICE_PENDING_MESSAGE } from '../../shared/new-product-pricing';
@@ -96,7 +98,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
           casePrice: 0,
           packPrice: 0,
           unitType: 'DUAL',
-          caseUnitName: 'Box',
+          caseUnitName: 'Case',
           packUnitName: 'Unit'
       });
   };
@@ -145,7 +147,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
           return;
         }
         await api('/api/admin/workspace',{action:'product-bulk',requestId:crypto.randomUUID(),supplierId:existing.supplierId,rows:[{id:p.id,expected:productFingerprint(existing),values:p}]});
-        if(p.casePrice!==existing.casePrice||p.packPrice!==existing.packPrice)notify('Details saved. The new price now waits for approval in Settings › Catalogue › Price approvals.','info');
+        if(p.casePrice!==existing.casePrice||p.packPrice!==existing.packPrice)notify(canSetPricesDirectly(useAppStore.getState().currentUser)?'Details and new price saved. New orders use the new price straight away; past orders keep their saved prices.':'Details saved. The new price now waits for approval in Settings › Catalogue › Price approvals. Orders use the old price until it is approved.','info');
       } else {
         const saved = await addProduct(p);
         if (saved?.pendingApproval) notify(NEW_PRODUCT_PRICE_PENDING_MESSAGE,'info');
@@ -215,7 +217,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
     finally{setIsProcessing(false);}
   };
   const handleResequence = async (_catId:string,_items:Product[]) => {
-    if(confirm('Normalise catalogue positions to 1, 2, 3 without changing the current sequence?'))await saveSequence(fullSequence.map(p=>p.id));
+    if(confirm('Renumber the positions as 1, 2, 3? The products stay in the same order; only gaps in the numbering are removed.'))await saveSequence(fullSequence.map(p=>p.id));
   };
 
   const handleSelectAll = (checked: boolean) => {
@@ -291,6 +293,7 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
             </div>
 
             {onBulk&&<button onClick={onBulk} className="h-button secondary"><Sliders size={16}/> Bulk edit & files</button>}
+            <a href="#/settings?tab=categories" className="h-button secondary">Categories</a>
             {onReadSupplier&&<button onClick={onReadSupplier} className="h-button secondary"><Upload size={16}/> Read supplier file</button>}
 
             <button disabled={!catalogue.ready} onClick={handleAddNewProduct} className="bg-brand-600 text-white px-4 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-brand-700 transition-colors flex items-center gap-2 whitespace-nowrap"><Plus size={18} /> Add product</button>
@@ -343,9 +346,9 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                                 onClick={() => handleResequence(cat.id, items)}
                                 disabled={isProcessing}
                                 className="text-[10px] flex items-center gap-1 bg-white border border-gray-200 text-gray-600 px-2 py-1 rounded hover:bg-gray-50 hover:text-gray-900 transition-colors"
-                                title="Normalise positions without rearranging products"
+                                title="Removes gaps in the position numbers. The order of products does not change."
                             >
-                                <RefreshCw size={10} /> Normalise positions
+                                <RefreshCw size={10} /> Renumber 1, 2, 3
                             </button>
                         </div>
                      )}
@@ -478,9 +481,15 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                    <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Pack size</label><input aria-label="Pack size" type="text" value={editingProduct.packSize || ''} onChange={e => setEditingProduct({...editingProduct, packSize: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Box Price (£)</label><input aria-label="Box Price (£)" type="number" step="0.01" value={editingProduct.casePrice} onChange={e => setEditingProduct({...editingProduct, casePrice: parseFloat(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
-                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Pack Price (£)</label><input aria-label="Pack Price (£)" type="number" step="0.01" value={editingProduct.packPrice} onChange={e => setEditingProduct({...editingProduct, packPrice: parseFloat(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Case price (£)</label><input aria-label="Case price (£)" type="number" step="0.01" value={editingProduct.casePrice} onChange={e => setEditingProduct({...editingProduct, casePrice: parseFloat(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Unit price (£)</label><input aria-label="Unit price (£)" type="number" step="0.01" value={editingProduct.packPrice} onChange={e => setEditingProduct({...editingProduct, packPrice: parseFloat(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Storage</label><select aria-label="Storage" value={editingProduct.storage || ''} onChange={e => setEditingProduct({...editingProduct, storage: (e.target.value || undefined) as Product['storage']})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500 bg-white"><option value="">Not set</option>{PRODUCT_STORAGES.map(k => <option key={k} value={k}>{productStorageLabels[k]}</option>)}</select><p className="text-xs text-gray-500 mt-1">Chilled and frozen items get a delivery temperature check.</p></div>
+                   <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">VAT</label><select aria-label="VAT" value={editingProduct.vatRate == null ? '' : String(editingProduct.vatRate)} onChange={e => setEditingProduct({...editingProduct, vatRate: e.target.value === '' ? undefined : Number(e.target.value)})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500 bg-white"><option value="">Not set</option><option value="0">0% (zero rated)</option><option value="0.05">5%</option><option value="0.2">20%</option></select></div>
+                </div>
+                {(() => { const before = products.find(x => x.id === editingProduct.id); const changed = !!before && (before.casePrice !== editingProduct.casePrice || before.packPrice !== editingProduct.packPrice); return changed && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{canSetPricesDirectly(currentUser) ? 'You changed a price. When you save, new orders use the new price straight away. Past orders keep their saved prices.' : 'You changed a price. When you save, the new price goes to Price approvals and orders keep the old price until it is approved.'}</p>; })()}
+                <p className="text-xs text-gray-500">The specification sheet and stock levels are edited in Bulk edit &amp; files.</p>
 
                 <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-4">
                    <div>
@@ -492,9 +501,9 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                        onChange={e => setEditingProduct({...editingProduct, unitType: e.target.value as any})}
                        className="w-full border border-gray-300 rounded-xl p-3 text-sm bg-white font-medium outline-none focus:ring-2 focus:ring-brand-500"
                      >
-                       <option value="DUAL">Dual Units (Box & Single Unit)</option>
-                       <option value="CASE_ONLY">Single Unit Only (Box / Outer Case Only)</option>
-                       <option value="PACK_ONLY">Single Unit Only (Pack / Individual Unit Only)</option>
+                       <option value="DUAL">Case and unit (staff can order either)</option>
+                       <option value="CASE_ONLY">Case only</option>
+                       <option value="PACK_ONLY">Unit only</option>
                      </select>
                      <p className="text-[11px] text-gray-500 mt-1">
                        Controls whether users order in boxes, single units, or both.
@@ -504,11 +513,11 @@ export const AdminProducts: React.FC<{onBulk?:()=>void;onReadSupplier?:()=>void}
                    <div className="grid grid-cols-2 gap-4">
                      <div>
                        <label className="text-xs font-bold text-gray-600 uppercase mb-1 block">
-                         Box unit label
+                         Case label
                        </label>
-                       <input aria-label="Box unit label"
+                       <input aria-label="Case label"
                          type="text"
-                         placeholder="Box (or Case, Tub, Crate)"
+                         placeholder="Case (or Box, Tub, Crate)"
                          value={editingProduct.caseUnitName || ''}
                          onChange={e => setEditingProduct({...editingProduct, caseUnitName: e.target.value})}
                          className="w-full border border-gray-300 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-brand-500"
