@@ -119,7 +119,8 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
           </div>
           <label>Send orders by<select aria-label="Preferred method" value={supplier.preferredMethod || 'EMAIL'} onChange={e => change({preferredMethod: e.target.value as Supplier['preferredMethod']})}><option value="EMAIL">Email only</option><option value="WHATSAPP">WhatsApp only</option><option value="BOTH">Email and WhatsApp</option></select></label>
           {(supplier.preferredMethod === 'WHATSAPP' || supplier.preferredMethod === 'BOTH') && <label>WhatsApp number<input aria-label="WhatsApp Number (Required)" type="tel" required value={supplier.mobileNumber || ''} onChange={e => change({mobileNumber: e.target.value})}/><small>Required for WhatsApp orders.</small></label>}
-          <label className="supplier-wide">Supplier type<select aria-label="Internal supplying branch" value={supplier.linkedBranchId || ''} onChange={e => change({linkedBranchId: e.target.value})}><option value="">External supplier</option>{branches.filter(b => b.actsAsSupplier).map(b => <option key={b.id} value={b.id}>Internal — {b.name}</option>)}</select></label>
+          {(() => { const linked = branches.find(b => b.id === supplier.linkedBranchId); return <div className="supplier-wide supplier-type-note" role="note" aria-label="Supplier type"><strong>Supplier type: {supplier.linkedBranchId ? `Internal${linked ? ` (${linked.name})` : ''}` : 'External supplier'}</strong>
+            <small>{supplier.linkedBranchId ? 'HTOS made this supplier because the branch has “Acts as Supplier” ticked. To stop it, untick that box on the branch under Settings › Branches.' : 'To let one branch supply the others, tick “Acts as Supplier” on that branch under Settings › Branches. HTOS then adds its supplier here for you.'}</small></div>; })()}
         </div>
       </section>
       <section id="supplier-section-branches" data-supplier-section="branches" hidden={section !== 'branches'}>
@@ -160,11 +161,10 @@ export function SupplierDetailsFields({supplier, branches, onChange, disabled}: 
                     change({deliveryRules: rules});
                   }}/>{label}</label>)}</div><small>No days ticked means no weekday restriction.</small></fieldset>
                   <div className="supplier-delivery-times">
-                    <label className="supplier-slot-mode">Delivery times<select aria-label={`Delivery times for ${branch.name}`} value={branchSlotMode(supplier, branch.id)} onChange={e => change(setBranchSlotMode(supplier, branch.id, e.target.value as BranchSlotMode))}>
-                      <option value="default">Use the supplier's times (AM and PM)</option>
-                      <option value="off">AM only (no PM delivery here)</option>
-                      <option value="own">Different times for this branch</option>
-                    </select></label>
+                    {(() => { const mode = branchSlotMode(supplier, branch.id); const pmOn = !!supplier.deliverySlots?.default?.PM?.enabled; return <div className="supplier-slot-mode">
+                      <small>{mode === 'own' ? 'This branch has its own delivery times.' : !pmOn ? 'Uses the supplier’s delivery times.' : mode === 'off' ? 'AM delivery only. PM is unticked for this branch under Ordering › Branches that use PM delivery.' : 'Uses the supplier’s AM and PM times. To stop PM here, untick this branch under Ordering › Branches that use PM delivery.'}</small>
+                      <label className="supplier-check"><input type="checkbox" aria-label={`Different delivery times for ${branch.name}`} checked={mode === 'own'} onChange={e => change(setBranchSlotMode(supplier, branch.id, e.target.checked ? 'own' : 'default'))}/>Different times for this branch</label>
+                    </div>; })()}
                     {branchSlotMode(supplier, branch.id) === 'own' && <DeliveryTimes label={` for ${branch.name}`} value={branchSlots!} onChange={value => change({deliverySlots: {...supplier.deliverySlots, [branch.id]: value}})}/>}
                     <p className="supplier-reads-as"><b>HTOS uses:</b> {describeDeliveryRules(supplier as Supplier, branch.id)}</p>
                   </div>

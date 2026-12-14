@@ -19,7 +19,9 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
   const { branches, currentUser, addBranch, updateBranch, deleteBranch } = useAppStore();
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [emailBranchId, setEmailBranchId] = useState<string | null>(null);
-  const closeEmailSettings = useCallback(() => setEmailBranchId(null), []);
+  const [editTab, setEditTab] = useState<'details' | 'days'>('details');
+  const [emailChanged, setEmailChanged] = useState(false);
+  const closeEmailSettings = useCallback(() => {setEmailBranchId(null);setEmailChanged(false);}, []);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<() => void>(() => {});
 
@@ -156,10 +158,14 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
       const badDay=(value.openingHours||[]).findIndex(h=>!h.closed&&h.open&&h.close&&h.close<=h.open);
       if(badDay>=0) throw new Error(`${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][badDay]}: the closing time must be after the opening time.`);
       if(branches.some(b=>b.id!==value.id&&b.code?.trim().toLowerCase()===value.code.trim().toLowerCase()))throw new Error('This branch code is already in use.');
-      await (branches.some(r=>r.id===value.id)?updateBranch:addBranch)(value);
-      setEditingBranch(null);
-      useAppStore.getState().showToast('success','Saved successfully.');
-    } catch(error:any) {useAppStore.getState().showToast('error',error.message||'Could not save. Please retry.');}
+      const before=branches.find(r=>r.id===value.id);
+      // A new Branch Email needs the mailbox saved again, or this branch can no longer send orders (owner, 14 Dec 2026).
+      const mailboxNext=!!before&&canManageEmail&&!!value.email?.trim()&&(before.email||'').trim().toLowerCase()!==value.email.trim().toLowerCase();
+      await (before?updateBranch:addBranch)(value);
+      setEditingBranch(null);setEditTab('details');
+      useAppStore.getState().showToast('success',mailboxNext?'Saved. Now enter the mailbox password for the new Branch Email.':'Saved successfully.');
+      if(mailboxNext){setEmailChanged(true);setEmailBranchId(value.id);}
+    } catch(error:any) {if(/name and code|code is already/.test(error.message||''))setEditTab('details');else if(/closing time/.test(error.message||''))setEditTab('days');useAppStore.getState().showToast('error',error.message||'Could not save. Please retry.');}
     finally {setIsProcessing(false);}
   };
 
@@ -168,7 +174,7 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
     setConfirmOpen(true);
   };
 
-  const editorClose = useEditorClose(editingBranch, isProcessing, () => {setEditingBranch(null);});
+  const editorClose = useEditorClose(editingBranch, isProcessing, () => {setEditingBranch(null);setEditTab('details');});
   if (transferOnly) return <div className="h-transfer-actions"><input aria-label="Import branches CSV file" type="file" ref={fileInputRef} onChange={processCSVImport} accept=".csv" hidden/><button className="h-button secondary" disabled={isProcessing} onClick={handleExportCSV}>Export branches CSV</button><button className="h-button secondary" disabled={isProcessing} onClick={()=>fileInputRef.current?.click()}>Import branches CSV</button>{isProcessing&&<span role="status">Importing branches…</span>}</div>;
 
   return (
@@ -232,14 +238,22 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
        </div>
 
        <ConfirmModal isOpen={confirmOpen} onClose={() => setConfirmOpen(false)} onConfirm={async()=>{await confirmAction();}} closeOnConfirm={false} title="Delete branch" message="Are you sure? This will affect history." />
-       {canManageEmail && emailBranch && <BranchEmailSettingsModal key={emailBranch.id} branch={emailBranch} onClose={closeEmailSettings} />}
+       {canManageEmail && emailBranch && <BranchEmailSettingsModal key={emailBranch.id} branch={emailBranch} emailChanged={emailChanged} onClose={closeEmailSettings} />}
 
        {editorClose.confirmation}
        <Modal isOpen={!!editingBranch} onClose={editorClose.requestClose} className="max-w-lg p-6">
           {editingBranch && (
             <>
-              <h3 className="font-bold text-xl mb-6 text-gray-900">Branch details</h3>
-              <form onSubmit={handleBranchSave} className="space-y-5">
+              <h3 className="font-bold text-xl mb-4 text-gray-900">{branches.some(b => b.id === editingBranch.id) ? editingBranch.name || 'Branch' : 'New branch'}</h3>
+              {(() => { const original = branches.find(b => b.id === editingBranch.id); const dirty = !original || JSON.stringify(original) !== JSON.stringify(editingBranch); const tabClass = (on: boolean) => `px-3 py-2 text-sm font-bold border-b-2 -mb-px ${on ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`;
+                return <><div role="tablist" aria-label="Branch settings" className="flex gap-1 border-b border-gray-200 mb-1">
+                  <button type="button" role="tab" aria-selected={editTab === 'details'} className={tabClass(editTab === 'details')} onClick={() => setEditTab('details')}>Details</button>
+                  <button type="button" role="tab" aria-selected={editTab === 'days'} className={tabClass(editTab === 'days')} onClick={() => setEditTab('days')}>Days &amp; departments</button>
+                  {canManageEmail && <button type="button" role="tab" aria-selected={false} disabled={dirty} className={`${tabClass(false)} disabled:opacity-50`} onClick={() => { setEditingBranch(null); setEditTab('details'); setEmailBranchId(editingBranch.id); }}>Email</button>}
+                </div>
+                {canManageEmail && dirty && <p className="text-xs text-gray-500 mb-4">Save this branch first to open its Email settings.</p>}</>; })()}
+              <form onSubmit={handleBranchSave} noValidate className="space-y-5 mt-4">
+               <div className={editTab === 'details' ? 'space-y-5' : 'hidden'}>
                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Name</label><input aria-label="Name" type="text" required value={editingBranch.name} onChange={e => setEditingBranch({...editingBranch, name: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Code</label><input aria-label="Code" type="text" required value={editingBranch.code} onChange={e => setEditingBranch({...editingBranch, code: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
@@ -250,16 +264,18 @@ export const AdminBranches: React.FC<{transferOnly?: boolean}> = ({transferOnly=
                     <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Phone</label><input aria-label="Phone" type="text" value={editingBranch.contactPhone || ''} onChange={e => setEditingBranch({...editingBranch, contactPhone: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /></div>
                  </div>
                  <div><label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Branch email</label><input aria-label="Branch email" type="email" value={editingBranch.email || ''} onChange={e => setEditingBranch({...editingBranch, email: e.target.value})} className="w-full border border-gray-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-brand-500" /><p className="text-xs text-gray-500 mt-1">The branch’s own mailbox. Orders are sent from it, supplier replies and delivery notes come to it, and it is printed on every order.</p></div>
-                 
-                 <BranchDays branch={editingBranch} onChange={setEditingBranch} />
+                 {(() => { const original = branches.find(b => b.id === editingBranch.id); return original && canManageEmail && (original.email || '').trim().toLowerCase() !== (editingBranch.email || '').trim().toLowerCase() && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">You changed the Branch Email. After you press Save, the Email settings window opens so you can enter the password for the new mailbox. Until that is saved, this branch cannot send orders.</p>; })()}
 
                  <div className="bg-purple-50 p-4 rounded-xl border border-purple-100 flex items-start gap-3">
                     <input type="checkbox" id="actsAsSupplier" checked={editingBranch.actsAsSupplier || false} onChange={e => setEditingBranch({...editingBranch, actsAsSupplier: e.target.checked})} className="w-5 h-5 mt-0.5 text-purple-600 rounded focus:ring-purple-500" />
                     <div>
                        <label htmlFor="actsAsSupplier" className="font-bold text-sm text-purple-900 block mb-1">Acts as Supplier</label>
-                       <p className="text-xs text-purple-700 leading-tight">If checked, this branch can receive orders from other branches (e.g. Central Kitchen).</p>
+                       <p className="text-xs text-purple-700 leading-tight">Tick if other branches order from this branch (for example a central kitchen). HTOS then adds a supplier with this branch’s name under Settings › Suppliers for you. This is the only place to set it.</p>
                     </div>
                  </div>
+
+               </div>
+               <div className={editTab === 'days' ? '' : 'hidden'}><BranchDays branch={editingBranch} onChange={setEditingBranch} /></div>
 
                  <div className="flex justify-end gap-3 mt-6"><button type="button" onClick={editorClose.requestClose} className="px-5 py-2.5 text-gray-600 font-bold hover:bg-gray-100 rounded-xl transition-colors text-sm">Cancel</button><button type="submit" className="px-5 py-2.5 bg-brand-600 text-white text-sm font-bold rounded-xl shadow-md hover:bg-brand-700 transition-colors">Save</button></div>
               </form>

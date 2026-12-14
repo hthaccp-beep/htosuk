@@ -24,7 +24,8 @@ import {reserveEmailSend} from '../../server/email-rate-limit.ts';
 import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
 import {supplierCaseAction} from '../../server/supplier-case-service.ts';
 import {databaseErrorMessage,isDatabaseQuotaError} from '../../shared/database-errors.ts';
-import {orderEmailRouting} from '../../server/email-service.ts';
+import {orderEmailRouting,branchSmtpConfig} from '../../server/email-service.ts';
+import {branchTestEmail,testEmailFailure} from '../../server/branch-email-test.ts';
 import {getBranchEmailAccount,getOfficeCopy,getEmailCopies,normalizeBranchEmailCc,BRANCH_EMAIL_COLLECTION,assertBranchEmailId} from './branch-email.ts';
 import {OFFICE_COPY_DOC,parseOfficeCopy,parseAccountsEmail,accountsReadyRows} from '../../shared/office-copy.ts';
 import {checkUserActionPermission} from '../../server/order-authorization.ts';
@@ -195,6 +196,24 @@ async function handle(req:VercelRequest,res:VercelResponse){
     try{await recordAdminEvent(req,'SYSTEM',OFFICE_COPY_DOC,'OFFICE_COPY_CHANGE');}catch{/* The address is saved; a missing audit line must not undo it. */}
     return res.status(200).json({officeCopy});
    }catch(e){return res.status(503).json({error:databaseErrorMessage(e,'The office copy address could not be saved. Please try again.'),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
+  }
+  if(action==='branch-email-test'){
+   // "Send test email" in a branch's Email settings: one email from the branch mailbox to itself, nothing to a supplier.
+   if(user?.active!==true||!['CREATOR','GM'].includes(user.role))return res.status(403).json({error:'Only the owner or GM can send a test email.'});
+   let branchId:string;
+   try{branchId=assertBranchEmailId(req.body.branchId);}catch(e){return res.status(400).json({error:(e as Error).message});}
+   if(!externalServiceEnabled('EMAIL'))return res.status(400).json({error:'Email sending is switched off for the whole app, so no test can be sent. See Settings › System › Service status.'});
+   try{
+    const branch=(await db.collection('branches').doc(branchId).get()).data();
+    if(!branch)return res.status(404).json({error:'Branch not found.'});
+    const {config,from}=branchSmtpConfig(process.env as any,await getBranchEmailAccount(branchId) as any,branch);
+    if(!await reserveEmailSend(db,uid))return res.status(429).json({error:'Too many emails were sent in the last minute. Wait a minute and try again.'});
+    const transport=nodemailer.createTransport(config as any);
+    try{await transport.sendMail(branchTestEmail(String(branch.name||''),from,new Date()));}
+    catch(e){return res.status(400).json({error:testEmailFailure(e)});}
+    finally{transport.close();}
+    return res.status(200).json({sentTo:from});
+   }catch(e){return res.status(isDatabaseQuotaError(e)?503:400).json({error:databaseErrorMessage(e,(e as Error).message)});}
   }
   if(action==='accounts-setup'||action==='accounts-email-save'||action==='accounts-branch-save'){
    // Settings › Accounts: the Accounts email copied on claim emails, and a ready check for each branch.
