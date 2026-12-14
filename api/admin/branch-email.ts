@@ -8,7 +8,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import {activeProfile,verifySession} from '../../server/verified-identity.ts';
-import {OFFICE_COPY_DOC,officeCopyFrom} from '../../shared/office-copy.ts';
+import {OFFICE_COPY_DOC,officeCopyFrom,accountsEmailFrom,accountsEmailFor} from '../../shared/office-copy.ts';
 
 export const BRANCH_EMAIL_COLLECTION = '_branch_email_settings';
 
@@ -325,16 +325,25 @@ export async function getBranchEmailAccount(branchId: string): Promise<BranchEma
     throw new BranchEmailSettingsError(503, UNAVAILABLE);
   }
   readBranchEmailAccount(undefined, branchId, key); // Fail before database access if the server key is unavailable.
-  const [settings, officeCc] = await Promise.all([getSettings(branchId), getOfficeCopy()]);
+  const [settings, copies] = await Promise.all([getSettings(branchId), getEmailCopies()]);
   const account = readBranchEmailAccount(settings, branchId, key);
+  if (!account) return account;
   // Every email that uses this mailbox copies the office address the owner saved in Settings.
-  return account ? {...account, officeCc} : account;
+  // Claim emails copy Accounts: this branch's own address if it has one, otherwise the group address (Settings › Accounts).
+  const accountsCc = accountsEmailFor(account.accountsCc, copies.accountsEmail);
+  return {...account, officeCc: copies.officeCopy, ...(accountsCc.length ? {accountsCc} : {})};
+}
+
+/** The addresses saved for all branches: office copy ('' = none) and the group Accounts email for claims. */
+export async function getEmailCopies(): Promise<{officeCopy: string; accountsEmail: string[]}> {
+  const snapshot = await getAdmin().db.collection('settings').doc(OFFICE_COPY_DOC).get();
+  const saved = snapshot.exists ? snapshot.data() : undefined;
+  return {officeCopy: officeCopyFrom(saved), accountsEmail: accountsEmailFrom(saved)};
 }
 
 /** The office copy address in force ('' = none). */
 export async function getOfficeCopy(): Promise<string> {
-  const snapshot = await getAdmin().db.collection('settings').doc(OFFICE_COPY_DOC).get();
-  return officeCopyFrom(snapshot.exists ? snapshot.data() : undefined);
+  return (await getEmailCopies()).officeCopy;
 }
 
 const handler = createBranchEmailSettingsHandler({

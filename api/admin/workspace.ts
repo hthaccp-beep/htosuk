@@ -25,8 +25,8 @@ import {saveDeliveryCheck} from '../../server/delivery-check-service.ts';
 import {supplierCaseAction} from '../../server/supplier-case-service.ts';
 import {databaseErrorMessage,isDatabaseQuotaError} from '../../shared/database-errors.ts';
 import {orderEmailRouting} from '../../server/email-service.ts';
-import {getBranchEmailAccount,getOfficeCopy} from './branch-email.ts';
-import {OFFICE_COPY_DOC,parseOfficeCopy} from '../../shared/office-copy.ts';
+import {getBranchEmailAccount,getOfficeCopy,getEmailCopies,normalizeBranchEmailCc,BRANCH_EMAIL_COLLECTION,assertBranchEmailId} from './branch-email.ts';
+import {OFFICE_COPY_DOC,parseOfficeCopy,parseAccountsEmail,accountsReadyRows} from '../../shared/office-copy.ts';
 import {checkUserActionPermission} from '../../server/order-authorization.ts';
 import {hasBranchScope,hasSupplierScope} from '../../shared/order-scope.ts';
 import {externalServiceEnabled} from '../../server/htos-runtime.ts';
@@ -191,10 +191,35 @@ async function handle(req:VercelRequest,res:VercelResponse){
    let officeCopy:string;
    try{officeCopy=parseOfficeCopy(req.body.officeCopy);}catch(e){return res.status(400).json({error:(e as Error).message});}
    try{
-    await db.collection('settings').doc(OFFICE_COPY_DOC).set({officeCopy,updatedAt:new Date().toISOString(),updatedBy:uid});
+    await db.collection('settings').doc(OFFICE_COPY_DOC).set({officeCopy,updatedAt:new Date().toISOString(),updatedBy:uid},{merge:true});
     try{await recordAdminEvent(req,'SYSTEM',OFFICE_COPY_DOC,'OFFICE_COPY_CHANGE');}catch{/* The address is saved; a missing audit line must not undo it. */}
     return res.status(200).json({officeCopy});
    }catch(e){return res.status(503).json({error:databaseErrorMessage(e,'The office copy address could not be saved. Please try again.'),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
+  }
+  if(action==='accounts-setup'||action==='accounts-email-save'||action==='accounts-branch-save'){
+   // Settings › Accounts: the Accounts email copied on claim emails, and a ready check for each branch.
+   const owner=user?.active===true&&['CREATOR','GM'].includes(user.role);
+   if(!owner&&!(user?.active===true&&checkUserActionPermission({...user,id:uid} as any,'admin_access',roles)&&checkUserActionPermission({...user,id:uid} as any,'manage_price_monitoring',roles)))return res.status(403).json({error:'Accounts settings are not available to your account.'});
+   try{
+    if(action!=='accounts-setup'&&!owner)return res.status(403).json({error:'Only the owner or GM can change the Accounts email.'});
+    if(action==='accounts-email-save'){
+     let accountsEmail:string[];
+     try{accountsEmail=parseAccountsEmail(req.body.accountsEmail);}catch(e){return res.status(400).json({error:(e as Error).message});}
+     await db.collection('settings').doc(OFFICE_COPY_DOC).set({accountsEmail,accountsUpdatedAt:new Date().toISOString(),accountsUpdatedBy:uid},{merge:true});
+     try{await recordAdminEvent(req,'SYSTEM',OFFICE_COPY_DOC,'ACCOUNTS_EMAIL_CHANGE');}catch{/* Saved; a missing audit line must not undo it. */}
+    }
+    if(action==='accounts-branch-save'){
+     let branchId:string,own:string[];
+     try{branchId=assertBranchEmailId(req.body.branchId);own=normalizeBranchEmailCc(typeof req.body.accountsCc==='string'?req.body.accountsCc:null);}catch(e){return res.status(400).json({error:(e as Error).message});}
+     const ref=db.collection(BRANCH_EMAIL_COLLECTION).doc(branchId);
+     if(!(await ref.get()).exists)return res.status(400).json({error:'Set up this branch’s mailbox first (Settings › Branches › Email settings). The group Accounts email is used until then.'});
+     await ref.update({accountsCc:own,updatedBy:uid,updatedAt:new Date().toISOString()});
+     try{await recordAdminEvent(req,'BRANCH',branchId,'ACCOUNTS_EMAIL_CHANGE');}catch{/* Saved; a missing audit line must not undo it. */}
+    }
+    const [copies,branches,mailboxes]=await Promise.all([getEmailCopies(),db.collection('branches').get(),db.collection(BRANCH_EMAIL_COLLECTION).select('user','accountsCc').get()]);
+    const boxes=Object.fromEntries(mailboxes.docs.map(d=>[d.id,d.data()]));
+    return res.status(200).json({accountsEmail:copies.accountsEmail,canEdit:owner,emailOn:externalServiceEnabled('EMAIL'),branches:accountsReadyRows(branches.docs.map(d=>({...d.data(),id:d.id})),boxes,copies.accountsEmail)});
+   }catch(e){return res.status(503).json({error:databaseErrorMessage(e,'Accounts settings could not be loaded or saved. Please try again.'),...(isDatabaseQuotaError(e)?{code:'DATABASE_QUOTA_EXCEEDED'}:{})});}
   }
   if(action==='restore-preview'||action==='restore-commit'){
    if(user?.active!==true||user.role!=='CREATOR')return res.status(403).json({error:'Only the workspace owner can restore configuration.'});
