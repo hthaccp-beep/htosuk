@@ -50,6 +50,12 @@ export const SEED_CATEGORIES: Category[] = []; // Business records are stored pr
 
 export const SEED_PRODUCTS: Product[] = []; // Business records are stored privately, not in source control.
 
+/**
+ * Ticks removed from Roles & access on 14 Dec 2026 because nothing in the app ever checked them.
+ * Roles saved earlier may still hold them; they are ignored, hidden, and dropped when an old backup is restored.
+ */
+export const RETIRED_PERMISSIONS: string[] = ['approve_orders', 'amend_orders', 'delete_orders', 'manage_ordering', 'view_other_users_orders', 'view_price_history'];
+
 export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   {id:'view_menu_recipes',label:'View Menu & Recipes',description:'Open standard recipes, cards and supplier specifications',group:'Menu & Recipes'},
   {id:'edit_menu_recipes',label:'Edit standard recipes',description:'Create recipe drafts and choose supplier products and alternatives',group:'Menu & Recipes'},
@@ -65,7 +71,6 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   {id:'approve_stock_counts',label:'Approve stock takes',description:'See expected stock, approve or send back stock takes, and set storage areas',group:'Stock & Waste'},
   {id:'record_waste',label:'Record waste',description:'Add waste entries and cancel their own mistakes',group:'Stock & Waste'},
   { id: 'place_orders', label: 'Place Order', description: 'Access to Place Order page', group: 'Operations' },
-  { id: 'delete_orders', label: 'Delete Orders', description: 'Can delete records from history', group: 'Operations' },
   { id: 'delete_drafts', label: 'Delete Drafts', description: 'Can delete incomplete draft orders', group: 'Operations' },
   { id: 'view_reports', label: 'View Reports', description: 'Access to analytics', group: 'Operations' },
   
@@ -79,7 +84,6 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   { id: 'manage_products', label: 'Manage Products', description: 'Create and edit Products', group: 'Administration' },
   { id: 'manage_categories', label: 'Manage Categories', description: 'Create and edit Categories', group: 'Administration' },
   
-  { id: 'manage_ordering', label: 'Manage Reordering', description: 'Drag & Drop sorting for Items/Categories', group: 'Administration' },
   
   { id: 'manage_branches', label: 'Manage Branches', description: 'Create and edit Branches', group: 'Administration' },
   { id: 'manage_suppliers', label: 'Manage Suppliers', description: 'Create and edit Suppliers', group: 'Administration' },
@@ -95,11 +99,8 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   { id: 'submit_orders', label: 'Submit Order', description: 'Submit and dispatch finalized orders', group: 'Operations' },
   { id: 'view_order_history', label: 'View Order History', description: 'View historical order records within authorized scope', group: 'Operations' },
   { id: 'view_prices', label: 'View Prices', description: 'View product prices and calculated cost totals', group: 'Operations' },
-  { id: 'view_other_users_orders', label: "View Other Users' Orders", description: 'View orders placed by colleagues in authorized branches & departments', group: 'Operations' },
-  { id: 'amend_orders', label: 'Amend Orders', description: 'Amend orders after initial placement', group: 'Operations' },
-  { id: 'approve_orders', label: 'Approve Orders', description: 'Approve orders requiring managerial authorization', group: 'Operations' },
   { id: 'cancel_orders', label: 'Cancel Orders', description: 'Cancel placed orders before fulfillment', group: 'Operations' },
-  { id: 'manage_departments', label: 'Manage Departments', description: 'Add, rename, reorder, and archive departments', group: 'Administration' },
+  { id: 'manage_departments', label: 'Manage Departments', description: 'Open Settings › Departments (only the owner or GM can save changes)', group: 'Administration' },
 
   // V3.11.0: Invoice & Price Monitoring Permissions
   { id: 'scan_invoices', label: 'Upload invoices & report deliveries', description: 'Staff upload page and delivery summaries. Does not grant Accounts review access.', group: 'Operations' },
@@ -107,10 +108,10 @@ export const AVAILABLE_PERMISSIONS: PermissionDefinition[] = [
   { id: 'review_invoices', label: 'Accounts invoice review', description: 'Show invoice checks, claims, credit notes and approval controls. Requires View Prices. Leave off for upload-only staff.', group: 'Operations' },
   { id: 'view_price_changes', label: 'View Price Changes', description: 'View detected price discrepancies and review queues', group: 'Operations' },
   { id: 'approve_price_changes', label: 'Approve Price Changes', description: 'Approve new prices and update official catalog prices', group: 'Administration' },
+  { id: 'set_prices_directly', label: 'Set prices without approval', description: 'Their own price changes on existing products apply straight away (Bulk edit, one product, imported files) and they can remove a price. Without this tick, prices wait in Price approvals. The owner and GM always have it.', group: 'Administration' },
   { id: 'reject_price_changes', label: 'Reject Price Changes', description: 'Reject proposed price changes with reasons', group: 'Administration' },
   { id: 'manage_new_items', label: 'Manage New Items', description: 'Add or link unrecognised invoice products to catalog', group: 'Administration' },
-  { id: 'view_price_history', label: 'View Price History', description: 'View audit logs and historical product price revisions', group: 'Operations' },
-  { id: 'manage_price_monitoring', label: 'Manage Price Monitoring', description: 'Configure invoice scanning & price detection settings', group: 'System' },
+  { id: 'manage_price_monitoring', label: 'Accounts settings', description: 'Open Settings › Accounts: Accounts email for claims and invoice check rules', group: 'System' },
   { id: 'view_audit_logs', label: 'View System Audit Logs', description: 'View immutable system activity, price decisions, and administrative audit logs', group: 'System' },
 ];
 

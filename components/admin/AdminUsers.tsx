@@ -73,9 +73,6 @@ const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: stri
   { id: 'submit_orders', label: 'Submit order', description: 'Can finalize and transmit orders to suppliers' },
   { id: 'view_order_history', label: 'View order history', description: 'Can view past order records in authorized scope' },
   { id: 'view_prices', label: 'View prices', description: 'Can see prices, cost estimates, and order value totals' },
-  { id: 'view_other_users_orders', label: "View other users' orders", description: 'Can inspect orders submitted by other staff at authorized branches' },
-  { id: 'amend_orders', label: 'Amend submitted orders', description: 'Can amend orders after initial submission' },
-  { id: 'approve_orders', label: 'Approve orders', description: 'Can approve orders requiring managerial authorization' },
   { id: 'cancel_orders', label: 'Cancel orders', description: 'Can cancel placed orders before dispatch' },
 ];
 

@@ -755,7 +755,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     if(store.branches.some(b=>b.id!==branch.id&&b.code?.trim().toLowerCase()===branch.code.trim().toLowerCase()))throw new Error('This branch code is already in use.');
     const displayOrder=branch.displayOrder||Math.max(0,...store.branches.map(b=>b.displayOrder||0))+1000;
     const batch=writeBatch(db);batch.set(doc(db,'branches',branch.id),sanitizePersistencePayload({...branch,displayOrder}));
-    if(branch.actsAsSupplier){const id='s_int_'+branch.id;batch.set(doc(db,'suppliers',id),{id,name:branch.name,email:branch.contactEmail||branch.email||'',active:branch.active,deliveryRules:{},deliverySchedules:{default:'Internal Transfer'},linkedBranchId:branch.id});}
+    if(branch.actsAsSupplier){const id='s_int_'+branch.id;batch.set(doc(db,'suppliers',id),{id,name:branch.name,email:branch.email||'',active:branch.active,deliveryRules:{},deliverySchedules:{default:'Internal Transfer'},linkedBranchId:branch.id});}
     await batch.commit();
   },
   updateBranch: async (branch) => {
@@ -765,7 +765,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     const existing=store.suppliers.find(s=>s.linkedBranchId===branch.id);
     if(branch.actsAsSupplier){
       if(existing)batch.update(doc(db,'suppliers',existing.id),{name:branch.name,active:branch.active});
-      else {const id='s_int_'+branch.id;batch.set(doc(db,'suppliers',id),{id,name:branch.name,email:branch.contactEmail||branch.email||'',active:branch.active,deliveryRules:{},deliverySchedules:{default:'Internal Transfer'},linkedBranchId:branch.id});}
+      else {const id='s_int_'+branch.id;batch.set(doc(db,'suppliers',id),{id,name:branch.name,email:branch.email||'',active:branch.active,deliveryRules:{},deliverySchedules:{default:'Internal Transfer'},linkedBranchId:branch.id});}
     }else if(existing)batch.update(doc(db,'suppliers',existing.id),{active:false});
     await batch.commit();
   },

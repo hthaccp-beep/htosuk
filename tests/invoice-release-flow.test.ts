@@ -28,7 +28,7 @@ test('claim approval -> recipient/attachment approval -> one send -> partial/fin
  const f=await claimHarness(),order=structuredClone(f.memory.data.get('orders/'+f.record.id));
  assert.ok(invoiceApprovalProblems(f.get()).length);
  await assert.rejects(()=>f.email('send',{confirmed:true,fingerprint:'fabricated'}));
- const send=await f.approve();const r=await f.email('send',send);assert.equal(r.record.claim.state,'SENT');assert.equal(f.sent.length,1);assert.equal(f.sent[0].attachments.length,1);assert.ok(f.sent[0].cc.includes('accounts@example.test'));assert.ok(f.sent[0].cc.includes('info@hareandtortoise.co.uk'));
+ const send=await f.approve();const r=await f.email('send',send);assert.equal(r.record.claim.state,'SENT');assert.equal(f.sent.length,1);assert.equal(f.sent[0].attachments.length,1);assert.ok(f.sent[0].cc.includes('accounts@example.test'));assert.ok(!f.sent[0].cc.includes('info@hareandtortoise.co.uk'));
  await f.email('send',send);assert.equal(f.sent.length,1);assert.equal(f.get().status,'WAITING_CREDIT');
  const outstanding=outstandingClaim(f.get());assert.equal(outstanding,8550);
  let credit=await f.upload('CREDIT');
@@ -62,8 +62,8 @@ test('changed recipient, CC, message or corrupt attachment prevents sending',asy
  const send=await f.approve();f.mailbox.accountsCc=['changed@example.test'];await assert.rejects(()=>f.email('send',send),/Review|changed/);f.mailbox.accountsCc=['accounts@example.test'];
  const doc=f.get().invoiceDocumentId;f.memory.data.set('_invoice_case_documents/'+doc+'/parts/0',{base64:Buffer.from('tampered').toString('base64')});await assert.rejects(()=>f.email('send',send),/integrity/);assert.equal(f.sent.length,0);assert.equal(f.get().claim.state,'APPROVED');
 });
-test('disabled sending, absent Accounts CC and unapproved routing cannot dispatch',async()=>{
- const f=await claimHarness();f.mailbox.accountsCc=[];await assert.rejects(()=>f.approve(),/Accounts CC/);f.mailbox.accountsCc=['accounts@example.test'];const send=await f.approve();f.deps.env.HTOS_ENABLE_EMAIL='false';await assert.rejects(()=>f.email('send',send),/disabled/);assert.equal(f.sent.length,0);
+test('disabled sending, absent Accounts email and unapproved routing cannot dispatch',async()=>{
+ const f=await claimHarness();f.mailbox.accountsCc=[];await assert.rejects(()=>f.approve(),/Accounts email/);f.mailbox.accountsCc=['accounts@example.test'];const send=await f.approve();f.deps.env.HTOS_ENABLE_EMAIL='false';await assert.rejects(()=>f.email('send',send),/disabled/);assert.equal(f.sent.length,0);
 });
 test('new £2 stage is created atomically once; old allowance is never reset or topped up',async()=>{
  const memory=invoiceMemoryStore([['_invoice_read_jobs/budget-old',{approved:true,capPence:200,allocatedPence:163}]]),old=structuredClone(memory.data.get('_invoice_read_jobs/budget-old'));

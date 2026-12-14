@@ -25,7 +25,7 @@ export function caseSource(order:OrderRecord,source:string){
 export function prepareCaseEmail(order:OrderRecord,source:string,branch:any,supplier:any,account:any,env:any){
  const facts=caseSource(order,source),route=orderEmailRouting(branch,supplier,account,env);
  const accounts=account?.accountsCc;
- if(!Array.isArray(accounts)||!accounts.length||accounts.some(a=>typeof a!=='string'||a.length>254||! /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(a)))throw new Error('Set Accounts CC for credit requests in this branch’s mailbox settings first.');
+ if(!Array.isArray(accounts)||!accounts.length||accounts.some(a=>typeof a!=='string'||a.length>254||! /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(a)))throw new Error('The Accounts email is not set. Ask the owner or GM to save it in Settings › Accounts, then send again.');
  const cc=[...new Set([...route.cc,...accounts.map((a:string)=>a.toLowerCase())])].filter(a=>!route.to.includes(a));
  if(route.to.length+cc.length>20)throw new Error('Use at most 20 recipients per email.');
  const subject=`${source==='INVOICE'?'Credit request':'Delivery issue'} · Order ${order.id.slice(0,8).toUpperCase()} · ${order.branchNameSnapshot}`.replace(/[\r\n]/g,' ');

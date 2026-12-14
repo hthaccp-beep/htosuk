@@ -28,8 +28,8 @@ export function BranchDays({branch, onChange}: {branch: Branch; onChange: (b: Br
       <div className="text-xs font-bold text-gray-500 uppercase mb-2">Departments at this branch</div>
       {departments.length ? <div className="flex flex-wrap gap-3">{departments.map(d => <label key={d.id} className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={chosen.includes(d.id)} disabled={chosen.length === 1 && chosen.includes(d.id)} onChange={e => toggleDept(d.id, e.target.checked)} /> {d.name}</label>)}</div>
-        : <p className="text-xs text-gray-500">Add departments in Settings → Departments first.</p>}
-      <p className="text-xs text-gray-500 mt-1">HACCP shows only these departments for this branch, for example no Bar at a takeaway.</p>
+        : <p className="text-xs text-gray-500">No departments yet. Add them in Settings › Locations › Departments.</p>}
+      <p className="text-xs text-gray-500 mt-1">HACCP shows only these departments for this branch, for example no Bar at a takeaway.{chosen.length === 1 && ' The last ticked department is greyed because a branch needs at least one.'} To add a department to this list, go to Settings › Locations › Departments.</p>
     </div>
     <div>
       <div className="text-xs font-bold text-gray-500 uppercase mb-2">Opening hours</div>

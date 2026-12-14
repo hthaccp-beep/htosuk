@@ -46,7 +46,7 @@ export const FULL_PASSWORD_PERMISSIONS = [
   'admin_access', 'manage_users', 'manage_roles', 'manage_departments', 'manage_products', 'manage_categories', 'manage_ordering',
   'manage_branches', 'manage_suppliers', 'manage_email_config', 'manage_data', 'manage_new_items', 'manage_price_monitoring',
   'manage_product_specs', 'manage_kitchen_safety', 'view_audit_logs',
-  'approve_orders', 'approve_price_changes', 'reject_price_changes', 'approve_invoice_credits', 'approve_stock_counts',
+  'approve_orders', 'approve_price_changes', 'set_prices_directly', 'reject_price_changes', 'approve_invoice_credits', 'approve_stock_counts',
   'approve_menu_recipes', 'approve_menu_allergens', 'review_invoices', 'review_kitchen_records', 'delete_orders',
 ];
 

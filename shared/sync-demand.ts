@@ -5,7 +5,7 @@ export function syncDemand(location:string){
  return {
   users:all||settings&&['users','system','import'].includes(tab),
   roles:all||settings&&['users','roles','system','import'].includes(tab),
-  departments:all||settings&&['users','suppliers','system','import'].includes(tab),
+  departments:all||settings&&['users','suppliers','system','import','branches','departments'].includes(tab),
   // Product editing subscribes to the explicitly selected supplier only.
   // Category integrity/reassignment still needs its complete reference set.
   // Supplier deletion requests its complete integrity check on demand.

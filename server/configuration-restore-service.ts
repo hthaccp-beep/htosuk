@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {validateImportRecord} from '../shared/business-import.ts';
-import {AVAILABLE_PERMISSIONS} from '../constants.ts';
+import {AVAILABLE_PERMISSIONS,RETIRED_PERMISSIONS} from '../constants.ts';
 
 export const RESTORE_COLLECTIONS=['branches','suppliers','categories','products','roles','settings'] as const;
 export function restoreFingerprint(value:unknown):string {
@@ -18,8 +18,9 @@ export function validateRestoreRecord(collection:string,record:any):any{
  }
  if(record.id==='role_permissions'){
   if(!record.map||typeof record.map!=='object'||Array.isArray(record.map))throw new Error('Invalid role permissions.');
-  for(const [key,values] of Object.entries(record.map))if(['__proto__','constructor','prototype'].includes(key)||!Array.isArray(values)||values.some(p=>!permissions.has(p as any)))throw new Error('Unknown action permission in backup.');
-  return {id:record.id,map:record.map};
+  for(const [key,values] of Object.entries(record.map))if(['__proto__','constructor','prototype'].includes(key)||!Array.isArray(values)||values.some(p=>!permissions.has(p as any)&&!RETIRED_PERMISSIONS.includes(p as any)))throw new Error('Unknown action permission in backup.');
+  // Ticks retired since the backup was taken are dropped, not refused.
+  return {id:record.id,map:Object.fromEntries(Object.entries(record.map).map(([key,values])=>[key,(values as string[]).filter(p=>permissions.has(p as any))]))};
  }
  if(record.id==='email_config'){
   const out:any={id:record.id};for(const key of ['fromName','fromEmail','replyTo'])if(typeof record[key]==='string')out[key]=record[key];return out;

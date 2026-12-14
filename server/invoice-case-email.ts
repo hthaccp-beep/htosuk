@@ -36,7 +36,7 @@ export function invoiceEmailEnvelope(record:InvoiceCase,branch:any,supplier:any,
  if(!branch?.active||!supplier?.active)fail('The branch and supplier must be active.');
  const to=email(recipient),route=orderEmailRouting(branch,supplier,account,env);
  if(!route.to.includes(to))fail('Use an email saved on this supplier. Update its contact details separately if needed.');
- if(!Array.isArray(account?.accountsCc)||!account.accountsCc.length)fail('Set Accounts CC in this branch’s email settings first.');
+ if(!Array.isArray(account?.accountsCc)||!account.accountsCc.length)fail('The Accounts email is not set. Ask the owner or GM to save it in Settings › Accounts, then send again.');
  const cc=[...new Set([...route.cc,...account.accountsCc.map(email)])].filter(a=>a!==to);
  if(cc.length+1>20)fail('Use at most 20 recipients.');
  if(typeof message!=='string'||!message.trim()||message.length>10000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(message))fail('Enter the reviewed email message (up to 10,000 characters).');

@@ -15,8 +15,18 @@ type PricedProduct = { casePrice?: unknown; packPrice?: unknown; [key: string]: 
  * change is recorded in price history instead of waiting in Price approvals.
  * They can also remove a price. Everyone else proposes prices for approval.
  */
-export function canSetPricesDirectly(user: { role?: string; active?: boolean } | null | undefined): boolean {
-  return !!user && user.active !== false && (user.role === 'CREATOR' || user.role === 'GM');
+export function canSetPricesDirectly(user: { role?: string; active?: boolean; setsPricesDirectly?: boolean } | null | undefined): boolean {
+  return !!user && user.active !== false && (user.role === 'CREATOR' || user.role === 'GM' || user.setsPricesDirectly === true);
+}
+
+/**
+ * The "Set prices without approval" tick (owner, 14 Dec 2026). The owner can give it to any role or person in
+ * Roles & access. `hasTick` must be the caller's real permission check (server: fresh role records), never a
+ * value read from the user's own profile.
+ */
+export const SET_PRICES_DIRECTLY = 'set_prices_directly';
+export function withPriceTick<T extends object>(user: T, hasTick: boolean): T & { setsPricesDirectly: boolean } {
+  return { ...user, setsPricesDirectly: hasTick === true };
 }
 
 export function newProductPricesNeedApproval(user: { role?: string } | null | undefined): boolean {

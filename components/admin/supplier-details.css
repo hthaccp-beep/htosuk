@@ -89,3 +89,6 @@
 .h-admin .supplier-slot-branches-actions {display:flex;gap:8px;margin-top:8px}
 .h-admin .supplier-slot-mode {display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;max-width:420px}
 .h-admin .supplier-slot-mode select {border:1px solid #c9d3bf;border-radius:8px;background:#fff;color:#243b2f;padding:8px 10px;font:inherit;font-size:14px;font-weight:400;min-height:42px}
+.h-admin .supplier-type-note {display:flex;flex-direction:column;gap:4px;border:1px solid #dfe6d7;border-radius:8px;background:#fafbf8;padding:10px 12px;font-size:14px}
+.h-admin .supplier-type-note small {font-weight:400;color:#5d6b60}
+.h-admin .supplier-slot-mode small {font-weight:400;color:#5d6b60}

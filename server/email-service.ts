@@ -3,6 +3,7 @@ import {checkUserActionPermission} from './order-authorization.ts';
 import {hasBranchScope, hasIncomingBranchScope, hasSupplierScope} from '../shared/order-scope.ts';
 import {createHash} from 'node:crypto';
 import { renderAuthoritativeOrderEmailHtml } from './email-outbox-service.ts';
+import { officeCopyFrom } from '../shared/office-copy.ts';
 
 /** The email boundary is independent of Firebase/SMTP so tests never need to send mail. */
 type Document = Record<string, unknown>;
@@ -203,7 +204,9 @@ export function orderEmailRouting(branch: Document, supplier: Document, account:
   const savedCc=account?.cc;
   if(savedCc!==undefined && (!Array.isArray(savedCc)||savedCc.some(a=>typeof a!=='string'))) return reject(503,'Check the saved branch CC addresses.');
   const extra=addresses(savedCc===undefined?undefined:(savedCc as string[]).join(','));
-  const cc=[...new Set([from,'info@hareandtortoise.co.uk',...extra])].filter(a=>!to.includes(a));
+  // The office copy is set by the owner in Settings; the mailbox loader attaches it as officeCc ('' = none).
+  const office=officeCopyFrom(account?.officeCc);
+  const cc=[...new Set([from,...(office?[office]:[]),...extra])].filter(a=>!to.includes(a));
   if(to.length+cc.length>20) return reject(400,'Use at most 20 recipients per email.');
   const route={fromName:String(branch.name||'HTOS').replace(/[\r\n\x00-\x1f\x7f]/g,'').slice(0,120),from,to,cc,replyTo:from};
   return {...route,routeKey:createHash('sha256').update(JSON.stringify(route)).digest('hex'),ready:true};

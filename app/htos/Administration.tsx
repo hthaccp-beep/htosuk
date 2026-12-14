@@ -17,22 +17,24 @@ import {GoogleBackupPanel,CompleteBackupPanel,DriveBackupPanel} from './BackupPa
 const Users=lazy(()=>import('../../components/admin/AdminUsers').then(m=>({default:m.AdminUsers})));
 const Roles=lazy(()=>import('../../components/admin/AdminRoles').then(m=>({default:m.AdminRoles})));
 const Branches=lazy(()=>import('../../components/admin/AdminBranches').then(m=>({default:m.AdminBranches})));
+const Departments=lazy(()=>import('../../components/admin/AdminDepartments').then(m=>({default:m.AdminDepartments})));
 const Suppliers=lazy(()=>import('../../components/admin/AdminSuppliers').then(m=>({default:m.AdminSuppliers})));
 const Categories=lazy(()=>import('../../components/admin/AdminCategories').then(m=>({default:m.AdminCategories})));
 const Products=lazy(()=>import('../../components/admin/AdminProducts').then(m=>({default:m.AdminProducts})));
 const Approvals=lazy(()=>import('./Catalogue').then(m=>({default:m.PriceDesk})));
-const Prices=lazy(()=>import('./PriceSettings').then(m=>({default:m.PriceSettingsView})));
+const Accounts=lazy(()=>import('./AccountsSettings').then(m=>({default:m.AccountsSettings})));
 const Audit=lazy(()=>import('../../components/admin/AdminAuditLogs').then(m=>({default:m.AdminAuditLogs})));
 
 export const adminSections:{id:string;label:string;group:string;permission:Permission}[]=[
  {id:'users',label:'Team',group:'User',permission:'manage_users'},
  {id:'roles',label:'Roles & access',group:'User',permission:'manage_roles'},
  {id:'branches',label:'Branches',group:'Locations',permission:'manage_branches'},
+ {id:'departments',label:'Departments',group:'Locations',permission:'manage_departments'},
  {id:'suppliers',label:'Suppliers',group:'Locations',permission:'manage_suppliers'},
  {id:'products',label:'Products',group:'Catalogue',permission:'manage_products'},
  {id:'categories',label:'Categories',group:'Catalogue',permission:'manage_categories'},
  {id:'approvals',label:'Price approvals & history',group:'Catalogue',permission:'view_price_changes'},
- {id:'prices',label:'Price monitoring',group:'Catalogue',permission:'manage_price_monitoring'},
+ {id:'accounts',label:'Accounts',group:'Accounts',permission:'manage_price_monitoring'},
  {id:'email',label:'Service status',group:'System',permission:'manage_email_config'},
  {id:'audit',label:'Audit history',group:'System',permission:'view_audit_logs'},
  {id:'system',label:'Backup & restore',group:'System',permission:'manage_data'},
@@ -44,16 +46,16 @@ export function Administration(){
  const store=useAppStore(),[params,setParams]=useSearchParams();
  const allowed=[...adminSections,...(SQUARE_SECTION_ON?[SQUARE_SECTION]:[])].filter(s=>can(store.currentUser,s.permission));
  const requested=params.get('tab')||allowed[0]?.id;
- const tab=requested==='services'?'email':requested==='import'?'system':requested;
+ const tab=requested==='services'?'email':requested==='import'?'system':requested==='prices'?'accounts':requested;
  const current=allowed.find(s=>s.id===tab);
  useEffect(()=>{if(!params.get('tab')&&allowed[0])setParams({tab:allowed[0].id},{replace:true});},[params,allowed[0]?.id,setParams]);
  const groups=[...new Set(allowed.map(s=>s.group))];
- const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,prices:<Prices/>,email:<EmailSettings/>,square:<SquareSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
+ const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,departments:<Departments/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,accounts:<Accounts/>,email:<EmailSettings/>,square:<SquareSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
  const focusedEditor=tab==='products'&&params.get('view')==='bulk';
  return <>{!focusedEditor&&<><Heading eyebrow="WORKSPACE SETTINGS" title="Settings">Manage users, branches, suppliers and your catalogue.</Heading>
  <nav className="h-settings-groups" aria-label="Settings groups">{groups.map(group=><button key={group} aria-current={current?.group===group?'page':undefined} className={current?.group===group?'active':''} onClick={()=>setParams({tab:allowed.find(s=>s.group===group)!.id})}>{group}</button>)}</nav>
  <nav className="h-tabs" aria-label="Administration sections">{allowed.filter(s=>s.group===current?.group).map(s=><button key={s.id} aria-current={s.id===tab?'page':undefined} className={s.id===tab?'active':''} onClick={()=>setParams({tab:s.id})}>{s.label}</button>)}</nav></>}
- {current?<Suspense fallback={<p role="status">Loading {current.label.toLowerCase()}…</p>}><div className={['email','system','import','products','approvals','square'].includes(current.id)?'':'h-admin'} key={current.id}>{components[current.id]}</div></Suspense>:<Empty title="Choose an available settings group"/>}
+ {current?<Suspense fallback={<p role="status">Loading {current.label.toLowerCase()}…</p>}><div className={['email','system','import','products','approvals','square','accounts','departments'].includes(current.id)?'':'h-admin'} key={current.id}>{components[current.id]}</div></Suspense>:<Empty title="Choose an available settings group"/>}
  <div className="h-admin"><ToastContainer/></div></>;
 }
 function EmailSettings(){
@@ -66,8 +68,9 @@ function EmailSettings(){
     <div><dt>Sender name</dt><dd>The ordering branch’s name, shown to the supplier.</dd></div>
     <div><dt>From &amp; reply-to</dt><dd>The ordering branch’s saved email address. Supplier replies return directly to that branch.</dd></div>
     <div><dt>To</dt><dd>The supplier’s saved email address, shown before you confirm and send.</dd></div>
-    <div><dt>Automatic copies</dt><dd>The ordering branch and info@hareandtortoise.co.uk receive a copy. Add any other recipients in the branch’s mailbox settings.</dd></div>
-   </dl><div className="h-settings-action"><p className="h-muted">Manage sender addresses and mailboxes in each branch’s email settings.</p><Button variant="secondary" onClick={()=>setParams({tab:'branches'})}>Open branch settings</Button></div></div>
+    <div><dt>Automatic copies</dt><dd>The ordering branch always receives a copy{services?(services.officeCopy?<>, and so does the office copy address <strong>{services.officeCopy}</strong></>:'. No office copy address is set'):''}. Add any other recipients in the branch’s email settings.</dd></div>
+   </dl>
+   {services&&<OfficeCopy value={services.officeCopy||''} canEdit={!!services.canEditOfficeCopy} onSaved={officeCopy=>setServices({...services,officeCopy})}/>}<div className="h-settings-action"><p className="h-muted">Manage sender addresses and mailboxes in each branch’s email settings.</p><Button variant="secondary" onClick={()=>setParams({tab:'branches'})}>Open branch settings</Button></div></div>
   </Panel>
   <Panel title="Service status" subtitle="Configuration check, not a delivery or scanning test">
    <div className="h-settings-body">{statusError?<p className="h-notice error" role="alert">{statusError}</p>:!services?<p role="status">Checking services…</p>:<>
@@ -76,6 +79,18 @@ function EmailSettings(){
    </>}</div>
   </Panel>
  </div>;
+}
+/** The one address copied on every supplier order and claim email, for all branches (owner, 14 Dec 2026). */
+function OfficeCopy({value,canEdit,onSaved}:{value:string;canEdit:boolean;onSaved:(value:string)=>void}){
+ const action=useAction(),[draft,setDraft]=useState(value);
+ const typed=draft.trim().toLowerCase(),unchanged=typed===value;
+ const invalid=!!typed&&!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(typed);
+ return <form className="h-office-copy" onSubmit={e=>{e.preventDefault();if(typed===''&&!window.confirm('Remove the office copy? Supplier emails will then be copied only to the branch and any additional CC addresses.'))return;void action.run(async()=>{const r=await api('/api/admin/workspace',{action:'office-copy-save',officeCopy:typed});setDraft(r.officeCopy);onSaved(r.officeCopy);},typed?'Office copy address saved. It is used from the next email.':'Office copy removed.');}}>
+  <Field label="Office copy for all supplier emails" hint={canEdit?'One email address, used by every branch for order and claim emails. Leave empty for no office copy.':'Only the workspace owner can change this address.'}><input type="email" inputMode="email" maxLength={254} disabled={!canEdit||action.busy} value={draft} placeholder="office@example.com" onChange={e=>setDraft(e.target.value)}/></Field>
+  {canEdit&&<><Button type="submit" busy={action.busy} disabled={unchanged||invalid}>Save office copy</Button>
+   <p className="h-muted" role="status">{invalid?'Enter one complete email address, for example office@example.com.':unchanged?'Change the address above to save.':typed?`Every branch will copy ${typed} from the next email.`:'Saving will remove the office copy.'}</p></>}
+  {action.feedback}
+ </form>;
 }
 function AuditHistory(){
  const action=useAction(),[logs,setLogs]=useState<any[]>([]),[cursor,setCursor]=useState<string|null>(null);

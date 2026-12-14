@@ -12,7 +12,7 @@ export const MODULE_PERMISSIONS: Record<ModuleId, readonly string[]> = {
     'place_orders', 'create_orders', 'edit_drafts', 'submit_orders', 'view_order_history', 'view_received_orders',
     'view_other_users_orders', 'amend_orders', 'approve_orders', 'cancel_orders', 'delete_orders', 'delete_drafts',
     'scan_invoices', 'review_invoices', 'approve_invoice_credits',
-    'view_price_changes', 'approve_price_changes', 'reject_price_changes', 'manage_new_items', 'view_price_history', 'manage_price_monitoring',
+    'view_price_changes', 'approve_price_changes', 'reject_price_changes', 'set_prices_directly', 'manage_new_items', 'view_price_history', 'manage_price_monitoring',
     'count_stock', 'approve_stock_counts',
   ],
   kitchen: ['view_kitchen_safety', 'record_kitchen_checks', 'review_kitchen_records', 'manage_kitchen_safety'],

@@ -5,7 +5,8 @@ import React, { useState } from 'react';
 import { useAppStore } from '../../store';
 import { RoleDefinition, Permission } from '../../types';
 import { Plus, Trash2, CheckSquare, Loader2, ShieldAlert } from 'lucide-react';
-import { AVAILABLE_PERMISSIONS } from '../../constants';
+import { AVAILABLE_PERMISSIONS, RETIRED_PERMISSIONS } from '../../constants';
+const shown = (list: string[] | undefined) => (list || []).filter(p => !RETIRED_PERMISSIONS.includes(p));
 import { ConfirmModal } from '../ConfirmModal';
 import { Modal } from '../Modal';
 
@@ -84,10 +85,10 @@ export const AdminRoles: React.FC = () => {
                   </h4>
                   <p className="text-xs text-gray-500 font-medium mt-1">{r.description}</p>
                   <div className="mt-3 flex flex-wrap gap-1.5">
-                     {(rolePermissions[r.id] || []).slice(0, 5).map(p => (
+                     {shown(rolePermissions[r.id]).slice(0, 5).map(p => (
                         <span key={p} className="text-[10px] bg-blue-50 text-blue-700 px-2 py-1 rounded-md border border-blue-100 font-medium">{AVAILABLE_PERMISSIONS.find(ap=>ap.id===p)?.label || p}</span>
                      ))}
-                     {(rolePermissions[r.id] || []).length > 5 && <span className="text-[10px] text-gray-400 font-bold self-center">+{rolePermissions[r.id].length - 5} more</span>}
+                     {shown(rolePermissions[r.id]).length > 5 && <span className="text-[10px] text-gray-400 font-bold self-center">+{shown(rolePermissions[r.id]).length - 5} more</span>}
                   </div>
                </div>
                <div className="flex gap-2 self-end md:self-center">

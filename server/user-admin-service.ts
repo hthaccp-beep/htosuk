@@ -86,6 +86,7 @@ const EMAIL_REGEX = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9
 
 const MANAGER_FORBIDDEN_PERMISSIONS = new Set([
   'admin_access',
+  'set_prices_directly',
   'manage_data',
   'review_invoices',
   'approve_invoice_credits',

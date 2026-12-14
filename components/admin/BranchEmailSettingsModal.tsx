@@ -162,7 +162,7 @@ function parseSettings(value: unknown): SettingsResponse {
   };
 }
 
-export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () => void }> = ({ branch, onClose }) => {
+export const BranchEmailSettingsModal: React.FC<{ branch: Branch; emailChanged?: boolean; onClose: () => void }> = ({ branch, emailChanged = false, onClose }) => {
   const showToast = useAppStore(state => state.showToast);
   const formId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -182,6 +182,8 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ok: boolean; text: string} | null>(null);
 
   const close = () => {
     if (savingRef.current) return;
@@ -273,7 +275,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
       return;
     }
     const copyAddresses = additionalCc.trim() ? additionalCc.split(',').map(address => address.trim()) : [];
-    const uniqueCopies = new Set(copyAddresses.map(address => address.toLowerCase()).filter(address => address !== copyEmail.toLowerCase()));
+    const uniqueCopies = new Set(copyAddresses.map(address => address.toLowerCase()).filter(address => !copyEmail || address !== copyEmail.toLowerCase()));
     if (uniqueCopies.size > 18 || copyAddresses.some(address => !/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(address))) {
       setError('Enter up to 18 valid additional CC email addresses, separated by commas.');
       return;
@@ -339,16 +341,14 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
           </div>
         ) : (
           <form onSubmit={save} className="space-y-4">
+            {(emailChanged || (saved && saved.user.trim().toLowerCase() !== senderEmail.toLowerCase())) && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">The Branch Email changed{saved ? ` from ${saved.user}` : ''} to {senderEmail}. Enter the password for the new mailbox and save, or this branch cannot send orders.</p>}
             <div className="rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm text-gray-600">
               <p className="break-all"><span className="font-semibold text-gray-800">From and replies: </span>{senderEmail || 'Branch email is missing'}</p>
-              <p className="mt-1 break-all"><span className="font-semibold text-gray-800">Order copy (CC): </span>{copyEmail}</p>
-              <p className="mt-2 text-xs">To change this mailbox address, save the new Branch Email in Branch Details first, then update its password here.</p>
+              <p className="mt-1 break-all"><span className="font-semibold text-gray-800">Office copy (CC): </span>{copyEmail || 'None set'}</p>
+              <p className="mt-1 text-xs text-gray-500">The office copy is the same for every branch. The workspace owner changes it in Settings › System › Service status.</p>
+              <p className="mt-2 text-xs">Orders are sent from this address and the mailbox signs in with it. To change it, edit the Branch Email under Details; this window then opens for the new password.</p>
             </div>
             <fieldset disabled={isSaving} className="min-w-0 space-y-4">
-              <div>
-                <label htmlFor={`${formId}-user`} className="mb-1 block text-sm font-semibold text-gray-700">Mailbox login</label>
-                <input id={`${formId}-user`} type="email" value={senderEmail} readOnly autoComplete="off" className={`${inputClass} bg-gray-50`} />
-              </div>
               <div>
                 <label htmlFor={`${formId}-host`} className="mb-1 block text-sm font-semibold text-gray-700">SMTP server</label>
                 <input id={`${formId}-host`} type="text" required maxLength={253} value={host} onChange={event => setHost(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="smtp.livemail.co.uk" className={inputClass} />
@@ -364,7 +364,7 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
               <div>
                 <label htmlFor={`${formId}-cc`} className="mb-1 block text-sm font-semibold text-gray-700">Additional CC addresses</label>
                 <textarea id={`${formId}-cc`} rows={2} value={additionalCc} onChange={event => setAdditionalCc(event.target.value)} maxLength={4600} autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${formId}-cc-help`} placeholder="person@example.com, team@example.com" className={`${inputClass} resize-y`} />
-                <p id={`${formId}-cc-help`} className="mt-1 text-xs text-gray-500">Optional: add up to 18 email addresses, separated by commas. Order emails always copy {copyEmail}. Leave this box blank to remove additional copies.</p>
+                <p id={`${formId}-cc-help`} className="mt-1 text-xs text-gray-500">Optional: add up to 18 email addresses, separated by commas. {copyEmail ? `Order emails always copy ${copyEmail} as well. ` : ''}Leave this box blank to remove additional copies.</p>
               </div>
               <div>
                 <label htmlFor={`${formId}-password`} className="mb-1 block text-sm font-semibold text-gray-700">{saved?.hasPassword ? 'Replace mailbox password' : 'Mailbox password'}</label>
@@ -373,6 +373,27 @@ export const BranchEmailSettingsModal: React.FC<{ branch: Branch; onClose: () =>
               </div>
             </fieldset>
             <p className="flex items-start gap-2 text-xs text-gray-500"><Lock size={14} className="mt-0.5 shrink-0" />Passwords are protected on the server. Encrypted connections and valid security certificates are always required.</p>
+            {(() => {
+              const changed = !saved || host.trim().toLowerCase() !== saved.host.trim().toLowerCase() || port !== saved.port || senderEmail.toLowerCase() !== saved.user.trim().toLowerCase() || !!password || additionalCc.trim() !== saved.cc.join(', ');
+              const reason = !saved?.hasPassword ? 'Save the mailbox settings first, then you can send a test email.' : changed ? 'Save your changes first, then send a test email.' : '';
+              const sendTest = async () => {
+                setTesting(true); setTestResult(null);
+                try {
+                  const token = await auth.currentUser!.getIdToken();
+                  const response = await fetch('/api/admin/workspace', {method: 'POST', cache: 'no-store', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({action: 'branch-email-test', branchId: branch.id})});
+                  const result = await response.json().catch(() => ({}));
+                  if (!response.ok) throw new Error(result.error || 'The test email could not be sent.');
+                  if (mounted.current) setTestResult({ok: true, text: `Test email sent to ${result.sentTo}. Check that inbox (and its junk folder) in a minute.`});
+                } catch (issue) { if (mounted.current) setTestResult({ok: false, text: issue instanceof Error ? issue.message : 'The test email could not be sent.'}); }
+                finally { if (mounted.current) setTesting(false); }
+              };
+              return <div className="rounded-xl border border-gray-200 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-gray-800">Check it works</p>
+                  <button type="button" onClick={sendTest} disabled={!!reason || testing || isSaving} className="flex items-center gap-2 rounded-xl border border-gray-300 px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50">{testing ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}{testing ? 'Sending…' : 'Send test email'}</button></div>
+                <p className="mt-1 text-xs text-gray-500">{reason || `Sends one short email from ${senderEmail} to itself, using the saved settings. Nothing goes to a supplier.`}</p>
+                {testResult && <p role={testResult.ok ? 'status' : 'alert'} className={`mt-2 rounded-lg p-2 text-sm ${testResult.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{testResult.text}</p>}
+              </div>;
+            })()}
             <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
               <button type="button" onClick={close} disabled={isSaving} className="rounded-xl px-4 py-3 text-sm font-bold text-gray-600 hover:bg-gray-100 disabled:opacity-50">Cancel</button>
               <button type="submit" disabled={isSaving || !hasSingleSender} className="flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-50">{isSaving ? <Loader2 size={16} className="animate-spin" /> : <Mail size={16} />}{isSaving ? 'Saving…' : 'Save email settings'}</button>

@@ -9,7 +9,7 @@ export function renderPurchaseOrderEmail(order:OrderRecord,branch?:Partial<Branc
   const branchName=order.branchNameSnapshot||branch?.name||'Hare & Tortoise';
   const supplierName=order.supplierNameSnapshot||supplier?.name||'Supplier';
   const contact=branch?.contactPerson||order.orderedByNameSnapshot||branchName;
-  const email=branch?.email||branch?.contactEmail||'N/A';
+  const email=branch?.email||'N/A';
   const account=supplier?.branchAccountCodes?.[order.branchId]||supplier?.globalAccountCode;
   const date=order.deliveryDate?new Date(order.deliveryDate+'T12:00:00Z'):null;
   const delivery=date&&!Number.isNaN(date.getTime())?date.toLocaleDateString('en-GB',{day:'2-digit',month:'long',year:'numeric',timeZone:'Europe/London'}):'ASAP';
@@ -41,6 +41,6 @@ ${account?`<div><strong>Account No:</strong> ${escape(account)}</div>`:''}</td><
 <h2 style="margin:28px 0 10px;font-size:19px;color:#173a31;">Order Details</h2>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:14px;line-height:1.6;">${lines}</table>
 ${order.comments?`<div style="margin-top:22px;padding:14px 16px;background:#f2f5ec;border:1px solid #dce3d5;border-radius:6px;"><strong>Special Comments:</strong><div style="white-space:pre-wrap;overflow-wrap:anywhere;">${escape(order.comments)}</div></div>`:''}
-<div style="margin-top:32px;border-top:1px solid #dce3d5;padding-top:14px;font-size:12px;color:#52695b;"><p style="margin:0 0 6px;">For any queries regarding this order, please contact the issuing branch directly using the details above.</p><p style="margin:0;">Please note: Do not send correspondence to info@hareandtortoise.co.uk as this is a generic system email.</p></div>
+<div style="margin-top:32px;border-top:1px solid #dce3d5;padding-top:14px;font-size:12px;color:#52695b;"><p style="margin:0 0 6px;">For any queries regarding this order, please contact the issuing branch directly using the details above.</p><p style="margin:0;">Please send any reply to the issuing branch only. Other copied addresses are for our records.</p></div>
 </td></tr></table></td></tr></table></body></html>`;
 }
