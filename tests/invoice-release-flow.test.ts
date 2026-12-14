@@ -28,7 +28,7 @@ test('claim approval -> recipient/attachment approval -> one send -> partial/fin
  const f=await claimHarness(),order=structuredClone(f.memory.data.get('orders/'+f.record.id));
  assert.ok(invoiceApprovalProblems(f.get()).length);
  await assert.rejects(()=>f.email('send',{confirmed:true,fingerprint:'fabricated'}));
- const send=await f.approve();const r=await f.email('send',send);assert.equal(r.record.claim.state,'SENT');assert.equal(f.sent.length,1);assert.equal(f.sent[0].attachments.length,1);assert.ok(f.sent[0].cc.includes('accounts@example.test'));assert.ok(f.sent[0].cc.includes('info@hareandtortoise.co.uk'));
+ const send=await f.approve();const r=await f.email('send',send);assert.equal(r.record.claim.state,'SENT');assert.equal(f.sent.length,1);assert.equal(f.sent[0].attachments.length,1);assert.ok(f.sent[0].cc.includes('accounts@example.test'));assert.ok(!f.sent[0].cc.includes('info@hareandtortoise.co.uk'));
  await f.email('send',send);assert.equal(f.sent.length,1);assert.equal(f.get().status,'WAITING_CREDIT');
  const outstanding=outstandingClaim(f.get());assert.equal(outstanding,8550);
  let credit=await f.upload('CREDIT');

@@ -96,7 +96,7 @@ test('server dispatch allows unassigned owner and preserves branch restrictions 
 });
 test('routing includes exact supplier, branch and saved copies without exposing SMTP secrets',()=>{
  const route=orderEmailRouting(branch,supplier,{user:branch.email,pass:'private-password',host:'smtp.example.test',port:465,secure:true,cc:['audit@example.test']},{});
- assert.deepEqual(route.to,['supplier@example.test']);assert.deepEqual(route.cc,['branch@example.test','info@hareandtortoise.co.uk','audit@example.test']);assert.equal(route.replyTo,branch.email);
+ assert.deepEqual(route.to,['supplier@example.test']);assert.deepEqual(route.cc,['branch@example.test','audit@example.test']);assert.equal(route.replyTo,branch.email);
  assert.doesNotMatch(JSON.stringify(route),/private-password|smtp.example.test/);
  const changed=orderEmailRouting(branch,{...supplier,email:'changed@example.test'},{user:branch.email,pass:'p',host:'smtp.example.test'},{});
  assert.notEqual(route.routeKey,changed.routeKey);

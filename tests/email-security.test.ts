@@ -231,7 +231,7 @@ test('case-insensitive saved supplier contact is accepted', async () => {
 test('valid saved contact input is accepted while order envelope remains server-controlled', async () => {
   const h = harness(); const r = await h.send({ to: 'supplier@example.test, accounts@example.test', cc: 'branch@example.test, manager@example.test', replyTo: 'accounts@example.test' });
   assert.equal(r.code, 200); assert.deepEqual(h.calls.deliveries[0].mail.to, ['supplier@example.test', 'accounts@example.test']);
-  assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk']);
+  assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test']);
   assert.equal(h.calls.deliveries[0].mail.replyTo, 'branch@example.test');
 });
 test('recipient count is bounded', async () => {
@@ -339,7 +339,7 @@ test('order SMTP login and sender come from the private server branch account', 
   assert.deepEqual(config.auth, { user: 'branch@example.test', pass: 'mock-branch-one-password' });
   assert.equal(config.tls.rejectUnauthorized, true);
   assert.equal(mail.from.address, 'branch@example.test'); assert.equal(mail.from.name, 'Ordering branch');
-  assert.equal(mail.replyTo, 'branch@example.test'); assert.deepEqual(mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk']);
+  assert.equal(mail.replyTo, 'branch@example.test'); assert.deepEqual(mail.cc, ['branch@example.test']);
   assert.deepEqual(h.calls.account, ['b1']);
   assert.doesNotMatch(JSON.stringify(r.data), /mock-branch-one-password|private-server-only-password|smtp\.example\.test/);
 });
@@ -359,12 +359,12 @@ test('non-email SMTP username without a configured sender fails closed', async (
   const h = harness(); h.state.env.SMTP_USER = 'smtp-login'; delete h.state.env.SMTP_FROM_EMAIL; const r = await h.request({ body: storedBody(h, 'credit-claim') }); assert.equal(r.code, 503); noSend(h);
 });
 for (const purpose of ['order', 'resend']) {
-  test(`${purpose} adds mandatory central CC and branch reply address even when omitted by client`, async () => {
+  test(`${purpose} adds the branch copy and branch reply address even when omitted by client`, async () => {
     const h = harness(); const body = purpose === 'order' ? { ...h.baseBody } : storedBody(h, purpose);
     delete (body as Record<string, unknown>).cc; delete (body as Record<string, unknown>).replyTo;
     const r = await h.request({ body }); assert.equal(r.code, 200);
     const { mail } = h.calls.deliveries[0]; assert.deepEqual(mail.from, { name: 'Ordering branch', address: 'branch@example.test' });
-    assert.equal(mail.replyTo, 'branch@example.test'); assert.deepEqual(mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk']);
+    assert.equal(mail.replyTo, 'branch@example.test'); assert.deepEqual(mail.cc, ['branch@example.test']);
   });
   test(`${purpose} overrides a valid client reply address with the branch mailbox`, async () => {
     const h = harness(); const body = purpose === 'order' ? { ...h.baseBody, replyTo: 'accounts@example.test' } : storedBody(h, purpose, { replyTo: 'accounts@example.test' });
@@ -375,23 +375,24 @@ test('another branch uses its own mailbox login, sender and reply address', asyn
   const h = harness(); h.state.user!.role = 'CREATOR';
   const r = await h.send({ branchId: 'b2', cc: 'receiver@example.test', replyTo: 'receiving-manager@example.test' }); assert.equal(r.code, 200);
   const { mail, config } = h.calls.deliveries[0]; assert.deepEqual(config.auth, { user: 'receiver@example.test', pass: 'mock-branch-two-password' });
-  assert.equal(mail.from.address, 'receiver@example.test'); assert.equal(mail.replyTo, 'receiver@example.test'); assert.deepEqual(mail.cc, ['receiver@example.test', 'info@hareandtortoise.co.uk']);
+  assert.equal(mail.from.address, 'receiver@example.test'); assert.equal(mail.replyTo, 'receiver@example.test'); assert.deepEqual(mail.cc, ['receiver@example.test']);
 });
 for (const purpose of ['order', 'resend']) {
-  test(`${purpose} includes administrator-saved external CC addresses in addition to mandatory central CC`, async () => {
+  test(`${purpose} includes administrator-saved external CC addresses in addition to the branch copy`, async () => {
     const h = harness(); h.state.accounts.b1!.cc = ['external-auditor@example.test'];
     const r = await h.request({ body: purpose === 'order' ? h.baseBody : storedBody(h, purpose) }); assert.equal(r.code, 200);
-    assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk', 'external-auditor@example.test']);
+    assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'external-auditor@example.test']);
   });
 }
-test('saved CC recipients are normalized and deduplicated against mandatory CC and primary recipients', async () => {
+test('saved CC recipients are normalized and deduplicated against primary recipients', async () => {
   const h = harness(); h.state.accounts.b1!.cc = ['external@example.test', ' INFO@HAREANDTORTOISE.CO.UK ', 'SUPPLIER@EXAMPLE.TEST', 'EXTERNAL@EXAMPLE.TEST'];
   const r = await h.send(); assert.equal(r.code, 200);
-  assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk', 'external@example.test']);
+  // info@ is no longer added or removed by the app: a branch may keep it as one of its own extra copies.
+  assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'external@example.test', 'info@hareandtortoise.co.uk']);
 });
-test('missing or empty administrator CC still preserves mandatory central CC', async () => {
+test('missing or empty administrator CC copies only the branch', async () => {
   const h = harness(); h.state.accounts.b1!.cc = [];
-  const r = await h.send(); assert.equal(r.code, 200); assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test', 'info@hareandtortoise.co.uk']);
+  const r = await h.send(); assert.equal(r.code, 200); assert.deepEqual(h.calls.deliveries[0].mail.cc, ['branch@example.test']);
 });
 test('HTTP clients cannot request arbitrary external CC even when it is a saved admin recipient', async () => {
   const h = harness(); h.state.accounts.b1!.cc = ['external-auditor@example.test'];

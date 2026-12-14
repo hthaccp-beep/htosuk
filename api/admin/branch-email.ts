@@ -11,7 +11,6 @@ import {activeProfile,verifySession} from '../../server/verified-identity.ts';
 import {OFFICE_COPY_DOC,officeCopyFrom} from '../../shared/office-copy.ts';
 
 export const BRANCH_EMAIL_COLLECTION = '_branch_email_settings';
-export const MANDATORY_EMAIL_CC = 'info@hareandtortoise.co.uk';
 
 type Document = Record<string, unknown>;
 export type EncryptedPassword = { iv: string; tag: string; ciphertext: string };
@@ -114,13 +113,13 @@ function smtpFields(input: Document): Pick<StoredBranchEmailSettings, 'host' | '
   return { host, port: input.port, secure: input.secure, user: singleEmail(input.user) };
 }
 
-export function normalizeBranchEmailCc(value: unknown, excludeOffice = true): string[] {
+export function normalizeBranchEmailCc(value: unknown, _unused = true): string[] {
   if (typeof value !== 'string' || value.length > 4600 || CONTROL.test(value)) {
     return fail(400, 'Use a comma-separated list of additional CC email addresses.');
   }
   if (!value.trim()) return [];
   const entries = value.split(',').map(entry => singleEmail(entry).toLowerCase());
-  const result = [...new Set(entries)].filter(entry => !excludeOffice || entry !== MANDATORY_EMAIL_CC);
+  const result = [...new Set(entries)];
   if (result.length > 18) return fail(400, 'Use at most 18 additional CC email addresses.');
   return result;
 }
@@ -274,7 +273,7 @@ export function createBranchEmailSettingsHandler(deps: BranchEmailSettingsDepend
       }
       const key = deps.env.EMAIL_SETTINGS_ENCRYPTION_KEY;
       encryptionKey(key);
-      const officeCopy = async () => deps.getOfficeCopy ? deps.getOfficeCopy() : MANDATORY_EMAIL_CC;
+      const officeCopy = async () => deps.getOfficeCopy ? deps.getOfficeCopy() : '';
       const stored = await deps.getSettings(branchId);
       let metadata: ReturnType<typeof readMetadata> | undefined;
       let existing: BranchEmailAccount | undefined;
