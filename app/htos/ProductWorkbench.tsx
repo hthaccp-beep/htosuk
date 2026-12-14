@@ -21,7 +21,7 @@ type Row={id:string;values:Product;original:Product;expected:string};
 
 /** What a product still lacks for ordering, invoice checks and delivery checks (Cat 7, 14 Dec 2026). */
 export const missingInfo=(p:Partial<Product>):string[]=>[p.casePrice==null&&p.packPrice==null&&'price',!p.categoryId&&'category',!p.storage&&'storage',p.vatRate==null&&'VAT'].filter(Boolean) as string[];
-export function ProductWorkbench({onIndividual}:{onIndividual:()=>void}){
+export function ProductWorkbench({viewSwitch}:{viewSwitch:(guard:()=>boolean,disabled:boolean)=>React.ReactNode}){
  const store=useAppStore(),action=useAction();const [supplier,setSupplier]=useState(''),[rows,setRows]=useState<Row[]>([]),[search,setSearch]=useState(''),[page,setPage]=useState(0),[reorder,setReorder]=useState(false),[preview,setPreview]=useState(false),[requestId,setRequestId]=useState(()=>crypto.randomUUID()),[onlyChanged,setOnlyChanged]=useState(false);
  const request=useContext(CatalogImportContext);
  const [fileFlow,setFileFlow]=useState(false);
@@ -56,7 +56,7 @@ export function ProductWorkbench({onIndividual}:{onIndividual:()=>void}){
  const currentPage=Math.min(page,Math.max(0,Math.ceil(visible.length/30)-1));
  const selected=reorder?rows:changed;
  return <div className="h-product-workbench h-editor-spreadsheet">
- <div className="h-workbench-heading"><Button variant="quiet" disabled={action.busy||fileFlow} onClick={()=>{if(confirmDiscard())onIndividual();}}>← Product catalogue</Button><span>One supplier · one file format</span></div>
+ {viewSwitch(confirmDiscard,action.busy||fileFlow)}
  <Panel title="Bulk edit & files" subtitle="Choose a supplier. Edit cells or select products to update together.">
   <div className={`h-editor-start ${fileFlow?'has-file-flow':''}`}><div className="h-editor-tools"><Field label="Supplier" hint="Each task is for one supplier. HTOS asks again after you save, so a file never goes to the wrong supplier."><select aria-label="Supplier" required disabled={action.busy||fileFlow} value={supplier} onChange={e=>{if(confirmDiscard())load(e.target.value);}}><option value="">Select supplier</option>{store.suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>{!supplier&&lastSupplier&&store.suppliers.some(x=>x.id===lastSupplier)&&<Button variant="quiet" disabled={action.busy||fileFlow} onClick={()=>load(lastSupplier)}>Carry on with {store.suppliers.find(x=>x.id===lastSupplier)!.name}</Button>}
   </div><ProductTransfer compact onFlowChange={setFileFlow} key={supplier} supplierId={supplier} disabled={!catalogue.ready||dirty||action.busy} onSaved={()=>load('')} onExit={()=>load('')}/></div>
@@ -96,7 +96,7 @@ export function ProductWorkbench({onIndividual}:{onIndividual:()=>void}){
     };
     return <tr key={r.id} className={fields.length?'is-edited':''}><td className="h-editor-select"><input type="checkbox" aria-label={'Select '+r.values.name+' ('+(r.values.itemCode||r.id)+')'} checked={selectedIds.has(r.id)} onChange={e=>setSelectedIds(current=>{const next=new Set(current);e.target.checked?next.add(r.id):next.delete(r.id);return next;})}/></td>{visibleColumns.map(key=><td key={key} data-column={key} className={key==='product'?'h-editor-pinned':''}>{cell(key)}</td>)}<td className="h-editor-spacer"/></tr>;
    })}</tbody></table></div></fieldset>
-   {!visible.length&&<Empty title={rows.length?'No products match':'No products for this supplier'}>{rows.length?'Change the search or turn off Edited only.':'Return to the catalogue to add a product.'}</Empty>}
+   {!visible.length&&<Empty title={rows.length?'No products match':'No products for this supplier'}>{rows.length?'Change the search or turn off Edited only.':'Open Product list above to add a product.'}</Empty>}
    <div className="h-editor-pagination"><span>{visible.length?currentPage*30+1:0}–{Math.min(visible.length,(currentPage+1)*30)} of {visible.length}</span><Button variant="quiet" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</Button><Button variant="quiet" disabled={(currentPage+1)*30>=visible.length} onClick={()=>setPage(currentPage+1)}>Next</Button></div>
    <div className="h-editor-savebar"><div><strong>{dirty?`${changed.length} products edited${reorder?' · order changed':''}`:'No unsaved changes'}</strong><small>Review your changes before applying them.</small></div><Button variant="secondary" disabled={!dirty||action.busy} onClick={()=>{if(confirmDiscard())load('');}}>Discard changes</Button><Button disabled={!selected.length||action.busy} onClick={()=>{const bad=selected.find(r=>productEditorErrors(r.values).length);if(bad){action.setError(`${bad.values.name||'Unnamed product'}: ${productEditorErrors(bad.values).join(' ')}`);return;}const cleared=!owner&&selected.find(r=>(['casePrice','packPrice'] as const).some(k=>r.values[k]==null&&r.original[k]!=null));if(cleared){action.setError(`${cleared.values.name}: only the owner or GM can remove a price. Type the new price instead, or Undo.`);return;}action.setError('');setPreview(true);}}>Review changes →</Button></div>
   </>}

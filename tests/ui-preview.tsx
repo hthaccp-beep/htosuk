@@ -180,7 +180,7 @@ function PreviewRoot(){
   :tableDraft
    ?<SimpleInvoiceTableDraft request={checkRequest} products={previewStore.getState().products} onOpenClassic={()=>openChecks(false)} onOpenWeeklyReport={openReports}/>
    :search.get('bulkGrid')==='isolated'
-    ?<MenuApiProvider value={specPreviewApi}><HashRouter><div className="h-app" style={{padding:12}}><ProductWorkbench onIndividual={()=>{}}/></div></HashRouter></MenuApiProvider>
+    ?<MenuApiProvider value={specPreviewApi}><HashRouter><div className="h-app" style={{padding:12}}><ProductWorkbench viewSwitch={()=>null}/></div></HashRouter></MenuApiProvider>
     :search.get('catalogConflicts')==='isolated'
      ?<HashRouter><div style={{padding:24}}><h1>CSV conflict test</h1><ProductTransfer supplierId="qa-s" onSaved={()=>{}}/></div></HashRouter>
      :search.has('supplierReview')
