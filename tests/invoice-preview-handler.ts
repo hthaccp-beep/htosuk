@@ -8,6 +8,7 @@ import {sampleDraft,sampleOrder,sampleOutOfStock,sampleOwner,sampleReceivedPrice
 import {replacementCases,replacementDraft} from './fixtures/later-deliveries.ts';
 import type {LaterDelivery} from '../shared/later-delivery.ts';
 /** Preview only: ?readStopped=1 shows a stopped AI reading with Try again (18 Dec 2026). */
+let previewAllowanceLimit=200;
 let previewReadStopped=typeof location!=='undefined'&&new URLSearchParams(location.search).has('readStopped');
 import type {OrderRecord} from '../types.ts';
 
@@ -231,6 +232,10 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
     if(stored)return stored;
     const meta=current.documents.find(d=>d.id===body.documentId);
     return {name:(meta?.name||'SAMPLE-invoice').replace(/\.pdf$/i,'.png'),mime:'image/png',base64:renderSampleInvoicePng(current)};
+   }
+   if(action==='invoice-case-ai-allowance'||action==='invoice-case-ai-allowance-save'){
+    if(action==='invoice-case-ai-allowance-save')previewAllowanceLimit=Number(body.monthlyLimitPence);
+    return {configured:true,month:'2026-12',limitPence:previewAllowanceLimit,usedPence:185,leftPence:Math.max(0,previewAllowanceLimit-185),canEdit:true};
    }
    if(action==='invoice-case-reading-retry'){previewReadStopped=false;return {reading:{state:'PAUSED',completed:2,total:7}};}
    if(action==='invoice-case-reading-status'&&previewReadStopped)return {state:'FAILED_OR_UNCERTAIN',reason:'CUT_OFF',canRetry:true,canRead:false,canRecover:false,enabled:true,prepared:true,canPrepare:false};

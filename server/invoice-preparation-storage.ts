@@ -1,3 +1,4 @@
+import {SECTION_RESERVE_PENCE} from './invoice-reading-budget.ts';
 import {createHash} from 'node:crypto';
 import {preparationPartLength,preparationRevision,type PreparationManifest} from '../shared/invoice-preparation.ts';
 import {validatePreparedInvoiceJob,sectionDigest,type PreparedInvoiceJob,type PreparedInvoiceSection} from './invoice-section-jobs.ts';
@@ -27,7 +28,7 @@ async function assemble(db:any,stored:StoredPreparation):Promise<PreparedInvoice
   const parts=await Promise.all(Array.from({length:s.parts},(_,i)=>ref.collection('parts').doc(s.id+'-'+i).get()));
   const base64=parts.map(p=>p.data()?.base64||'').join('');
   if(base64.length!==s.length||Buffer.from(base64,'base64').toString('base64')!==base64)fail('A prepared section is missing or corrupt. No reading was started.');
-  sections.push({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64,reservePence:60});
+  sections.push({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64,reservePence:SECTION_RESERVE_PENCE});
  }
  const plan={documentHash:manifest.documentHash,revision:manifest.revision,confirmed:true,sections};
  await validatePreparedInvoiceJob(plan);return plan;
@@ -45,7 +46,7 @@ export async function loadStoredInvoicePreparation(db:any,documentId:string,docu
 }
 export async function storedInvoicePreparationLoader(db:any,documentId:string,documentHash:string,jobId:string){
  const stored=await loadSealed(db,documentId,documentHash,jobId);
- const plan:PreparedInvoiceJob={documentHash,revision:stored.revision,confirmed:true,sections:stored.sections.map(s=>({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64:'',reservePence:60}))};
+ const plan:PreparedInvoiceJob={documentHash,revision:stored.revision,confirmed:true,sections:stored.sections.map(s=>({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64:'',reservePence:SECTION_RESERVE_PENCE}))};
  return {plan,async section(requested:PreparedInvoiceSection){
   const s=stored.sections.find(s=>s.id===requested.id);if(!s||s.sha256!==requested.sha256)fail('Stored section identity changed.');
   const ref=preparationRef(db,documentId,stored.id),parts=await Promise.all(Array.from({length:s.parts},(_,i)=>ref.collection('parts').doc(s.id+'-'+i).get()));

@@ -1,3 +1,4 @@
+import {type InvoiceBudgetConfig,invoiceAllowanceSummary,saveMonthlyAllowance} from './invoice-reading-budget.ts';
 import {invoiceReceiptSummary} from '../shared/invoice-receipt-summary.ts';
 import {invoiceCaseRead,invoiceCaseReadingState,type InvoiceReadGate} from './invoice-case-reader.ts';
 import {invoicePreparationAction} from './invoice-preparation-storage.ts';
@@ -30,7 +31,7 @@ export function validateInvoiceDocument(input:any){
 }
 
 /** Private collections in the existing database. No client listeners or direct client writes. */
-export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false,reader?:InvoiceReadGate){
+export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false,reader?:InvoiceReadGate,allowance?:InvoiceBudgetConfig|null){
  if(!enabled)throw new InvoiceCaseError('The new invoice workflow is awaiting release approval. Use the offline preview.',503);
  if(typeof body.action==='string'&&body.action.startsWith('invoice-case-preparation-'))return invoicePreparationAction(db,uid,body);
  if(body.action==='invoice-case-read')return invoiceCaseRead(db,uid,body,reader);
@@ -58,6 +59,17 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
    for(const summary of batch)if(summary)summaries.push(summary);
   }
   return {summaries};
+ }
+ if(body.action==='invoice-case-ai-allowance'||body.action==='invoice-case-ai-allowance-save'){
+  // 18 Dec 2026: the AI reading allowance is monthly. Accounts and approvers see what is used and left;
+  // only the owner changes the monthly limit, because it is spending.
+  if(!isInvoiceAccounts(user,roles)&&!isInvoiceApprover(user,roles)&&user.role!=='CREATOR'&&user.role!=='GM')throw new InvoiceCaseError('Accounts review permission is required.',403);
+  if(body.action==='invoice-case-ai-allowance-save'){
+   if(user.role!=='CREATOR')throw new InvoiceCaseError('Only the owner can change the monthly AI allowance.',403);
+   if(!allowance)throw new InvoiceCaseError('Invoice AI reading has no approved allowance on the server.',409);
+   try{await saveMonthlyAllowance(db,uid,body.monthlyLimitPence);}catch(e){throw new InvoiceCaseError(e instanceof Error?e.message:'Choose a monthly limit.');}
+  }
+  return {...await invoiceAllowanceSummary(db,allowance??null),canEdit:user.role==='CREATOR'};
  }
  if(body.action==='invoice-case-check-settings'||body.action==='invoice-case-check-settings-save'){
   const owner=user.role==='CREATOR'||user.role==='GM';

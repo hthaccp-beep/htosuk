@@ -1,3 +1,4 @@
+import {SECTION_RESERVE_PENCE} from './invoice-reading-budget.ts';
 import {preparedImageInfo} from '../shared/prepared-image.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import {invoiceReaderModel} from './invoice-reader.ts';
@@ -66,7 +67,7 @@ export function invoiceSectionProvider(options:{apiKey:string;fetch:typeof fetch
  if(typeof options.fetch!=='function')throw new Error('Provide an explicitly authorised invoice transport.');
  return async(section,requestId)=>{
   // Conservative allowance used by the existing trial; this is not an exchange-rate quote.
-  if(section.reservePence<60)throw new Error('The paid section reader requires a verified 60p reservation.');
+  if(section.reservePence<SECTION_RESERVE_PENCE)throw new Error('The paid section reader requires a verified reservation.');
   const result=await readSection(section.kind,Buffer.from(section.base64,'base64'),section.sha256,{...options,requestId});
   validateInvoiceSectionResult(section.kind,result.data);
   return {data:result.data,usage:result.usage,chargePence:Math.max(1,Math.ceil(result.usage.estimatedUsd*200))};

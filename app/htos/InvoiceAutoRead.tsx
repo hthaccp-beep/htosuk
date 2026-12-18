@@ -25,7 +25,7 @@ export function shouldAutoFillFromDraft(record:InvoiceCase){
 
 /** Plain words for why the AI stopped (18 Dec 2026), so Accounts know what to do next. */
 export const readingStopText:Record<string,string>={
- BUDGET:'The AI reading allowance is used up for now.',
+ BUDGET:'This month\'s AI reading allowance is used up. The owner can raise it in Settings > Accounts.',
  AI:'The AI service did not answer properly for one part of the invoice.',
  DOCUMENT:'The invoice file could not be opened for reading.',
  SCAN:'The cleaned-up scan is missing or changed.',

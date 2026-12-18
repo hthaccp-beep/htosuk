@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {defaultInvoiceCheckSettings,sanitiseInvoiceCheckSettings,type InvoiceCheckSettings} from '../../shared/invoice-check-settings';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {Button} from './ui';
+import {InvoiceAiAllowance} from './InvoiceAiAllowance';
 
 /** The owner's rules for the invoice check: price rounding allowed and automatic approval of perfect invoices. */
 export function InvoiceCheckRules({settingsPage=false}:{settingsPage?:boolean}={}){
@@ -20,5 +21,6 @@ export function InvoiceCheckRules({settingsPage=false}:{settingsPage?:boolean}={
   </form>}
   {message&&<p role="status" className="h-notice success">{message}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
+  <InvoiceAiAllowance settingsPage={settingsPage}/>
  </section>;
 }
