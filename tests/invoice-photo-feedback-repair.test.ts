@@ -48,3 +48,10 @@ test('saved upload and submission indicators never imply invoice approval',()=>{
  assert.equal(uploadSummaryLabel({...summary,receipt:'SUBMITTED',status:'REVIEW'}),'Waiting for review');assert.equal(uploadSummaryLabel(undefined),'Status unavailable');
  assert.ok(!('lines' in summary));assert.ok(!('documentsData' in summary));
 });
+test('provider keeps OpenAI\'s short error code, never its message',async()=>{
+ const bytes=jpeg(),section={id:'totals',kind:'totals' as const,page:1,width:80,height:64,base64:bytes.toString('base64'),sha256:createHash('sha256').update(bytes).digest('hex'),reservePence:60};
+ const reader=invoiceSectionProvider({apiKey:'sk-offline-placeholder',fetch:async()=>new Response(JSON.stringify({error:{message:'You exceeded your current quota <secret>',type:'insufficient_quota',code:'insufficient_quota'}}),{status:429})});
+ await assert.rejects(()=>reader(section,'offline'),(e:any)=>e.diagnostics?.httpStatus===429&&e.diagnostics?.errorCode==='insufficient_quota'&&!JSON.stringify(e.diagnostics).includes('secret'));
+ const cut=invoiceSectionProvider({apiKey:'sk-offline-placeholder',fetch:async()=>new Response(JSON.stringify({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},usage:{input_tokens:1,output_tokens:1},output:[]}))});
+ await assert.rejects(()=>cut(section,'offline'),(e:any)=>e.diagnostics?.errorCode==='incomplete_max_output_tokens');
+});

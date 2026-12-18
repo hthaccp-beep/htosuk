@@ -7,6 +7,7 @@ import {storedInvoiceReader} from '../server/invoice-reader-connection.ts';
 import {invoiceReadJobId,readingStopReason,MAX_READING_RETRIES,STALLED_READING_MS} from '../server/invoice-case-reader.ts';
 import {uploadInvoicePreparation} from '../shared/invoice-preparation.ts';
 import type {PreparedInvoiceJob} from '../server/invoice-section-jobs.ts';
+import {aiFailureText} from '../shared/invoice-ai-failure.ts';
 import {backgroundReadLimits} from '../server/invoice-background-read.ts';
 import {invoiceMemoryStore} from './fixtures/invoice-memory-store.ts';
 import {sectionSample} from './fixtures/invoice-sections.ts';
@@ -18,10 +19,11 @@ function png(){
  const ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(64,0);ihdr.writeUInt32BE(64,4);ihdr[8]=8;ihdr[9]=2;
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',ihdr),chunk('IDAT',deflateSync(Buffer.alloc((64*3+1)*64))),chunk('IEND',Buffer.alloc(0))]);
 }
+const accountsUser={id:'sample-accounts',active:true,role:'STAFF',displayName:'Accounts',branchIds:['sample-putney'],supplierIds:['sample-foods'],permissionMode:'CUSTOM',customPermissions:['review_invoices','view_prices']};
 /** A fake AI that fails the sections listed in failOn (once each). */
 async function setup(failOn:string[]=[]){
  const {record,bundle}=sectionSample(false,false);record.documents=[];
- const memory=invoiceMemoryStore([['_invoice_cases/'+record.id,record],['users/'+sampleOwner.id,sampleOwner],['users/'+sampleStaff.id,sampleStaff],['settings/role_permissions',{map:{}}],['_invoice_read_jobs/budget-offline',{approved:true,capPence:500,allocatedPence:0}]]);
+ const memory=invoiceMemoryStore([['_invoice_cases/'+record.id,record],['users/'+sampleOwner.id,sampleOwner],['users/sample-accounts',accountsUser],['users/'+sampleStaff.id,sampleStaff],['settings/role_permissions',{map:{}}],['_invoice_read_jobs/budget-offline',{approved:true,capPence:500,allocatedPence:0}]]);
  const calls:string[]=[],failing=new Set(failOn);
  const reader=async(s:any)=>{calls.push(s.id);if(failing.delete(s.id))throw new Error('provider timeout');return {data:bundle.results.find(r=>r.id===s.id)!.data,chargePence:1,usage:{inputTokens:10,outputTokens:10,estimatedUsd:.0001}};};
  const call=(body:any,uid=sampleOwner.id)=>invoiceCaseAction(memory.db,uid,{caseId:record.id,...body},true,storedInvoiceReader(memory.db,'offline',reader));
@@ -69,8 +71,11 @@ test('Try again is limited, and a reading cut off mid-run can be restarted',asyn
  await assert.rejects(()=>f.call({action:'invoice-case-reading-retry',...f.identity}),/not stopped/);
  // Used-up retries.
  f.memory.data.set(f.jobKey,{...job,state:'FAILED_OR_UNCERTAIN',reason:'AI',retries:MAX_READING_RETRIES});
- status=await f.call({action:'invoice-case-reading-status',...f.identity});assert.equal(status.canRetry,false);
- await assert.rejects(()=>f.call({action:'invoice-case-reading-retry',...f.identity}),/Type the figures/);
+ status=await f.call({action:'invoice-case-reading-status',...f.identity},'sample-accounts');assert.equal(status.canRetry,false);
+ await assert.rejects(()=>f.call({action:'invoice-case-reading-retry',...f.identity},'sample-accounts'),/Type the figures/);
+ // The owner can always start it again, e.g. after topping up the AI account.
+ status=await f.call({action:'invoice-case-reading-status',...f.identity});assert.equal(status.canRetry,true);
+ const again=await f.call({action:'invoice-case-reading-retry',...f.identity});assert.equal(again.reading.state,'PAUSED');
 });
 
 test('plain stop reasons and background runs that fit inside the 120 s limit',()=>{
@@ -81,4 +86,14 @@ test('plain stop reasons and background runs that fit inside the 120 s limit',()
  assert.equal(readingStopReason(new Error('x')),'OTHER');
  // Last section may start at runMs and take up to 90 s; Vercel stops the function at 120 s.
  assert.ok(backgroundReadLimits.runMs+90000<120000);
+});
+
+test('the page is told what the AI service answered for the failed part',async()=>{
+ const f=await setup(['items-1']);
+ await f.read();await assert.rejects(f.read,/Invoice reading stopped/);
+ const key=f.jobKey+'/sections/state',state=f.memory.data.get(key);
+ state.sections.find((x:any)=>x.id==='items-1').failure={httpStatus:429,phase:'REQUEST',errorCode:'insufficient_quota',elapsedMs:300};
+ const status=await f.call({action:'invoice-case-reading-status',...f.identity});
+ assert.deepEqual(status.detail,{httpStatus:429,phase:'REQUEST',errorCode:'insufficient_quota',elapsedMs:300});
+ assert.match(aiFailureText(status.detail)!.text,/no credit left/);
 });

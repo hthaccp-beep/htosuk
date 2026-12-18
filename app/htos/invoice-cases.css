@@ -540,3 +540,4 @@
 .ic-invoice-checks .ic-row{display:flex;gap:16px;margin-top:8px}
 .ic-ai-allowance{margin-top:6px}
 .ic-ai-allowance.is-low .ic-step-note{color:#9a662a}
+.ic-auto-read-code{color:var(--muted,#6b766e);font-size:11px}

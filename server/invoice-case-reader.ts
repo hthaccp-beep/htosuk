@@ -53,7 +53,8 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
    if(!open)throw new InvoiceCaseError('This invoice is past the checking stage, so the AI does not read it again.',409);
    const now=Date.now();
    if(!(job?.state==='FAILED_OR_UNCERTAIN'||stalled(job,now)))throw new InvoiceCaseError('The AI reading has not stopped, so there is nothing to start again.',409);
-   if((job.retries||0)>=MAX_READING_RETRIES)throw new InvoiceCaseError('The AI has been started again '+MAX_READING_RETRIES+' times already. Type the figures from the scan instead.',409);
+   // The owner may always start it again (for example after topping up the AI account); others 3 times.
+   if(profile.data()?.role!=='CREATOR'&&(job.retries||0)>=MAX_READING_RETRIES)throw new InvoiceCaseError('The AI has been started again '+MAX_READING_RETRIES+' times already. Type the figures from the scan instead.',409);
    const sectionsRef=jobRef.collection('sections').doc('state'),sections=(await tx.get(sectionsRef)).data();
    let completed=0,total=0;
    if(sections?.sections){
@@ -74,7 +75,11 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
    const preparation=source?.preparedId?(await tx.get(db.collection('_invoice_case_documents').doc(document.id).collection('preparations').doc(source.preparedId))).data():null;
    const prepared=preparation?.state==='READY'&&preparation.documentHash===document.sha256;
    const isStalled=stalled(job,Date.now()),stopped=job?.state==='FAILED_OR_UNCERTAIN'||isStalled;
-   return {state:isStalled?'STALLED':job?.state||'NOT_READ',completed:job?.completed,total:job?.total,...(stopped?{reason:isStalled?'CUT_OFF':job.reason||'OTHER'}:{}),canRetry:!!gate&&!!accounts&&open&&stopped&&(job.retries||0)<MAX_READING_RETRIES,canRead:!!gate&&open&&(!gate.requiresPreparation||prepared)&&(!job||gate.resumable===true&&job.state==='PAUSED'),canRecover:open&&job?.state==='RESULT_REQUIRES_RECOVERY',enabled:!!gate,prepared,canPrepare:open&&photo&&!job&&!prepared,preparationRequired:!!gate?.requiresPreparation};
+   // 18 Dec 2026: what the AI service answered for the part that failed (bounded codes only), so the page can say why.
+   const failedPart=stopped?(await tx.get(jobRef.collection('sections').doc('state'))).data()?.sections?.find((x:any)=>x.state==='UNCERTAIN'&&x.failure)?.failure:null;
+   const detail=failedPart?{...(Number.isSafeInteger(failedPart.httpStatus)?{httpStatus:failedPart.httpStatus}:{}),...(typeof failedPart.phase==='string'?{phase:failedPart.phase}:{}),...(typeof failedPart.errorCode==='string'?{errorCode:failedPart.errorCode}:{}),...(Number.isSafeInteger(failedPart.elapsedMs)?{elapsedMs:failedPart.elapsedMs}:{})}:null;
+   const owner=profile.data()?.role==='CREATOR';
+   return {state:isStalled?'STALLED':job?.state||'NOT_READ',completed:job?.completed,total:job?.total,...(stopped?{reason:isStalled?'CUT_OFF':job.reason||'OTHER'}:{}),...(detail?{detail}:{}),retries:job?.retries||0,canRetry:!!gate&&!!accounts&&open&&stopped&&(owner||(job.retries||0)<MAX_READING_RETRIES),canRead:!!gate&&open&&(!gate.requiresPreparation||prepared)&&(!job||gate.resumable===true&&job.state==='PAUSED'),canRecover:open&&job?.state==='RESULT_REQUIRES_RECOVERY',enabled:!!gate,prepared,canPrepare:open&&photo&&!job&&!prepared,preparationRequired:!!gate?.requiresPreparation};
   }
   if(!open||record.version!==body.expectedVersion)throw new InvoiceCaseError('This review is locked or changed. Reload before recovering.',409);
   if(job?.state!=='RESULT_REQUIRES_RECOVERY'||!job.result?.draft||job.documentId!==document.id||job.caseId!==record.id)throw new InvoiceCaseError('No completed result is available for recovery.',409);
