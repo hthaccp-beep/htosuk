@@ -233,6 +233,18 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
     const meta=current.documents.find(d=>d.id===body.documentId);
     return {name:(meta?.name||'SAMPLE-invoice').replace(/\.pdf$/i,'.png'),mime:'image/png',base64:renderSampleInvoicePng(current)};
    }
+   if(action==='invoice-case-ai-trial-list'||action==='invoice-case-ai-trial-run'){
+    // 18 Dec 2026: sample data for the owner's Gemini vs OpenAI reading test (no AI is called).
+    const ok=(label:string,expected:string,found:string,good=true)=>({label,expected,found,ok:good});
+    const results=[{caseId:'trial-1',model:'gemini-3.5-flash-lite',supplier:'Tazaki Foods',branch:'HT4',reference:'TZ-88120',costPence:3.4,seconds:14,failed:false,truth:'CHECKED',
+      gemini:{checked:7,correct:7,percent:100,checks:[ok('Invoice number','TZ-88120','TZ-88120'),ok('Invoice date','2026-12-12','2026-12-12'),ok('Net total','£412.60','£412.60'),ok('VAT','£0.00','£0.00'),ok('Invoice total','£412.60','£412.60'),ok('Salmon fillet','4 × £38.50','4 × £38.50'),ok('Sushi rice 20kg','2 × £29.80','2 × £29.80')]},
+      openai:{checked:7,correct:6,percent:86,checks:[ok('Invoice number','TZ-88120','TZ-88120'),ok('Invoice date','2026-12-12','2026-12-12'),ok('Net total','£412.60','£412.60'),ok('VAT','£0.00','£0.00'),ok('Invoice total','£412.60','£412.60'),ok('Salmon fillet','4 × £38.50','4 × £38.50'),ok('Sushi rice 20kg','2 × £29.80','not found',false)]}},
+     {caseId:'trial-2',model:'gemini-3.5-flash-lite',supplier:'T&S Enterprise',branch:'HT2',reference:'',costPence:2.9,seconds:11,failed:true,reason:'1 of 5 parts failed',code:'429 RESOURCE_EXHAUSTED'}];
+    if(action==='invoice-case-ai-trial-run')return {result:results[0],spentPence:63,capPence:500,hint:null};
+    return {invoices:[{caseId:'trial-1',supplier:'Tazaki Foods',branch:'HT4',date:'2026-12-12',reference:'TZ-88120',checked:true,openaiRead:true},{caseId:'trial-3',supplier:'JFC',branch:'HT1',date:'2026-12-15',reference:'JF-55120',checked:true,openaiRead:true},{caseId:'trial-2',supplier:'T&S Enterprise',branch:'HT2',date:'2026-12-16',reference:'',checked:false,openaiRead:false}],
+     results,summary:[{model:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)',tested:2,failed:1,againstChecked:1,geminiPercent:100,openaiPercent:86,avgCostPence:3.2,avgSeconds:13}],
+     models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)'},{id:'gemini-3.8-flash',label:'Gemini 3.8 Flash (stronger)'}],spentPence:63,capPence:500,keyReady:true};
+   }
    if(action==='invoice-case-ai-allowance'||action==='invoice-case-ai-allowance-save'){
     if(action==='invoice-case-ai-allowance-save')previewAllowanceLimit=Number(body.monthlyLimitPence);
     return {configured:true,month:'2026-12',limitPence:previewAllowanceLimit,usedPence:185,leftPence:Math.max(0,previewAllowanceLimit-185),canEdit:true};

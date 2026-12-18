@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import type {InvoiceCase} from '../../shared/invoice-case';
 import {invoiceExtractionDraft,matchInvoiceExtraction} from '../../shared/invoice-extraction';
 import {readInvoiceToEnd} from '../../shared/invoice-auto-read';
+import {aiFailureText} from '../../shared/invoice-ai-failure';
 
 type AutoReadView='CHECKING'|'READING'|'BACKGROUND'|'BACKGROUND_SLOW'|'DONE'|'NEEDS_SCAN'|'OFF'|'STOPPED'|'PAUSED'|'NONE';
 
@@ -54,13 +55,13 @@ export function InvoiceAutoRead({record,locked,blocked,request,onRecord,fillFrom
  onTypeByHand?:()=>void;
  pollMs?:number;
 }){
- const [view,setView]=useState<AutoReadView>('CHECKING'),[progress,setProgress]=useState(''),[reason,setReason]=useState(''),[canRetry,setCanRetry]=useState(false),[retrying,setRetrying]=useState(false),[retryError,setRetryError]=useState('');
+ const [view,setView]=useState<AutoReadView>('CHECKING'),[progress,setProgress]=useState(''),[reason,setReason]=useState(''),[canRetry,setCanRetry]=useState(false),[failure,setFailure]=useState<ReturnType<typeof aiFailureText>>(null),[retrying,setRetrying]=useState(false),[retryError,setRetryError]=useState('');
  const started=useRef(''),filled=useRef(''),alive=useRef(true),version=useRef(record.version),hereRuns=useRef(0);
  version.current=record.version;
  const documentId=autoReadDocumentId(record),hasDraft=!!invoiceExtractionDraft(record);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;onReadingChange(false);};},[onReadingChange]);
 
- const stop=(status:any)=>{setReason(status?.reason||'');setCanRetry(!!status?.canRetry);setView('STOPPED');};
+ const stop=(status:any)=>{setReason(status?.reason||'');setFailure(aiFailureText(status?.detail));setCanRetry(!!status?.canRetry);setView('STOPPED');};
  /** Read on this screen until done. A refusal usually means the server is reading it right now. */
  const readHere=async(isActive:()=>boolean)=>{
   hereRuns.current++;setView('READING');onReadingChange(true);
@@ -153,13 +154,14 @@ export function InvoiceAutoRead({record,locked,blocked,request,onRecord,fillFrom
   NEEDS_SCAN:<>The photo has not been cropped yet, so the AI cannot read it. <button type="button" className="ic-simple-inline-action" onClick={onOpenScan}>Crop the photo and start the AI →</button></>,
   OFF:<>AI reading is switched off. Type the invoice figures from the scan.{byHand}</>,
   STOPPED:<>
-   <strong>AI reading stopped before it finished.</strong> {readingStopText[reason]||readingStopText.OTHER} No figures were changed.{' '}
+   <strong>AI reading stopped before it finished.</strong> {failure?failure.text:readingStopText[reason]||readingStopText.OTHER} No figures were changed.{' '}
    {canRetry
     ?<button type="button" className="ic-auto-read-retry" disabled={retrying||blocked} title={blocked?'Save or discard your changes first.':undefined} onClick={()=>void retry()}>{retrying?'Starting…':'Try again'}</button>
     :<button type="button" className="ic-simple-inline-action" onClick={onOpenScan}>Open scan review →</button>}
    {byHand}
    {blocked&&canRetry&&<small> Save or discard your changes first, then press Try again.</small>}
    {retryError&&<small role="alert" className="ic-auto-read-error"> {retryError}</small>}
+   {failure&&<small className="ic-auto-read-code"> (AI service answer: {failure.code})</small>}
   </>,
   PAUSED:<>AI reading paused part-way. <button type="button" className="ic-simple-inline-action" onClick={onOpenScan}>Continue in scan review →</button></>,
   NONE:hasDraft?'AI has read the invoice.':!documentId?'No invoice has been uploaded yet.':locked?'This invoice is past the checking stage, so the AI does not read it again.':!record.receipt.submittedAt?'Waiting for staff to submit the delivery report.':<>AI reading is not available for this document. Compare it with the scan by hand.{byHand}</>,

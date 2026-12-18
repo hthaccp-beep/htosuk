@@ -49,3 +49,16 @@ test('viewer zoom steps stop at the ends',()=>{
  assert.equal(nextZoom(1,1),1.25);assert.equal(nextZoom(1,-1),0.75);
  assert.equal(nextZoom(viewerZoomSteps[viewerZoomSteps.length-1],1),4);assert.equal(nextZoom(0.5,-1),0.5);
 });
+
+test('AI service answers in plain words',async()=>{
+ const {aiFailureText}=await import('../shared/invoice-ai-failure.ts');
+ assert.match(aiFailureText({httpStatus:429,errorCode:'insufficient_quota'})!.text,/no credit left/);
+ assert.match(aiFailureText({httpStatus:429,errorCode:'rate_limit_exceeded'})!.text,/too many requests/);
+ assert.match(aiFailureText({httpStatus:401})!.text,/key/);
+ assert.match(aiFailureText({httpStatus:404,errorCode:'model_not_found'})!.text,/model/);
+ assert.match(aiFailureText({httpStatus:200,phase:'VALIDATION',errorCode:'incomplete_max_output_tokens'})!.text,/answer limit/);
+ assert.match(aiFailureText({phase:'VALIDATION'})!.text,/did not fit/);
+ assert.match(aiFailureText({phase:'REQUEST',errorCode:'ABORT_ERR',elapsedMs:90000})!.text,/90 seconds/);
+ assert.equal(aiFailureText(null),null);
+ assert.equal(aiFailureText({httpStatus:429,errorCode:'insufficient_quota'})!.code,'429 insufficient_quota');
+});
