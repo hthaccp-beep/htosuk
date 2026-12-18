@@ -538,3 +538,5 @@
 .ic-simple-mark-text.is-done{background:#e8f4ea;color:#286246}
 .ic-simple-mark-text.is-follow{background:#fbefe0;color:#8a5a1f}
 .ic-invoice-checks .ic-row{display:flex;gap:16px;margin-top:8px}
+.ic-ai-allowance{margin-top:6px}
+.ic-ai-allowance.is-low .ic-step-note{color:#9a662a}

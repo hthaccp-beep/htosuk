@@ -65,11 +65,16 @@ test('changed recipient, CC, message or corrupt attachment prevents sending',asy
 test('disabled sending, absent Accounts email and unapproved routing cannot dispatch',async()=>{
  const f=await claimHarness();f.mailbox.accountsCc=[];await assert.rejects(()=>f.approve(),/Accounts email/);f.mailbox.accountsCc=['accounts@example.test'];const send=await f.approve();f.deps.env.HTOS_ENABLE_EMAIL='false';await assert.rejects(()=>f.email('send',send),/disabled/);assert.equal(f.sent.length,0);
 });
-test('new £2 stage is created atomically once; old allowance is never reset or topped up',async()=>{
+test('monthly allowance is created atomically once; used amounts are never reset or topped up',async()=>{
  const memory=invoiceMemoryStore([['_invoice_read_jobs/budget-old',{approved:true,capPence:200,allocatedPence:163}]]),old=structuredClone(memory.data.get('_invoice_read_jobs/budget-old'));
  const config=invoiceBudgetConfig({HTOS_INVOICE_READING_BUDGET_ID:'stage2',HTOS_INVOICE_READING_CAP_PENCE:'200',HTOS_INVOICE_READING_BUDGET_APPROVAL:'Owner chat 11 November 2026'})!;
- await Promise.all([ensureInvoiceReadingBudget(memory.db,config),ensureInvoiceReadingBudget(memory.db,config)]);assert.equal(memory.data.get('_invoice_read_jobs/budget-stage2').capPence,200);
- memory.data.get('_invoice_read_jobs/budget-stage2').allocatedPence=60;await ensureInvoiceReadingBudget(memory.db,config);assert.equal(memory.data.get('_invoice_read_jobs/budget-stage2').allocatedPence,60);
- await assert.rejects(()=>ensureInvoiceReadingBudget(memory.db,{...config,capPence:1000}),/No allowance was reset/);assert.deepEqual(memory.data.get('_invoice_read_jobs/budget-old'),old);
+ const dec=new Date('2026-12-18T22:00:00Z'),key='_invoice_read_jobs/budget-stage2-2026-12';
+ await Promise.all([ensureInvoiceReadingBudget(memory.db,config,dec),ensureInvoiceReadingBudget(memory.db,config,dec)]);assert.equal(memory.data.get(key).capPence,200);
+ memory.data.get(key).allocatedPence=60;await ensureInvoiceReadingBudget(memory.db,config,dec);assert.equal(memory.data.get(key).allocatedPence,60);
+ // A new limit applies to this month straight away, keeping what is used.
+ await ensureInvoiceReadingBudget(memory.db,{...config,capPence:1000},dec);assert.equal(memory.data.get(key).capPence,1000);assert.equal(memory.data.get(key).allocatedPence,60);
+ assert.deepEqual(memory.data.get('_invoice_read_jobs/budget-old'),old);
+ // An unapproved document is never turned into an allowance.
+ memory.data.set(key,{...memory.data.get(key),approved:false});await assert.rejects(()=>ensureInvoiceReadingBudget(memory.db,config,dec),/not approved/);
  assert.equal(invoiceBudgetConfig({HTOS_INVOICE_READING_BUDGET_ID:'stage2',HTOS_INVOICE_READING_CAP_PENCE:'200'}),null);
 });

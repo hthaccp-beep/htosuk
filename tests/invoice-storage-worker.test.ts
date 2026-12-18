@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {invoiceCaseAction} from '../server/invoice-case-service.ts';
 import {storedInvoiceReader,configuredInvoiceReader} from '../server/invoice-reader-connection.ts';
 import {invoiceReadJobId} from '../server/invoice-case-reader.ts';
+import {monthlyBudgetId} from '../server/invoice-reading-budget.ts';
 import {loadStoredInvoicePreparation} from '../server/invoice-preparation-storage.ts';
 import {preparationManifest,uploadInvoicePreparation} from '../shared/invoice-preparation.ts';
 import type {PreparedInvoiceJob} from '../server/invoice-section-jobs.ts';
@@ -72,7 +73,7 @@ test('original upload -> private prepared parts -> persisted worker -> Accounts 
  await assert.rejects(()=>f.call({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]}),/prepared photo/);assert.equal(f.calls.length,0);
  await uploadInvoicePreparation(f.call,f.identity,f.plan);
  const repeat=await uploadInvoicePreparation(f.call,f.identity,f.plan);assert.equal(repeat.ready,true);
- const loaded=await loadStoredInvoicePreparation(f.get().db,f.identity.documentId,f.plan.documentHash,invoiceReadJobId(f.record.id,f.plan.documentHash));assert.equal(loaded.sections[0].reservePence,60);
+ const loaded=await loadStoredInvoicePreparation(f.get().db,f.identity.documentId,f.plan.documentHash,invoiceReadJobId(f.record.id,f.plan.documentHash));assert.equal(loaded.sections[0].reservePence,15);
  status=await f.call({action:'invoice-case-reading-status',...f.identity});assert.equal(status.canRead,true);assert.equal(status.canPrepare,false);
  f.get().reads.length=0;
  await f.call({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]});assert.equal(f.calls.length,1);
@@ -126,7 +127,9 @@ test('enabled server connection uses the stored photo and server budget with moc
   return new Response(JSON.stringify({id:'offline',status:'completed',usage:{input_tokens:10,output_tokens:10},output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(sectionSample().bundle.results.find(r=>r.id==='header')!.data)}]}]}),{status:200});
  });
  const result=await invoiceCaseAction(f.get().db,sampleOwner.id,{action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId],budgetId:'browser-override',model:'unapproved-model'},true,gate);
- assert.equal(result.reading.completed,1);assert.equal(calls,1);assert.equal(f.get().data.get('_invoice_read_jobs/budget-offline').allocatedPence,1);
+ assert.equal(result.reading.completed,1);assert.equal(calls,1);
+ // 18 Dec 2026: the approved budget is carried over as a monthly allowance; the old document is untouched.
+ assert.equal(f.get().data.get('_invoice_read_jobs/budget-'+monthlyBudgetId('offline')).allocatedPence,1);assert.equal(f.get().data.get('_invoice_read_jobs/budget-offline').allocatedPence,0);
  assert.equal(f.get().data.has('_invoice_read_jobs/budget-browser-override'),false);
 });
 test('corrupt sealed pixels stop before AI and retain the reserved allowance',async()=>{
@@ -134,7 +137,7 @@ test('corrupt sealed pixels stop before AI and retain the reserved allowance',as
  const part=[...f.get().data.keys()].find(p=>p.includes('/preparations/')&&p.endsWith('/parts/header-0'))!;
  f.get().data.set(part,{base64:'AAAA'});
  await assert.rejects(()=>f.call({action:'invoice-case-read',...f.identity,documentIds:[f.identity.documentId]}),/stopped/);
- assert.equal(f.calls.length,0);assert.equal(f.get().data.get('_invoice_read_jobs/budget-offline').allocatedPence,60);
+ assert.equal(f.calls.length,0);assert.equal(f.get().data.get('_invoice_read_jobs/budget-offline').allocatedPence,15);
 });
 test('staff crop and read their own submitted invoice straight after upload, without seeing figures',async()=>{
  const f=await setup(),mem=f.get(),key='_invoice_cases/'+f.record.id;

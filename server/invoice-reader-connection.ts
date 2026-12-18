@@ -5,7 +5,7 @@ import {firestoreSectionJobStore,type SectionReader} from './invoice-section-job
 import {invoiceSectionProvider} from './invoice-section-provider.ts';
 import type {Environment} from '../shared/htos-config.ts';
 import type {InvoiceReadGate} from './invoice-case-reader.ts';
-import {invoiceBudgetConfig,ensureInvoiceReadingBudget} from './invoice-reading-budget.ts';
+import {resolveBudgetConfig,ensureInvoiceReadingBudget,monthlyBudgetId} from './invoice-reading-budget.ts';
 
 /** Explicit server-only wiring; the browser cannot choose a budget, key, model or provider. */
 export function storedInvoiceReader(db:any,budgetId:string,read:SectionReader):InvoiceReadGate{
@@ -20,11 +20,14 @@ export function configuredInvoiceReader(db:any,env:Environment,transport:typeof 
  if(env.HTOS_ENABLE_INVOICE_CASES!=='true'||env.HTOS_ENABLE_INVOICE_READING!=='true'||!externalServiceEnabled('OCR',env))return undefined;
  const apiKey=env.HTOS_INVOICE_OPENAI_API_KEY,budgetId=env.HTOS_INVOICE_READING_BUDGET_ID;
  if(!apiKey?.startsWith('sk-')||!budgetId||!/^[\w-]{1,80}$/.test(budgetId))return undefined;
- const config=invoiceBudgetConfig(env);
- // Existing approved budgets remain supported; a new stage requires explicit server approval.
- const gate=storedInvoiceReader(db,budgetId,invoiceSectionProvider({apiKey,fetch:transport,timeoutMs:90000}));
- return {...gate,async read(documents,jobId){
-  if(config)await ensureInvoiceReadingBudget(db,config);
-  return gate.read(documents,jobId);
+ const provider=invoiceSectionProvider({apiKey,fetch:transport,timeoutMs:90000});
+ // 18 Dec 2026: the allowance is monthly (budget-<id>-<yyyy-mm>), using the approved limit. Only when no
+ // approved limit exists at all is the single budget document used exactly as before.
+ return {resumable:true,requiresPreparation:true,async read(documents,jobId){
+  const config=await resolveBudgetConfig(db,env);
+  if(!config)return storedInvoiceReader(db,budgetId,provider).read(documents,jobId);
+  const now=new Date();
+  await ensureInvoiceReadingBudget(db,config,now);
+  return storedInvoiceReader(db,monthlyBudgetId(config.id,now),provider).read(documents,jobId);
  }} satisfies InvoiceReadGate;
 }
