@@ -16,6 +16,21 @@ export class InvoiceReadingPending extends Error {
  constructor(completed:number,total:number){super('Completed sections saved. Continue with unread sections.');this.completed=completed;this.total=total;}
 }
 const clean=(v:unknown)=>JSON.parse(JSON.stringify(v));
+/** A run lasts at most 120 s on Vercel; a job still RUNNING after this was cut off and will never finish by itself. */
+export const STALLED_READING_MS=180000;
+/** Accounts may restart a stopped reading by hand a few times; never automatically. */
+export const MAX_READING_RETRIES=3;
+export type ReadingStopReason='BUDGET'|'AI'|'DOCUMENT'|'SCAN'|'CUT_OFF'|'OTHER';
+/** Plain reason codes only: no raw provider text is stored. */
+export function readingStopReason(error:unknown):ReadingStopReason{
+ const m=error instanceof Error?error.message:'';
+ if(/budget/i.test(m))return 'BUDGET';
+ if(/Section reading stopped|uncertain usage|Unverified|section usage/i.test(m))return 'AI';
+ if(/Document unavailable|integrity|Original document/i.test(m))return 'DOCUMENT';
+ if(/Prepar|prepared/i.test(m))return 'SCAN';
+ return 'OTHER';
+}
+const stalled=(job:any,now:number)=>job?.state==='RUNNING'&&now-Date.parse(job.startedAt||job.updatedAt||'')>STALLED_READING_MS;
 export const invoiceReadJobId=(caseId:string,hash:string)=>createHash('sha256').update(caseId+'|'+hash).digest('hex');
 /** Status and recovery never contact a provider. Browser input cannot supply a draft. */
 export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:InvoiceReadGate){
@@ -26,17 +41,40 @@ export async function invoiceCaseReadingState(db:any,uid:string,body:any,gate?:I
   if(!snapshot.exists)throw new InvoiceCaseError('Invoice record not found.',404);
   const record=snapshot.data() as InvoiceCase,accounts=assertInvoiceScanAccess({...profile.data(),id:uid},roles.data()?.map||{},record,body.documentId);
   if(body.action==='invoice-case-reading-recover'&&!accounts)throw new InvoiceCaseError('Only Accounts can recover a saved reading.',403);
+  if(body.action==='invoice-case-reading-retry'&&!accounts)throw new InvoiceCaseError('Only Accounts can start the reading again.',403);
   const document=record.documents.find(d=>d.id===body.documentId&&['INVOICE','DELIVERY'].includes(d.kind));
   if(!document)throw new InvoiceCaseError('Original document not found.');
   const jobRef=db.collection('_invoice_read_jobs').doc(invoiceReadJobId(record.id,document.sha256)),job=(await tx.get(jobRef)).data();
   const open=!!record.receipt.submittedAt&&record.status!=='APPROVED'&&!record.claim&&!record.laterReceipts?.some(r=>r.status==='APPROVED');
+  if(body.action==='invoice-case-reading-retry'){
+   // 18 Dec 2026: a stopped reading used to stay stopped for ever. Accounts may restart it by hand: finished
+   // sections are kept, only unfinished ones are read again. Uncertain usage stays counted against the budget.
+   if(!gate)throw new InvoiceCaseError('Invoice AI is not enabled.',503);
+   if(!open)throw new InvoiceCaseError('This invoice is past the checking stage, so the AI does not read it again.',409);
+   const now=Date.now();
+   if(!(job?.state==='FAILED_OR_UNCERTAIN'||stalled(job,now)))throw new InvoiceCaseError('The AI reading has not stopped, so there is nothing to start again.',409);
+   if((job.retries||0)>=MAX_READING_RETRIES)throw new InvoiceCaseError('The AI has been started again '+MAX_READING_RETRIES+' times already. Type the figures from the scan instead.',409);
+   const sectionsRef=jobRef.collection('sections').doc('state'),sections=(await tx.get(sectionsRef)).data();
+   let completed=0,total=0;
+   if(sections?.sections){
+    for(const section of sections.sections){
+     if(section.state==='RESERVED'||section.state==='UNCERTAIN'){section.state='PENDING';delete section.token;section.retried=(section.retried||0)+1;}
+     if(section.state==='COMPLETE')completed++;total++;
+    }
+    tx.set(sectionsRef,clean(sections));
+   }
+   const at=new Date(now).toISOString();
+   tx.set(jobRef,clean({caseId:record.id,documentId:document.id,state:'PAUSED',completed,total,retries:(job.retries||0)+1,retriedBy:uid,retriedAt:at,lastStop:stalled(job,now)?'CUT_OFF':job.reason||'OTHER',updatedAt:at}));
+   return {reading:{state:'PAUSED',completed,total}};
+  }
   if(body.action!=='invoice-case-reading-recover'){
    const photo=['image/jpeg','image/png'].includes(document.mime);
    // 9.85: a scanned PDF from the staff scan carries its own prepared sections.
    const source=photo||document.mime==='application/pdf'?(await tx.get(db.collection('_invoice_case_documents').doc(document.id))).data():null;
    const preparation=source?.preparedId?(await tx.get(db.collection('_invoice_case_documents').doc(document.id).collection('preparations').doc(source.preparedId))).data():null;
    const prepared=preparation?.state==='READY'&&preparation.documentHash===document.sha256;
-   return {state:job?.state||'NOT_READ',completed:job?.completed,total:job?.total,canRead:!!gate&&open&&(!gate.requiresPreparation||prepared)&&(!job||gate.resumable===true&&job.state==='PAUSED'),canRecover:open&&job?.state==='RESULT_REQUIRES_RECOVERY',enabled:!!gate,prepared,canPrepare:open&&photo&&!job&&!prepared,preparationRequired:!!gate?.requiresPreparation};
+   const isStalled=stalled(job,Date.now()),stopped=job?.state==='FAILED_OR_UNCERTAIN'||isStalled;
+   return {state:isStalled?'STALLED':job?.state||'NOT_READ',completed:job?.completed,total:job?.total,...(stopped?{reason:isStalled?'CUT_OFF':job.reason||'OTHER'}:{}),canRetry:!!gate&&!!accounts&&open&&stopped&&(job.retries||0)<MAX_READING_RETRIES,canRead:!!gate&&open&&(!gate.requiresPreparation||prepared)&&(!job||gate.resumable===true&&job.state==='PAUSED'),canRecover:open&&job?.state==='RESULT_REQUIRES_RECOVERY',enabled:!!gate,prepared,canPrepare:open&&photo&&!job&&!prepared,preparationRequired:!!gate?.requiresPreparation};
   }
   if(!open||record.version!==body.expectedVersion)throw new InvoiceCaseError('This review is locked or changed. Reload before recovering.',409);
   if(job?.state!=='RESULT_REQUIRES_RECOVERY'||!job.result?.draft||job.documentId!==document.id||job.caseId!==record.id)throw new InvoiceCaseError('No completed result is available for recovery.',409);
@@ -69,7 +107,8 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
    if(prepared?.state!=='READY'||prepared.documentHash!==document.sha256||prepared.caseId!==record.id)throw new InvoiceCaseError('Save the prepared photo before starting the reading.');
   }
   if(existing.exists&&!(gate.resumable===true&&existing.data()?.state==='PAUSED'))throw new InvoiceCaseError('This document has already been submitted for AI reading. Review its result or reconcile the failed attempt before retrying.',409);
-  tx.set(jobRef,{caseId:record.id,documentId:document.id,startedBy:uid,state:'RUNNING',startedAt:new Date().toISOString()});
+  const retries=existing.data()?.retries;
+  tx.set(jobRef,{caseId:record.id,documentId:document.id,startedBy:uid,state:'RUNNING',startedAt:new Date().toISOString(),...(retries?{retries}:{})});
   return {record,document,jobId,jobRef};
  });
  let result:InvoiceReaderResult|undefined;
@@ -95,11 +134,11 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
   });
  }catch(error){
   if(error instanceof InvoiceReadingPending){
-   await db.runTransaction(async(tx:any)=>{tx.set(started.jobRef,{caseId:body.caseId,documentId:started.document.id,state:'PAUSED',completed:error.completed,total:error.total,updatedAt:new Date().toISOString()});});
+   await db.runTransaction(async(tx:any)=>{const retries=(await tx.get(started.jobRef)).data()?.retries;tx.set(started.jobRef,{caseId:body.caseId,documentId:started.document.id,...(retries?{retries}:{}),state:'PAUSED',completed:error.completed,total:error.total,updatedAt:new Date().toISOString()});});
    return {reading:{state:'PAUSED',completed:error.completed,total:error.total}};
   }
   // Retain failed/uncertain attempts: a second click must never cause an automatic paid retry.
-  await db.runTransaction(async(tx:any)=>{tx.set(started.jobRef,{caseId:body.caseId,documentId:started.document.id,state:result?'RESULT_REQUIRES_RECOVERY':'FAILED_OR_UNCERTAIN',...(result?{result:clean(result)}:{}),finishedAt:new Date().toISOString()});});
+  await db.runTransaction(async(tx:any)=>{const previous=(await tx.get(started.jobRef)).data();tx.set(started.jobRef,{caseId:body.caseId,documentId:started.document.id,state:result?'RESULT_REQUIRES_RECOVERY':'FAILED_OR_UNCERTAIN',...(result?{result:clean(result)}:{reason:readingStopReason(error)}),...(previous?.retries?{retries:previous.retries}:{}),finishedAt:new Date().toISOString()});});
   if(error instanceof InvoiceCaseError)throw error;
   throw new InvoiceCaseError('Invoice reading stopped. No figures changed and no automatic retry was made. Check the trial result and usage before retrying.',503);
  }

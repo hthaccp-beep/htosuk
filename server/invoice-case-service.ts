@@ -34,7 +34,7 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
  if(!enabled)throw new InvoiceCaseError('The new invoice workflow is awaiting release approval. Use the offline preview.',503);
  if(typeof body.action==='string'&&body.action.startsWith('invoice-case-preparation-'))return invoicePreparationAction(db,uid,body);
  if(body.action==='invoice-case-read')return invoiceCaseRead(db,uid,body,reader);
- if(['invoice-case-reading-status','invoice-case-reading-recover'].includes(body.action))return invoiceCaseReadingState(db,uid,body,reader);
+ if(['invoice-case-reading-status','invoice-case-reading-recover','invoice-case-reading-retry'].includes(body.action))return invoiceCaseReadingState(db,uid,body,reader);
  if(typeof body.action==='string'&&body.action.startsWith('invoice-case-later-'))return laterDeliveryAction(db,uid,body);
  const [profile,roleSnapshot]=await Promise.all([db.collection('users').doc(uid).get(),db.collection('settings').doc('role_permissions').get()]);
  const user={...profile.data(),id:uid},roles=roleSnapshot.data()?.map||{};

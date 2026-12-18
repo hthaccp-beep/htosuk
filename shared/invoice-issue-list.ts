@@ -2,15 +2,16 @@ import type {SimpleOrderedRow,SimpleTableMark,SimpleUnmatchedRow} from './simple
 import {sameUnit} from './invoice-supplier-memory.ts';
 
 /** Problem groups, in the order Accounts sees them. */
-export type InvoiceIssueGroup='CONFIRM'|'QTY'|'PRICE'|'EXTRA'|'CHECK';
+export type InvoiceIssueGroup='CONFIRM'|'QTY'|'PRICE'|'EXTRA'|'NOT_READ'|'CHECK';
 export const issueGroupTitles:Record<InvoiceIssueGroup,string>={
  CONFIRM:'New supplier wording: confirm once',
  QTY:'Short, missing or damaged',
  PRICE:'Price different from agreed',
  EXTRA:'Billed but not ordered',
+ NOT_READ:'Not read from the invoice yet',
  CHECK:'Other checks',
 };
-export const issueGroupOrder:InvoiceIssueGroup[]=['CONFIRM','QTY','PRICE','EXTRA','CHECK'];
+export const issueGroupOrder:InvoiceIssueGroup[]=['CONFIRM','QTY','PRICE','EXTRA','NOT_READ','CHECK'];
 
 /** Ordered / Received / Billed for one line: the three-way check in one place. */
 export interface IssueFigures {ordered:number;unit:string;received?:number;billed?:number;agreedPrice?:number;billedPrice?:number}
@@ -46,6 +47,31 @@ export function quickConfirmable(reading:NonNullable<SimpleOrderedRow['matchRead
  return !unit||sameUnit(unit,orderUnit);
 }
 
+/**
+ * One plain sentence for why an item needs a look (18 Dec 2026), used on the Check result and in the
+ * item table instead of "Marked for follow-up" or a status code.
+ */
+export function plainRowReason(r:Pick<SimpleOrderedRow,'orderQty'|'orderUnit'|'orderPrice'|'receiveQty'|'receiveBilledQty'|'receivePrice'|'priceDiffers'|'qtyDiffers'|'codeDiffers'|'unitNote'|'statusLabel'>&Partial<Pick<SimpleOrderedRow,'needsMatchConfirm'>>):string{
+ const parts:string[]=[];
+ const notRead=r.receiveBilledQty==null&&r.receivePrice==null;
+ if(r.receiveQty!=null&&r.receiveQty<r.orderQty)parts.push(`Short: received ${r.receiveQty} of ${r.orderQty} ${r.orderUnit}`);
+ else if(r.receiveQty!=null&&r.receiveQty>r.orderQty)parts.push(`Received ${r.receiveQty}, ordered ${r.orderQty} ${r.orderUnit}`);
+ const staff=r.statusLabel.split(' · ').filter(p=>/^(Damage|Out of stock|Incorrect)/.test(p)).map(p=>p.replace(/\s*\((\d+(?:\.\d+)?)\)/,' $1').toLowerCase());
+ if(staff.length)parts.push('Staff reported '+staff.join(', '));
+ if(notRead)parts.push('Not read from the invoice yet: billed quantity and price unknown');
+ else{
+  if(r.receiveBilledQty!=null&&r.receiveQty!=null&&r.receiveBilledQty>r.receiveQty)parts.push(`Billed ${r.receiveBilledQty} but received ${r.receiveQty}`);
+  else if(r.receiveBilledQty!=null&&r.receiveQty==null&&r.receiveBilledQty!==r.orderQty)parts.push(`Billed ${r.receiveBilledQty}, ordered ${r.orderQty}`);
+  if(r.priceDiffers&&r.orderPrice!=null&&r.receivePrice!=null){const d=r.receivePrice-r.orderPrice;parts.push(`Price ${pounds(Math.abs(d))} ${d>0?'more':'less'} than agreed each`);}
+  else if(r.receivePrice==null)parts.push('Price not read from the invoice');
+  else if(r.orderPrice==null)parts.push('No agreed price to compare');
+ }
+ if(r.codeDiffers)parts.push('Product code differs from the order');
+ if(r.needsMatchConfirm)parts.push('Confirm the invoice wording is this item');
+ else if(r.unitNote)parts.push(r.unitNote);
+ return parts.join('. ')||'Matches the order';
+}
+
 export function orderedIssue(r:OrderedInput):InvoiceIssueItem|null{
  const problems:string[]=[];
  const figures:IssueFigures={ordered:r.orderQty,unit:r.orderUnit,...(r.receiveQty!=null?{received:r.receiveQty}:{}),...(r.receiveBilledQty!=null?{billed:r.receiveBilledQty}:{}),...(r.orderPrice!=null?{agreedPrice:r.orderPrice}:{}),...(r.receivePrice!=null?{billedPrice:r.receivePrice}:{})};
@@ -77,7 +103,11 @@ export function orderedIssue(r:OrderedInput):InvoiceIssueItem|null{
   group??='CHECK';
  }
  if(r.unitNote&&!confirm){problems.push(r.unitNote);group??='CHECK';}
- if(!problems.length&&r.mark==='FOLLOW'){problems.push('Marked for follow-up');group='CHECK';}
+ if(!problems.length&&r.mark==='FOLLOW'){
+  const notRead=r.receiveBilledQty==null&&r.receivePrice==null;
+  problems.push(notRead?'Not read from the invoice yet: billed quantity and price unknown. Check the scan, or press Try again above.':plainRowReason(r));
+  group=notRead?'NOT_READ':'CHECK';
+ }
  if(!problems.length||!group)return null;
  const priceRise=r.priceDiffers&&r.orderPrice!=null&&r.receivePrice!=null&&r.receivePrice>r.orderPrice?{agreed:r.orderPrice,billed:r.receivePrice}:undefined;
  return {id:r.id,kind:'ORDERED',group,lineId:r.lineId,name:r.orderProductName,problems,mark:r.mark,estimatePence:r.mark==='FOLLOW'&&!confirm?r.creditEstimatePence:0,figures,...(confirm?{confirm}:{}),...(priceRise?{priceRise}:{})};

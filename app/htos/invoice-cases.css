@@ -494,3 +494,47 @@
 .ic-recent-names button{min-height:44px;padding:8px 16px;border:2px solid #cfd8c8;border-radius:22px;background:#fff;color:#22301d;font:inherit;font-weight:600;cursor:pointer}
 .ic-recent-names button.selected{border-color:#3f6034;background:#eef4e8}
 @media(max-width:520px){.ic-quick-choice{grid-template-columns:1fr}}
+/* 18 Dec 2026: background reading and Try again on the Check result. */
+.ic-result-card .ic-auto-read.is-background{color:#264673;font-weight:600}
+.ic-result-card .ic-auto-read.is-background_slow,.ic-result-card .ic-auto-read.is-off{color:#9a662a}
+.ic-auto-read-retry{margin:0 6px;padding:5px 14px;border-radius:8px;border:1px solid #1f3d2b;background:#1f3d2b;color:#fff;font-weight:600;font-size:13px;cursor:pointer}
+.ic-auto-read-retry:disabled{opacity:.55;cursor:not-allowed}
+.ic-auto-read-error{color:#a3322a}
+/* 18 Dec 2026: big invoice viewer. */
+.ic-simple-doc-zoom{display:block;padding:0;border:0;background:none;cursor:zoom-in;max-width:100%}
+.ic-simple-doc-zoom:focus-visible{outline:2px solid #2d6a4f;outline-offset:2px}
+.ic-simple-doc-enlarge{font-weight:700;border:0;background:none;padding:0;cursor:pointer}
+.ic-simple-doc-foot{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ic-viewer{position:fixed;inset:0;z-index:1000;background:rgba(18,24,21,.94);display:flex;flex-direction:column;color:#fff}
+.ic-viewer-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:#173a31;border-bottom:1px solid #2c5446}
+.ic-viewer-name{flex:1 1 200px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.ic-viewer-choices{display:flex;gap:6px;flex-wrap:wrap}
+.ic-viewer-choices button{padding:5px 10px;border-radius:6px;border:1px solid #3c6153;background:#214b3e;color:#eef3ea;font-size:12px;font-weight:600;cursor:pointer}
+.ic-viewer-choices button.active{background:#fff;color:#173a31;border-color:#fff}
+.ic-viewer-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ic-viewer-tools button,.ic-viewer-tools a{display:inline-flex;align-items:center;gap:5px;min-height:36px;min-width:36px;justify-content:center;padding:4px 10px;border-radius:8px;border:1px solid #3c6153;background:#214b3e;color:#fff;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+.ic-viewer-tools button:disabled{opacity:.45;cursor:not-allowed}
+.ic-viewer-tools .ic-viewer-level{min-width:64px}
+.ic-viewer-tools .ic-viewer-close{background:#fff;color:#173a31;border-color:#fff}
+.ic-viewer-area{flex:1;overflow:auto;cursor:grab;touch-action:pan-x pan-y pinch-zoom;padding:16px}
+.ic-viewer-area:active{cursor:grabbing}
+.ic-viewer-page{margin:0 auto;max-width:none;transition:width .12s ease}
+.ic-viewer-page img{display:block;width:100%;height:auto;background:#fff;border-radius:4px;box-shadow:0 4px 24px rgba(0,0,0,.4);user-select:none}
+.ic-viewer-pdf{flex:1;width:100%;border:0;background:#fff}
+.ic-viewer-hint{margin:0;padding:6px 14px;font-size:12px;color:#c9d6cf;text-align:center}
+@media(max-width:640px){.ic-viewer-tools span{display:none}.ic-viewer-area{padding:6px}}
+/* 18 Dec 2026: Ordered / Received / Billed / Difference columns and plain reasons. */
+.ic-simple-filter-help{margin:6px 0 0;font-size:12px;color:var(--muted,#6b766e);max-width:620px;line-height:1.45}
+.ic-simple-diff{font-size:13px;line-height:1.4;font-weight:600;color:#2c4a3e}
+.ic-simple-status-edit{display:flex;flex-direction:column;gap:3px;margin-top:6px;font-size:11px;color:var(--muted,#6b766e)}
+.ic-issue-group.is-not_read h3{color:#9a662a}
+.ic-invoice-checks{margin:10px 0 14px;padding:12px 14px;border:1px solid #efd9b8;background:#fff8ee;border-radius:10px}
+.ic-invoice-checks h3{margin:0 0 6px;font-size:14px;color:#7a4f1d}
+.ic-invoice-checks ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.45}
+.ic-invoice-checks .ic-simple-inline-action{margin-left:4px}
+.ic-invoice-checks.is-ok{border-color:#cfe3d3;background:#f1f8f2}
+.ic-invoice-checks.is-ok h3{color:#286246}
+.ic-simple-mark-text{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.ic-simple-mark-text.is-done{background:#e8f4ea;color:#286246}
+.ic-simple-mark-text.is-follow{background:#fbefe0;color:#8a5a1f}
+.ic-invoice-checks .ic-row{display:flex;gap:16px;margin-top:8px}

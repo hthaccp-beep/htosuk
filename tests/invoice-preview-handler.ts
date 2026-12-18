@@ -7,6 +7,8 @@ import {itemReviewSample} from './fixtures/invoice-item-review.ts';
 import {sampleDraft,sampleOrder,sampleOutOfStock,sampleOwner,sampleReceivedPriceDifference,sampleReviewed,sampleStaff} from './fixtures/invoice-workflow.ts';
 import {replacementCases,replacementDraft} from './fixtures/later-deliveries.ts';
 import type {LaterDelivery} from '../shared/later-delivery.ts';
+/** Preview only: ?readStopped=1 shows a stopped AI reading with Try again (18 Dec 2026). */
+let previewReadStopped=typeof location!=='undefined'&&new URLSearchParams(location.search).has('readStopped');
 import type {OrderRecord} from '../types.ts';
 
 function renderSampleInvoicePng(record:InvoiceCase):string {
@@ -230,6 +232,8 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
     const meta=current.documents.find(d=>d.id===body.documentId);
     return {name:(meta?.name||'SAMPLE-invoice').replace(/\.pdf$/i,'.png'),mime:'image/png',base64:renderSampleInvoicePng(current)};
    }
+   if(action==='invoice-case-reading-retry'){previewReadStopped=false;return {reading:{state:'PAUSED',completed:2,total:7}};}
+   if(action==='invoice-case-reading-status'&&previewReadStopped)return {state:'FAILED_OR_UNCERTAIN',reason:'CUT_OFF',canRetry:true,canRead:false,canRecover:false,enabled:true,prepared:true,canPrepare:false};
    if(action==='invoice-case-reading-status'||action==='invoice-case-reading-recover'){
     const current=ensureCase(caseId);
     return {state:'IDLE',canRead:true,canRecover:false,enabled:true,prepared:true,canPrepare:false,preparationRequired:false,record:structuredClone(current)};

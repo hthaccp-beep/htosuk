@@ -11,10 +11,14 @@ import {activeDocuments} from '../../shared/invoice-case';
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
 import {InvoiceReadingPanel} from './InvoiceReadingPanel';
 import {InvoiceAutoRead} from './InvoiceAutoRead';
+import {InvoiceViewer,EnlargeButton} from './InvoiceViewer';
+import {aiFieldMarks,aiFieldHint} from '../../shared/invoice-ai-fields';
 import {invoiceIssueList,type InvoiceIssueItem} from '../../shared/invoice-issue-list';
 import {supplierMemory} from '../../shared/invoice-supplier-memory';
 import {defaultInvoiceCheckSettings,sanitiseInvoiceCheckSettings,type InvoiceCheckSettings} from '../../shared/invoice-check-settings';
 import {InvoiceCheckResult} from './InvoiceCheckResult';
+import {plainRowReason} from '../../shared/invoice-issue-list';
+import {invoiceLevelChecks} from '../../shared/invoice-level-checks';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
 import {Button,Heading,Tag,api,day,money} from './ui';
@@ -111,6 +115,7 @@ export function SimpleInvoiceTableWorkspace({
  // Cleaned-up scan the AI read (cropped + enhanced). Shown first; the original stays one click away.
  const [docScan,setDocScan]=useState<{id:string;url:string}|null>(null);
  const [docView,setDocView]=useState<'scan'|'original'>('scan');
+ const [viewerOpen,setViewerOpen]=useState(false);
  const scanUrlRef=useRef('');
  const [docError,setDocError]=useState('');
  const [copiedRef,setCopiedRef]=useState(false);
@@ -409,6 +414,9 @@ export function SimpleInvoiceTableWorkspace({
  const locked=record.status==='APPROVED'||(!!record.claim&&['SENT','SENDING','UNCERTAIN'].includes(record.claim.state));
  const claim=record.claim;
  const hasDraft=Boolean(invoiceExtractionDraft(record));
+ const aiRead=invoiceExtractionDraft(record)?.extracted;
+ const aiMarks=aiFieldMarks(aiRead,{reference:invoiceRef,date:invoiceDate,net:netInput,vat:vatInput,gross:grossInput,adjustment:adjInput});
+ const aiHint=(field:keyof typeof aiMarks)=>aiFieldHint(aiMarks[field],field==='reference'?aiRead?.reference:field==='date'?aiRead?.date:aiRead?.[field]!=null?'£'+Number(aiRead[field]).toFixed(2):null);
  const savedReading=invoiceExtractionDraft(record);
  const identityProblems=savedReading?documentIdentityProblems(record,savedReading.extracted):[];
  const readDoc=savedReading?activeDocuments(record).find(d=>d.id===savedReading.documentId):undefined;
@@ -432,6 +440,9 @@ export function SimpleInvoiceTableWorkspace({
   : effectiveUnmatched;
 
  const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched);
+ const invoiceChecks=invoiceLevelChecks({hasDraft,reference:invoiceRef,date:invoiceDate,netPence,vatPence,grossPence,
+  linesPence:totalsCheck.allOrderedBilledKnown?totalsCheck.orderedLineBilledSumPence+totalsCheck.unmatchedExtraSumPence+adjustmentPence:undefined,
+  aiWarnings:invoiceExtractionDraft(record)?.warnings});
  const primaryDoc=activeDocuments(record).find(d=>d.id===activeDocId)||activeDocuments(record)[0];
  const titleInfo=formatInvoiceWorkspaceTitle(record);
  const pendingExtraCount=effectiveUnmatched.filter(u=>!u.savedDecision).length;
@@ -1003,13 +1014,14 @@ export function SimpleInvoiceTableWorkspace({
           request={request}
           onReadingChange={setAutoReading}
           onOpenScan={()=>jumpToTarget('READING')}
+          onTypeByHand={()=>jumpToTarget('TOTALS')}
           fillFromDraft={async()=>{const result=await act('use-extraction');if(result)setNotice('Invoice number, date, totals and prices filled in from the AI reading. Please check them against the scan.');}}
           onRecord={next=>{setRecord(next);syncFromRecord(next,true);setNotice('AI reading finished. Check the result below.');}}
          />
         </div>
        </div>
        <div className="ic-simple-card-body">
-        {issueList.allMatched&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
+        {issueList.allMatched&&invoiceChecks.length===0&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
         {/* Wrong document warnings sit at the very top (10 Dec 2026), not inside scan review. */}
         {record.returnedToBranch&&<div role="status" className="h-notice ic-sent-back"><strong>Sent back to the branch</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Waiting for the branch to fix it and submit again.</small></div>}
         {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)} Check the scan. If it is the wrong document, replace it or ask the branch for the right one.
@@ -1020,6 +1032,14 @@ export function SimpleInvoiceTableWorkspace({
          linesPence={totalsCheck.allOrderedBilledKnown?totalsCheck.orderedLineBilledSumPence+totalsCheck.unmatchedExtraSumPence+adjustmentPence:undefined}
          orderPence={record.lines.every(l=>l.expectedPrice!=null)?record.lines.reduce((s,l)=>s+Math.round(l.ordered*(l.expectedPrice||0)*100),0):undefined}
         />
+        {!locked&&!autoReading&&invoiceChecks.length>0&&<div className="ic-invoice-checks" role="region" aria-label="Invoice details to check">
+         <h3>Invoice details to check ({invoiceChecks.length})</h3>
+         <ul>{invoiceChecks.map(c=><li key={c.id}>{c.text}</li>)}</ul>
+         <div className="ic-row">
+          {invoiceChecks.some(c=>c.target==='TOTALS')&&<button type="button" className="ic-simple-inline-action" onClick={()=>jumpToTarget('TOTALS')}>Go to invoice details →</button>}
+          {invoiceChecks.some(c=>c.target==='READING')&&<button type="button" className="ic-simple-inline-action" onClick={()=>jumpToTarget('READING')}>Open scan review →</button>}
+         </div>
+        </div>}
         {checkSettings.autoApprove&&!locked&&!issueList.allMatched&&<p className="ic-step-note">Automatic approval is on, but this invoice has differences, so it needs your check.</p>}
         <InvoiceCheckResult
          list={issueList}
@@ -1047,7 +1067,7 @@ export function SimpleInvoiceTableWorkspace({
        <div className="h-panel-head ic-simple-card-head">
         <div>
          <h2>1. Invoice details &amp; totals</h2>
-         <p>Check the invoice number, date, and totals against the items below.</p>
+         <p>{hasDraft?'The AI filled these from the invoice. Check each box marked "Filled by AI" against the scan.':'The AI has not read this invoice. Type the invoice number, date and totals from the scan (press Enlarge on the scan to read it).'}</p>
         </div>
         <div className="ic-simple-head-controls">
          <span className={`ic-simple-math-status ${totalsCheck.linesPlusAdjustmentMatchesNet?'ok':'warn'}`}>
@@ -1070,8 +1090,8 @@ export function SimpleInvoiceTableWorkspace({
         <fieldset className="ic-fieldset" disabled={busy||locked}>
          <div className="ic-simple-meta-stack">
           <div className="ic-simple-meta-row ic-simple-meta-row-doc">
-           <Field label="Invoice number"><input value={invoiceRef} placeholder="e.g. INV-90412" onChange={e=>{setInvoiceRef(e.target.value);setDirty(true);}}/></Field>
-           <Field label="Invoice date"><input type="date" value={invoiceDate} onChange={e=>{setInvoiceDate(e.target.value);setDirty(true);}}/></Field>
+           <Field label="Invoice number" hint={aiHint('reference')}><input value={invoiceRef} placeholder="e.g. INV-90412" onChange={e=>{setInvoiceRef(e.target.value);setDirty(true);}}/></Field>
+           <Field label="Invoice date" hint={aiHint('date')}><input type="date" value={invoiceDate} onChange={e=>{setInvoiceDate(e.target.value);setDirty(true);}}/></Field>
            <Field label="Invoice file">
             <select value={invoiceDocId} onChange={e=>{setInvoiceDocId(e.target.value);setDirty(true);}}>
              <option value="">Choose file</option>
@@ -1080,10 +1100,10 @@ export function SimpleInvoiceTableWorkspace({
            </Field>
           </div>
           <div className="ic-simple-meta-row ic-simple-meta-row-money">
-           <Field label="Net (£)"><input type="number" step="0.01" value={netInput} onChange={e=>{setNetInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
-           <Field label="Charges / discounts (£)"><input type="number" step="0.01" value={adjInput} onChange={e=>{setAdjInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
-           <Field label="VAT (£)"><input type="number" step="0.01" value={vatInput} onChange={e=>{setVatInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
-           <Field label="Total gross (£)"><input type="number" step="0.01" value={grossInput} onChange={e=>{setGrossInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
+           <Field label="Net (£)" hint={aiHint('net')}><input type="number" step="0.01" value={netInput} onChange={e=>{setNetInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
+           <Field label="Charges / discounts (£)" hint={aiHint('adjustment')}><input type="number" step="0.01" value={adjInput} onChange={e=>{setAdjInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
+           <Field label="VAT (£)" hint={aiHint('vat')}><input type="number" step="0.01" value={vatInput} onChange={e=>{setVatInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
+           <Field label="Total gross (£)" hint={aiHint('gross')}><input type="number" step="0.01" value={grossInput} onChange={e=>{setGrossInput(e.target.value);setTotalsVerified(false);setDirty(true);}}/></Field>
           </div>
          </div>
 
@@ -1179,16 +1199,17 @@ export function SimpleInvoiceTableWorkspace({
             type="button"
             className={tableFilter==='ALL'?'active':''}
             onClick={()=>setTableFilter('ALL')}>
-            All ({effectiveOrdered.length})
+            All items ({effectiveOrdered.length})
            </button>
            <button
             type="button"
             className={tableFilter==='ACTION'?'active':''}
             onClick={()=>setTableFilter('ACTION')}>
-            Needs attention ({followOrderedCount})
+            To check ({followOrderedCount})
            </button>
           </div>
          </div>
+         <p className="ic-simple-filter-help">"To check" shows the items marked Follow up: something does not match the order, or the AI could not read it from the invoice. The Difference column says what. Decide with Accept or Follow up in the Check result above, or tick "Edit" to change a row here.</p>
          <div className="ic-simple-metrics">
           <span>{doneCount} Done</span>
           <span aria-hidden="true">·</span>
@@ -1211,7 +1232,7 @@ export function SimpleInvoiceTableWorkspace({
          )}
          <label className="ic-simple-toggle-label">
           <input type="checkbox" checked={editFigures} disabled={locked} onChange={e=>setEditFigures(e.target.checked)}/>
-          Edit qty / price
+          Edit
          </label>
         </div>
        </div>
@@ -1220,18 +1241,19 @@ export function SimpleInvoiceTableWorkspace({
         <table className="ic-simple-table ic-clean-table">
          <thead>
           <tr className="ic-simple-subhead">
-           <th style={{textAlign:'left',width:'31%'}}>Item</th>
-           <th className="ic-simple-num" style={{width:'15%'}}>Ordered</th>
-           <th className="ic-simple-num" style={{width:'19%'}}>Invoice / Delivered</th>
-           <th style={{textAlign:'left',width:'22%'}}>Issue / Status</th>
-           <th className="ic-simple-ctr" style={{width:'13%'}}>Mark</th>
+           <th style={{textAlign:'left',width:'25%'}}>Item</th>
+           <th className="ic-simple-num" style={{width:'12%'}}>Ordered</th>
+           <th className="ic-simple-num" style={{width:'10%'}}>Received</th>
+           <th className="ic-simple-num" style={{width:'13%'}}>Billed</th>
+           <th style={{textAlign:'left',width:'27%'}}>Difference</th>
+           <th className="ic-simple-ctr" style={{width:'13%'}}>Decision</th>
           </tr>
          </thead>
          <tbody>
           {visibleOrdered.length===0?(
            <tr>
-            <td colSpan={5} style={{padding:'20px 14px',textAlign:'center',color:'var(--muted,#728078)'}}>
-             No items need attention in this view.{' '}
+            <td colSpan={6} style={{padding:'20px 14px',textAlign:'center',color:'var(--muted,#728078)'}}>
+             No items to check in this view.{' '}
              <button type="button" className="h-text-link" onClick={()=>setTableFilter('ALL')}>Show all {effectiveOrdered.length} items →</button>
             </td>
            </tr>
@@ -1240,11 +1262,6 @@ export function SimpleInvoiceTableWorkspace({
            const billedDiff=r.receiveBilledQty!=null&&r.receiveQty!=null&&r.receiveBilledQty!==r.receiveQty;
            const displayCode=formatSupplierItemCode(r.orderProductId);
            const showInvoiceWording=r.nameDiffers||r.codeDiffers;
-           const primaryQty=r.receiveBilledQty!=null
-            ? `${r.receiveBilledQty} ${r.receiveUnit}`
-            : r.receiveQty!=null
-             ? `${r.receiveQty} ${r.orderUnit}`
-             : '—';
 
            return <tr key={r.id} className={rowClass}>
             <td>
@@ -1271,7 +1288,14 @@ export function SimpleInvoiceTableWorkspace({
              </div>
             </td>
 
-            <td className="ic-simple-num ic-mobile-labeled" data-label="Invoice">
+            <td className="ic-simple-num ic-mobile-labeled" data-label="Received">
+             <div className="ic-clean-figure">
+              <strong className={r.receiveQty!=null&&r.receiveQty!==r.orderQty?'ic-val-qty':''}>{r.receiveQty!=null?`${r.receiveQty} ${r.orderUnit}`:'—'}</strong>
+              <span>{r.receiveQty!=null?'staff count':'not reported'}</span>
+             </div>
+            </td>
+
+            <td className="ic-simple-num ic-mobile-labeled" data-label="Billed">
              {editFigures&&!locked?(
               <div className="ic-clean-edit-grid">
                <label>
@@ -1296,41 +1320,48 @@ export function SimpleInvoiceTableWorkspace({
                  onChange={e=>{setDirty(true);setEdits(prev=>({...prev,[r.id]:{...prev[r.id],invoicePrice:e.target.value}}));}}
                 />
                </label>
-               {r.receiveQty!=null&&<small>Delivered: {r.receiveQty}</small>}
+
               </div>
              ):(
               <div className="ic-clean-figure">
-               <strong className={r.qtyDiffers?'ic-val-qty':r.unitCheckRequired?'ic-val-detail':''}>
-                {primaryQty}
+               <strong className={billedDiff||r.receiveBilledQty!=null&&r.receiveBilledQty!==r.orderQty?'ic-val-qty':r.unitCheckRequired?'ic-val-detail':''}>
+                {r.receiveBilledQty!=null?`${r.receiveBilledQty} ${r.receiveUnit}`:'not read'}
                </strong>
                <span className={r.priceDiffers?'ic-val-price':''}>
-                {r.receivePrice!=null?money(r.receivePrice):'Price —'}
+                {r.receivePrice!=null?`at ${money(r.receivePrice)}`:'price not read'}
                </span>
-               {billedDiff&&<small className="ic-val-qty">Delivered: {r.receiveQty} {r.orderUnit}</small>}
               </div>
              )}
             </td>
 
-            <td>
-             <select
-              className="ic-simple-status-select"
-              aria-label={`Status for ${r.orderProductName}`}
-              disabled={locked}
-              value={r.status}
-              onChange={e=>{
-               setDirty(true);
-               const val=e.target.value;
-               setEdits(prev=>({...prev,[r.id]:{...prev[r.id],status:val,mark:(val==='Matched'||val==='AI matched (confirm)')?'DONE':'FOLLOW'}}));
-              }}
-              style={{color:statusColor}}>
-              {![r.status,'Matched','AI matched (confirm)','Damage','Missing','Price','ID / Name','Out of stock','Hold'].includes(r.status)&&<option value={r.status}>{r.status}</option>}
-              {Array.from(new Set([r.statusLabel,'Matched','AI matched (confirm)','Damage','Missing','Price','ID / Name','Out of stock','Hold'])).map(opt=><option key={opt} value={opt}>{opt}</option>)}
-             </select>
-             {r.mismatchReasons.length>0&&<div className="ic-simple-reason" style={{color:statusColor}}>{r.mismatchReasons.join(' · ')}</div>}
+            <td className="ic-mobile-labeled" data-label="Difference">
+             <div className="ic-simple-diff" style={{color:r.mark==='FOLLOW'?statusColor:undefined}}>{plainRowReason(r)}</div>
+             {r.creditEstimatePence>0&&<div className="ic-simple-reason">Claim if followed up: <strong>{money(r.creditEstimatePence/100)}</strong></div>}
              {r.packNote&&<div className="ic-simple-reason ic-simple-pack">{r.packNote}</div>}
+             {editFigures&&!locked&&(
+              <label className="ic-simple-status-edit">
+               <span>Status</span>
+               <select
+               className="ic-simple-status-select"
+               aria-label={`Status for ${r.orderProductName}`}
+               disabled={locked}
+               value={r.status}
+               onChange={e=>{
+                setDirty(true);
+                const val=e.target.value;
+                setEdits(prev=>({...prev,[r.id]:{...prev[r.id],status:val,mark:(val==='Matched'||val==='AI matched (confirm)')?'DONE':'FOLLOW'}}));
+               }}
+               style={{color:statusColor}}>
+               {![r.status,'Matched','AI matched (confirm)','Damage','Missing','Price','ID / Name','Out of stock','Hold'].includes(r.status)&&<option value={r.status}>{r.status}</option>}
+               {Array.from(new Set([r.statusLabel,'Matched','AI matched (confirm)','Damage','Missing','Price','ID / Name','Out of stock','Hold'])).map(opt=><option key={opt} value={opt}>{opt}</option>)}
+               </select>
+              </label>
+             )}
             </td>
 
-            <td className="ic-simple-ctr">
+            <td className="ic-simple-ctr ic-mobile-labeled" data-label="Decision">
+             {/* 18 Dec 2026: decide in the Check result list above; here only when editing, so there is one place to decide. */}
+             {!(editFigures&&!locked)?<span className={`ic-simple-mark-text ${r.mark==='DONE'?'is-done':'is-follow'}`}>{r.mark==='DONE'?'Accepted':'Follow up'}</span>:
              <div className="ic-simple-mark">
               {(['DONE','FOLLOW'] as const).map(choice=>(
                <button
@@ -1343,7 +1374,7 @@ export function SimpleInvoiceTableWorkspace({
                 {choice==='DONE'?'Accept':'Follow up'}
                </button>
               ))}
-             </div>
+             </div>}
             </td>
            </tr>;
           })}
@@ -1794,6 +1825,7 @@ export function SimpleInvoiceTableWorkspace({
          {copiedRef?'Copied':'Copy ref'}
         </button>
        )}
+       {docPreview&&!docLoading&&!docError&&<EnlargeButton onClick={()=>setViewerOpen(true)}/>}
        <button type="button" className="ic-simple-doc-close" aria-label="Close document preview" onClick={()=>setShowDocPane(false)}>
         <X size={16}/>
        </button>
@@ -1828,16 +1860,26 @@ export function SimpleInvoiceTableWorkspace({
        docPreview.mime==='application/pdf'
         ? <iframe title={docPreview.name} src={docPreview.url} className="ic-simple-doc-frame"/>
         : (scanShown
-         ? <img alt={`Cleaned-up scan of ${docPreview.name}`} src={docScan!.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/>
-         : <img alt={docPreview.name} src={docPreview.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/>)
+         ? <button type="button" className="ic-simple-doc-zoom" onClick={()=>setViewerOpen(true)} aria-label="Enlarge the cleaned-up scan"><img alt={`Cleaned-up scan of ${docPreview.name}`} src={docScan!.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/></button>
+         : <button type="button" className="ic-simple-doc-zoom" onClick={()=>setViewerOpen(true)} aria-label="Enlarge the invoice"><img alt={docPreview.name} src={docPreview.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/></button>)
       )}
      </div>
 
      {docPreview&&(
       <div className="ic-simple-doc-foot">
+       <button type="button" className="h-text-link ic-simple-doc-enlarge" onClick={()=>setViewerOpen(true)}>Enlarge to read</button>
+       <span aria-hidden="true"> · </span>
        <a className="h-text-link" href={docPreview.url} download={docPreview.name}>Download original file</a>
       </div>
      )}
+     {viewerOpen&&docPreview&&<InvoiceViewer
+      doc={scanShown?{url:docScan!.url,name:docPreview.name,mime:'image/jpeg',alt:`Cleaned-up scan of ${docPreview.name}`}:{url:docPreview.url,name:docPreview.name,mime:docPreview.mime,alt:docPreview.name}}
+      onClose={()=>setViewerOpen(false)}
+      choices={<div className="ic-viewer-choices" role="group" aria-label="Which document to show">
+       {activeDocuments(record).length>1&&activeDocuments(record).map(doc=><button key={doc.id} type="button" className={doc.id===activeDocId?'active':''} aria-pressed={doc.id===activeDocId} onClick={()=>setSelectedDocId(doc.id)}>{documentDisplayName(record,doc)}</button>)}
+       {hasScan&&<><button type="button" className={scanShown?'active':''} aria-pressed={scanShown} onClick={()=>setDocView('scan')}>Cleaned-up scan</button><button type="button" className={!scanShown?'active':''} aria-pressed={!scanShown} onClick={()=>setDocView('original')}>Original photo</button></>}
+      </div>}
+     />}
     </aside>
    );})()}
   </div>
