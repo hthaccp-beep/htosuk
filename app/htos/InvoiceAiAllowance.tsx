@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {Button} from './ui';
+import {InvoiceAiTrial} from './InvoiceAiTrial';
 
 type Allowance={configured:false;canEdit?:boolean}|{configured:true;month:string;limitPence:number;usedPence:number;leftPence:number;canEdit:boolean};
 const pounds=(p:number)=>'£'+(p/100).toFixed(2);
@@ -18,7 +19,9 @@ export function InvoiceAiAllowance({settingsPage=false}:{settingsPage?:boolean})
  const request=useCheckWorkflow();
  const [state,setState]=useState<Allowance|null>(null),[open,setOpen]=useState(false),[input,setInput]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{let active=true;request({action:'invoice-case-ai-allowance'}).then(r=>{if(active)setState(r);}).catch(()=>{if(active)setState(null);});return()=>{active=false;};},[request]);
- if(!state||!state.configured)return null;
+ if(!state)return null;
+ // 18 Dec 2026: the owner's Gemini vs OpenAI reading test sits here, in Settings > Accounts only.
+ if(!state.configured)return state.canEdit&&settingsPage?<InvoiceAiTrial/>:null;
  const low=state.leftPence<state.limitPence*0.1;
  return <div className={`ic-ai-allowance${low?' is-low':''}`}>
   <p className="ic-step-note">
@@ -34,5 +37,6 @@ export function InvoiceAiAllowance({settingsPage=false}:{settingsPage?:boolean})
   </form>}
   {message&&<p role="status" className="h-notice success">{message}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
+  {state.canEdit&&settingsPage&&<InvoiceAiTrial/>}
  </div>;
 }
