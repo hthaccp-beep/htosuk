@@ -8,7 +8,9 @@ import type {InvoiceReadGate} from './invoice-case-reader.ts';
  * reading and Accounts see it as before. One run stops starting new sections before the time limit and
  * hands over to a fresh run, at most `maxHops` times.
  */
-export const backgroundReadLimits={runMs:75000,maxHops:6};
+// 18 Dec 2026: a run may last 120 s and one AI section may take up to 90 s, so a run stops starting new
+// sections after 20 s. Before, a section started at 74 s was cut off at 120 s and the reading stopped for good.
+export const backgroundReadLimits={runMs:20000,maxHops:15};
 export interface BackgroundReadDeps {
  db:any;uid:string;caseId:string;documentId:string;reader:InvoiceReadGate;
  now?:()=>number;
