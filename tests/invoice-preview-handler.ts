@@ -82,6 +82,30 @@ function makeSupplierWordingCase():InvoiceCase {
  return attachInvoiceExtraction(base,base.documents[0].id,fx);
 }
 
+/**
+ * 19 Dec 2026, owner's T&S test: legal company name on the invoice, the AI unsure it is an invoice, salmon ordered by
+ * the fillet but charged per kg with different wording, tuna ordered by the box but charged per kg.
+ */
+function makeTsWeightCase():InvoiceCase {
+ const id='DEMO-ORDER-TS',base=extractionCase();
+ base.id=id;base.orderIds=[id];base.supplierName='T&S Enterprise (Atariya)';
+ base.documents=[{...base.documents[0],id:'sample-invoice-'+id,name:'SAMPLE-ts-invoice.png',mime:'image/png'}];
+ base.lines=base.lines.slice(0,3).map(l=>({...l,orderId:id}));
+ base.lines[0]={...base.lines[0],name:'Salmon Fillet Farmed',code:'SAL01',unit:'fillet',ordered:10,received:10,expectedPrice:9.8};
+ base.lines[1]={...base.lines[1],name:'Yellowfin Tuna Saku Frozen',code:'441',unit:'box',ordered:1,received:1,expectedPrice:27};
+ base.lines[2]={...base.lines[2],name:'Sample soy sauce',code:'S003',unit:'cases',ordered:6,received:6,expectedPrice:12};
+ base.receipt={...base.receipt,issues:[]};
+ const fx=extractionFixture();
+ fx.reference='TS-INV-1219';fx.date='2026-12-19';fx.orderReferences=[id];fx.supplier='T & S Enterprises (London) Ltd';fx.documentType='DELIVERY_NOTE';
+ fx.rows=[
+  {page:1,row:1,code:null,description:'070 - SALMON Farmed (10 fillets) 56SSF1712',unit:'Kg',quantity:26.55,unitPrice:9.8,netAmount:260.19,vatRate:0,orderReference:id,uncertain:[]},
+  {page:1,row:2,code:'CNFZTUNAYFIN',description:'441 - YELLOWFIN TUNA SAKU',unit:'Kg',quantity:8,unitPrice:27,netAmount:216,vatRate:0,orderReference:id,uncertain:[]},
+  {page:1,row:3,code:'S003',description:'Sample soy sauce',unit:'cases',quantity:6,unitPrice:12,netAmount:72,vatRate:0,orderReference:id,uncertain:[]},
+ ];
+ fx.net=548.19;fx.vat=0;fx.gross=548.19;
+ return attachInvoiceExtraction(base,base.documents[0].id,fx);
+}
+
 function makeUnreadExtractionCase():InvoiceCase {
  const base=extractionCase();
  base.id='DEMO-ORDER-003';
@@ -127,6 +151,7 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
  const rep=replacementCases();
  const later=replacementDraft(rep);
  const initial:InvoiceCase[]=[
+  makeTsWeightCase(),
   makeRichExtractionCase(),
   makeSupplierWordingCase(),
   sampleReviewed('DEMO-ORDER-001'),

@@ -37,6 +37,8 @@ export interface SimpleOrderedRow {
  unitNote?:string;
  /** Supplier bills a smaller unit (e.g. Packet) than HTOS orders (e.g. Box): billed figures are shown converted. */
  packNote?:string;
+ /** Charged by weight (e.g. 'kg'): billed quantity is a weight and is not compared with the ordered count. */
+ billedPerWeight?:string;
  /** Billed price differs from the agreed price only within the owner's rounding tolerance. */
  priceWithinTolerance:boolean;
  /** The AI paired an invoice row with this item but Accounts has not confirmed it yet (first time for this wording or unit). */
@@ -132,7 +134,8 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
 
    const printedPrice=r.priceDisplay??line.invoicePrice;
    const printedBilled=r.billedDisplay??line.invoiceQuantity;
-   const pack=packConversion(record,reading,line,printedBilled,printedPrice,r.billedUnit,settings);
+   const perWeight=line.billedPerWeight;
+   const pack=perWeight?undefined:packConversion(record,reading,line,printedBilled,printedPrice,r.billedUnit,settings);
    const priceDisplay=pack?pack.price:printedPrice;
    const billedDisplay=pack?pack.quantity:printedBilled;
    const priceExactDiffers=hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&Math.round(r.expectedPrice*100)!==Math.round(priceDisplay*100);
@@ -150,7 +153,7 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    const hasMissing=issues.some(i=>i.kind==='MISSING')||(r.received!=null&&r.received<line.ordered&&!issues.some(i=>i.kind==='OUT_OF_STOCK'));
    const hasOutOfStock=issues.some(i=>i.kind==='OUT_OF_STOCK');
    const hasIncorrect=issues.some(i=>i.kind==='INCORRECT');
-   const qtyDiffers=hasDamage||hasMissing||hasOutOfStock||hasIncorrect||(r.received!=null&&r.received!==line.ordered)||(billedDisplay!=null&&billedDisplay!==line.ordered);
+   const qtyDiffers=hasDamage||hasMissing||hasOutOfStock||hasIncorrect||(r.received!=null&&r.received!==line.ordered)||(!perWeight&&billedDisplay!=null&&billedDisplay!==line.ordered);
 
    const mismatchReasons:string[]=[];
    if(priceDiffers&&r.expectedPrice!=null&&priceDisplay!=null){
@@ -180,7 +183,7 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    if(priceDiffers)statusParts.push('Price');
    if(codeDiffers)statusParts.push('ID / Name');
    if(unitCheckRequired)statusParts.push('Pack / Unit');
-   const allQuantitiesAndPriceAgree=!detailMismatch&&!unitCheckRequired&&hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&!priceDiffers&&billedDisplay!=null&&billedDisplay===line.ordered&&r.received===line.ordered;
+   const allQuantitiesAndPriceAgree=!detailMismatch&&!unitCheckRequired&&hasKnownAgreedPrice(r.expectedPrice)&&priceDisplay!=null&&!priceDiffers&&billedDisplay!=null&&(!!perWeight||billedDisplay===line.ordered)&&r.received===line.ordered;
    if(!statusParts.length){
     if(r.suggestedMatch)statusParts.push('Confirm match');
     else if(r.matches)statusParts.push('Matched');
@@ -197,7 +200,7 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
    const issueTheme:SimpleIssueTheme=hasDamage||hasMissing||hasIncorrect||hasOutOfStock?'qty':priceDiffers?'price':codeDiffers||unitCheckRequired||r.suggestedMatch?'detail':'matched';
 
    let creditEstimatePence=disc.known?(priceWithinTolerance?disc.totalPence-disc.pricePence:disc.totalPence):0;
-   const canEstimateFallback=!disc.known&&!unitCheckRequired&&!r.readingStale&&!r.suggestedMatch&&priceDisplay!=null&&billedDisplay!=null;
+   const canEstimateFallback=!perWeight&&!disc.known&&!unitCheckRequired&&!r.readingStale&&!r.suggestedMatch&&priceDisplay!=null&&billedDisplay!=null;
    if(canEstimateFallback){
     const badQty=issues.filter(i=>i.kind==='DAMAGED'||i.kind==='INCORRECT').reduce((s,i)=>s+(i.quantity||0),0);
     const usableQty=r.received!=null?Math.max(0,r.received-badQty):billedDisplay;
@@ -224,8 +227,9 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
     receivePrice:priceDisplay,
     receiveQty:r.received,
     receiveBilledQty:billedDisplay,
-    receiveUnit:pack?line.unit:r.billedUnit&&r.billedUnit!=='Unit unclear'?r.billedUnit:line.unit,
+    receiveUnit:perWeight?perWeight:pack?line.unit:r.billedUnit&&r.billedUnit!=='Unit unclear'?r.billedUnit:line.unit,
     ...(pack?{packNote:pack.note}:{}),
+    ...(perWeight?{billedPerWeight:perWeight}:{}),
     statusLabel:statusParts.join(' · '),
     statusTone,
     issueTheme,

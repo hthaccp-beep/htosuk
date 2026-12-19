@@ -1,7 +1,8 @@
 import React,{useState} from 'react';
 import {Check} from 'lucide-react';
 import type {InvoiceIssueItem,invoiceIssueList} from '../../shared/invoice-issue-list';
-import type {InvoiceSupplierMemoryEntry} from '../../shared/invoice-supplier-memory';
+import type {InvoiceSupplierMemoryEntry,InvoiceSupplierNameEntry} from '../../shared/invoice-supplier-memory';
+import {InvoiceCodeUpdate} from './InvoiceCodeUpdate';
 import type {SimpleTableMark} from '../../shared/simple-invoice-table';
 import {money} from './ui';
 
@@ -13,26 +14,34 @@ const qty=(n:number|undefined)=>n==null?'—':String(n);
 function Figures({item}:{item:InvoiceIssueItem}){
  const f=item.figures;if(!f)return null;
  const received=f.received==null?'unknown':f.received===f.ordered?'ok':'bad';
- const billed=f.billed==null?'unknown':f.billed===f.ordered&&(f.received==null||f.billed<=f.received)?'ok':'bad';
+ // Charged by weight: the billed figure is a weight, so only the price per kg decides the colour.
+ const billed=f.billed==null?'unknown':f.perWeight||f.billed===f.ordered&&(f.received==null||f.billed<=f.received)?'ok':'bad';
  const price=f.billedPrice==null||f.agreedPrice==null?'unknown':Math.round(f.billedPrice*100)===Math.round(f.agreedPrice*100)?'ok':f.billedPrice>f.agreedPrice?'bad':'ok';
  return <dl className="ic-three-way" aria-label={`Ordered, received and billed for ${item.name}`}>
   <div><dt>Ordered</dt><dd>{qty(f.ordered)} {f.unit}{f.agreedPrice!=null?` at ${money(f.agreedPrice)}`:''}</dd></div>
   <div className={`is-${received}`}><dt>Received</dt><dd><span className="ic-dot" aria-hidden="true"/>{qty(f.received)}</dd></div>
-  <div className={`is-${billed==='bad'||price==='bad'?'bad':billed==='unknown'||price==='unknown'?'unknown':'ok'}`}><dt>Billed</dt><dd><span className="ic-dot" aria-hidden="true"/>{qty(f.billed)}{f.billedPrice!=null?` at ${money(f.billedPrice)}`:''}</dd></div>
+  <div className={`is-${billed==='bad'||price==='bad'?'bad':billed==='unknown'||price==='unknown'?'unknown':'ok'}`}><dt>Billed</dt><dd><span className="ic-dot" aria-hidden="true"/>{qty(f.billed)}{f.perWeight?` ${f.perWeight}`:''}{f.billedPrice!=null?` at ${money(f.billedPrice)}${f.perWeight?'/'+f.perWeight:''}`:''}</dd></div>
  </dl>;
 }
 
-export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,proposed,onMark,onConfirm,onProposePrice,onForget,onOpenScan}:{
+export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId,memory,names=[],proposed,onMark,onConfirm,onPair,onProposePrice,onForget,onForgetName,onOpenScan,onNotice}:{
  list:IssueList;
  /** The one claim figure used on the whole page, the same as the Prepare claim button (10 Dec 2026). */
  claimPence:number;
  locked:boolean;
  busy:boolean;
- lines:{id:string;name:string;unit:string}[];
+ lines:{id:string;name:string;unit:string;productId?:string}[];
+ supplierId?:string;
  memory:InvoiceSupplierMemoryEntry[];
+ /** Names this supplier prints on invoices, confirmed by Accounts (19 Dec 2026). */
+ names?:InvoiceSupplierNameEntry[];
  proposed:Record<string,boolean>;
  onMark:(ids:string[],mark:SimpleTableMark)=>void;
  onConfirm:(pairs:{item:InvoiceIssueItem;lineId:string}[])=>void;
+ /** Yes, same item: pairs an extra invoice line, or confirms a weight-priced line (19 Dec 2026). */
+ onPair?:(item:InvoiceIssueItem)=>void;
+ onForgetName?:(key:string)=>void;
+ onNotice?:(message:string)=>void;
  onProposePrice:(item:InvoiceIssueItem)=>void;
  onForget:(key:string)=>void;
  onOpenScan:()=>void;
@@ -49,7 +58,7 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,pro
    </p>
    {list.groups.map(g=>{
     const confirmGroup=g.group==='CONFIRM';
-    const quick=g.items.filter(i=>i.confirm?.quick);
+    const quick=g.items.filter(i=>i.confirm?.quick&&!i.confirm.byWeight);
     const openIds=g.items.filter(i=>i.mark==='FOLLOW').map(i=>i.id);
     return <section key={g.group} className={`ic-issue-group is-${g.group.toLowerCase()}`} aria-label={g.title}>
      <div className="ic-issue-group-head">
@@ -66,13 +75,21 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,pro
          <strong>{item.name}</strong>
          {item.problems.map(problem=><span key={problem}>{problem}</span>)}
          <Figures item={item}/>
+         {item.codeDiff&&!item.confirm&&!locked&&<span className="ic-code-choice">
+          <span>Supplier code {item.codeDiff.theirs}, our code {item.codeDiff.ours}.</span>
+          <button type="button" className="ic-simple-inline-action" disabled={busy} aria-pressed={item.mark==='DONE'} onClick={()=>onMark([item.id],'DONE')}>Same item, keep our code</button>
+          {(()=>{const line=lines.find(l=>l.id===item.lineId);return line?.productId&&supplierId?<InvoiceCodeUpdate productId={line.productId} supplierId={supplierId} oldCode={item.codeDiff.ours} newCode={item.codeDiff.theirs} disabled={busy} onUpdated={message=>{onMark([item.id],'DONE');onNotice?.(message);}}/>:null;})()}
+         </span>}
          {item.priceRise&&item.mark==='DONE'&&!locked&&(proposed[item.id]
           ?<span className="ic-result-note"><Check size={14} aria-hidden="true"/> New price sent for approval in Price desk.</span>
           :<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onProposePrice(item)}>Update agreed price to {money(item.priceRise.billed)} →</button>)}
         </div>
         {item.confirm?(
          <div className="ic-confirm-actions">
-          {item.confirm.quick?<>
+          {item.confirm.byWeight&&onPair?<>
+           <button type="button" className="ic-confirm-yes" disabled={locked||busy} onClick={()=>onPair(item)}>Yes, same item, charged by weight</button>
+           <button type="button" className="ic-simple-inline-action" onClick={onOpenScan}>No, check in scan review →</button>
+          </>:item.confirm.quick?<>
            <button type="button" className="ic-confirm-yes" disabled={locked||busy} onClick={()=>onConfirm([{item,lineId:item.lineId!}])}>Yes, same item</button>
            <label className="ic-confirm-other">
             <span>Different item</span>
@@ -83,11 +100,23 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,pro
            </label>
           </>:<button type="button" className="ic-simple-inline-action" onClick={onOpenScan}>Check in scan review →</button>}
          </div>
+        ):item.pair&&onPair&&!locked?(
+         <div className="ic-confirm-actions">
+          <button type="button" className="ic-confirm-yes" disabled={busy} onClick={()=>onPair(item)}>{item.pair.byWeight?'Yes, same item, charged by weight':'Yes, same item'}</button>
+          <div className="ic-simple-mark" role="group" aria-label={`Not the same item: decision for ${item.name}`}>
+           <span className="ic-mark-label">If not:</span>
+           {(['DONE','FOLLOW'] as const).map(choice=>(
+            <button key={choice} type="button" className={choice==='DONE'?'done':'follow'} aria-pressed={item.mark===choice} onClick={()=>onMark([item.id],choice)}>
+             {choice==='DONE'?'Fine, accept':'Ask supplier'}
+            </button>
+           ))}
+          </div>
+         </div>
         ):(
          <div className="ic-simple-mark" role="group" aria-label={`Decision for ${item.name}`}>
           {(['DONE','FOLLOW'] as const).map(choice=>(
            <button key={choice} type="button" className={choice==='DONE'?'done':'follow'} disabled={locked} aria-pressed={item.mark===choice} onClick={()=>onMark([item.id],choice)}>
-            {choice==='DONE'?'Accept':'Follow up'}
+            {choice==='DONE'?'Fine, accept':item.kind==='EXTRA'?'Ask supplier':'Claim / ask supplier'}
            </button>
           ))}
          </div>
@@ -97,11 +126,15 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,memory,pro
      </ul>
     </section>;
    })}
-   <p className="ic-step-note">Accept means the difference is fine. Follow up asks the supplier: money differences on ordered items go into the claim. Items not on the order are never in the claim; Follow up keeps them on hold for you to ask the supplier.</p>
+   <p className="ic-step-note"><strong>Fine, accept</strong> means the difference is OK. <strong>Claim / ask supplier</strong> puts money differences on ordered items into the claim. Items not on the order are never in the claim: <strong>Ask supplier</strong> keeps them open for you to ask.</p>
   </>}
-  {!!uniqueMemory.length&&<details className="ic-memory">
-   <summary>Remembered supplier wording for this order's items ({uniqueMemory.length})</summary>
-   <ul>{uniqueMemory.map(e=><li key={e.key}><span>"{e.wording}" is <strong>{e.productName}</strong> ({e.orderUnit})</span>{!locked&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForget(e.key)}>Forget</button>}</li>)}</ul>
+  {(!!uniqueMemory.length||!!names.length)&&<details className="ic-memory">
+   <summary>Remembered for this supplier ({uniqueMemory.length+names.length})</summary>
+   <p className="ic-step-note">Things Accounts confirmed once, so the app does not ask again. Forget one if it was a mistake: the app will ask again on the next invoice.</p>
+   <ul>
+    {names.map(n=><li key={'name:'+n.key}><span>Invoice name "{n.name}" is this supplier</span>{!locked&&onForgetName&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForgetName(n.key)}>Forget</button>}</li>)}
+    {uniqueMemory.map(e=><li key={e.key}><span>"{e.wording}" is <strong>{e.productName}</strong> ({e.orderUnit}){e.byWeight?`, charged per ${e.invoiceUnit}`:e.perOrderUnit?`, 1 ${e.orderUnit} = ${e.perOrderUnit} ${e.invoiceUnit}`:''}</span>{!locked&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForget(e.key)}>Forget</button>}</li>)}
+   </ul>
   </details>}
  </>;
 }

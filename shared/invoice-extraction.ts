@@ -1,6 +1,6 @@
 import {confirmedBlankReview,isBlankRowCandidate} from './invoice-blank-review.ts';
 import type {InvoiceCase} from './invoice-case.ts';
-import {rememberedFor,sameWording} from './invoice-supplier-memory.ts';
+import {invoiceUnitKey,knownSupplierName,rememberedByWeight,rememberedFor,sameWording} from './invoice-supplier-memory.ts';
 import {orderReference as shortOrderReference} from './order-reference.ts';
 
 /** Document facts only. Null means unreadable/not printed, never zero. */
@@ -102,9 +102,25 @@ const agrees=(printed:string,expected:string,noise:RegExp)=>{
  * Plain-English problems when the document clearly names another supplier or branch (10 Dec 2026).
  * Missing names are not a problem here; small wording differences (Ltd, "Hare & Tortoise", capitals) are ignored.
  */
-export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|'branchName'>,extracted:Pick<ExtractedInvoice,'supplier'|'branch'|'customerName'>):string[]{
+/**
+ * The printed supplier name when it clearly differs from the order's supplier and Accounts has not yet
+ * confirmed it as one of that supplier's names (19 Dec 2026: "Yes, this is the same supplier").
+ */
+export function documentSupplierMismatch(record:Pick<InvoiceCase,'supplierName'>&Partial<Pick<InvoiceCase,'extraction'>>,extracted:Pick<ExtractedInvoice,'supplier'>):string|null{
+ if(!extracted.supplier||agrees(extracted.supplier,record.supplierName,companyNoise))return null;
+ if(record.extraction&&knownSupplierName(record as Pick<InvoiceCase,'extraction'>,extracted.supplier))return null;
+ return extracted.supplier;
+}
+
+/** Accounts confirmed this read document is the invoice although the AI was not sure (19 Dec 2026). */
+export function documentConfirmedAsInvoice(record:Partial<Pick<InvoiceCase,'extraction'>>,documentHash:string|undefined){
+ const c=record.extraction?.documentConfirmed;
+ return !!c&&!!documentHash&&c.documentHash===documentHash;
+}
+
+export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|'branchName'>&Partial<Pick<InvoiceCase,'extraction'>>,extracted:Pick<ExtractedInvoice,'supplier'|'branch'|'customerName'>):string[]{
  const problems:string[]=[];
- if(extracted.supplier&&!agrees(extracted.supplier,record.supplierName,companyNoise))problems.push(`The document is from "${extracted.supplier}", but this order is with ${record.supplierName}.`);
+ if(documentSupplierMismatch(record,extracted))problems.push(`The document is from "${extracted.supplier}", but this order is with ${record.supplierName}.`);
  const place=[extracted.branch,extracted.customerName].filter((v):v is string=>!!v&&!!v.trim());
  if(place.length&&!place.some(v=>agrees(v,record.branchName,placeNoise)))problems.push(`The document is for "${place[0]}", but this order is for ${record.branchName}.`);
  return problems;
@@ -116,6 +132,8 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
  const warnings=[...extracted.warnings];
  const identityProblems=documentIdentityProblems(record,extracted);
  const identity=!!extracted.supplier&&!!(extracted.branch||extracted.customerName)&&!identityProblems.length;
+ // Accounts can confirm a document the AI was unsure about is the invoice; only for a document uploaded as an invoice.
+ const isInvoice=extracted.documentType==='INVOICE'||document.kind==='INVOICE'&&documentConfirmedAsInvoice(record,document.sha256);
  if(identityProblems.length)warnings.push('Different supplier or branch on the document: '+identityProblems.join(' '));
  else if(!identity)warnings.push('Confirm supplier and branch: the document names are missing or do not exactly match this order.');
  const references=[...new Set([...extracted.orderReferences,...extracted.rows.map(r=>r.orderReference).filter((x):x is string=>!!x)])];
@@ -125,8 +143,8 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
  if(supplierNumbers.length)warnings.push(`Supplier's own order number on the document (${supplierNumbers.slice(0,3).join(', ')}): kept for information, not used to match items.`);
  if(references.length>1)warnings.push('Multiple order references: keep every row and allocate it to its original order.');
  if(!references.length)warnings.push('No readable order reference: confirm the order manually.');
- if(extracted.documentType!=='INVOICE')warnings.push('This is not a confirmed invoice. Delivery quantities do not establish an invoice charge.');
- if(extracted.documentType==='INVOICE'&&document.kind!=='INVOICE')warnings.push('Document was uploaded as a delivery note; Accounts must confirm its document type.');
+ if(!isInvoice)warnings.push('This is not a confirmed invoice. Delivery quantities do not establish an invoice charge.');
+ if(isInvoice&&document.kind!=='INVOICE')warnings.push('Document was uploaded as a delivery note; Accounts must confirm its document type.');
  if(extracted.currency!=='GBP'||extracted.priceBasis!=='NET')warnings.push('Confirm currency and net/VAT price basis before comparing prices.');
  if(!extracted.reference||!extracted.date)warnings.push('Invoice reference or date needs review.');
  const chargedRows=extracted.rows.filter(r=>!confirmedBlankReview(record,documentId,r));
@@ -169,7 +187,7 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
    if(line.received!=null&&source.quantity!==null&&source.quantity!==line.received)notes.push('Document quantity differs from staff received quantity.');
    if(record.receipt.issues.some(i=>i.lineId===line.id&&['DAMAGED','INCORRECT'].includes(i.kind)))notes.push('Staff reported damaged or incorrect goods; Accounts must review the charge.');
   }
-  return {source,unitReviewRequired:!line||!weightSafe,...(line?{lineId:line.id}:{}),candidateIds:candidates.map(l=>l.id),warnings:notes,mayUseFigures:!!line&&identity&&!foreignReference&&references.length===1&&!!extracted.reference&&!!extracted.date&&extracted.documentType==='INVOICE'&&document.kind==='INVOICE'&&extracted.currency==='GBP'&&extracted.priceBasis==='NET'&&!source.uncertain.length&&amountSafe&&arithmeticSafe&&weightSafe&&totalsSafe&&extracted.layout!=='PREPRINTED_LIST'&&!extracted.adjustment};
+  return {source,unitReviewRequired:!line||!weightSafe,...(line?{lineId:line.id}:{}),candidateIds:candidates.map(l=>l.id),warnings:notes,mayUseFigures:!!line&&identity&&!foreignReference&&references.length===1&&!!extracted.reference&&!!extracted.date&&isInvoice&&document.kind==='INVOICE'&&extracted.currency==='GBP'&&extracted.priceBasis==='NET'&&!source.uncertain.length&&amountSafe&&arithmeticSafe&&weightSafe&&totalsSafe&&extracted.layout!=='PREPRINTED_LIST'&&!extracted.adjustment};
  });
  for(const row of rows)if(row.lineId&&rows.filter(r=>r.lineId===row.lineId).length>1){row.mayUseFigures=false;row.warnings.push('Repeated product rows retained separately, including zero-price rows. Allocate before using figures.');}
  const unmatchedOrderLineIds=record.lines.filter(l=>!rows.some(r=>r.lineId===l.id)).map(l=>l.id);
@@ -182,7 +200,8 @@ export function attachInvoiceExtraction(record:InvoiceCase,documentId:string,inp
  if(!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED'))throw new Error('This review is not open for automatic invoice reading.');
  const draft=matchInvoiceExtraction(record,documentId,input);
  const memory=(record.extraction as {supplierMemory?:unknown}).supplierMemory;
- return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft,...(Array.isArray(memory)&&memory.length?{supplierMemory:memory as never}:{})}};
+ const names=record.extraction.supplierNames;
+ return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft,...(Array.isArray(memory)&&memory.length?{supplierMemory:memory as never}:{}),...(Array.isArray(names)&&names.length?{supplierNames:names}:{})}};
 }
 
 export function invoiceExtractionDraft(record:InvoiceCase):InvoiceExtractionDraft|null {
@@ -200,7 +219,9 @@ export function useInvoiceExtractionFigures(record:InvoiceCase):InvoiceCase {
  const lines=record.lines.map(line=>{
   const row=draft.rows.find(r=>r.lineId===line.id&&r.mayUseFigures);
   if(!row||line.reviewed)return line;
-  return {...line,invoiceQuantity:line.invoiceQuantity??row.source.quantity??undefined,invoicePrice:line.invoicePrice??row.source.unitPrice??undefined,reviewed:false};
+  // A remembered "charged by weight" item (19 Dec 2026) keeps its weight and price per kg, marked as such.
+  const perWeight=!line.billedPerWeight&&line.invoiceQuantity==null&&rememberedByWeight(record,row.source,line)?invoiceUnitKey(row.source.unit):undefined;
+  return {...line,invoiceQuantity:line.invoiceQuantity??row.source.quantity??undefined,invoicePrice:line.invoicePrice??row.source.unitPrice??undefined,reviewed:false,...(perWeight?{billedPerWeight:perWeight}:{})};
  });
  const d=draft.extracted;
  // The original identity is never replaced, and totals remain subject to independent review.

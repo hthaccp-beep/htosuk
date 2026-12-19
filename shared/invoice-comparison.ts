@@ -21,21 +21,22 @@ export function invoiceComparison(record:InvoiceCase):ComparisonRow[]{
    if(!known(r.received))issues.push('Received quantity not confirmed');
    else if(known(r.ordered)&&r.received<r.ordered&&!r.reports.some(s=>s.startsWith('Missing')||s.startsWith('Out of stock')))issues.push(`Missing ${r.ordered-r.received} ${r.unit}`);
    else if(known(r.ordered)&&r.received>r.ordered)issues.push(`Extra ${r.received-r.ordered} ${r.unit} received`);
-   if(comparable&&known(r.billed)&&known(r.received)&&r.billed!==r.received)issues.push(`Invoiced ${r.billed}; received ${r.received} ${r.unit}`);
+   if(comparable&&!r.billedPerWeight&&known(r.billed)&&known(r.received)&&r.billed!==r.received)issues.push(`Invoiced ${r.billed}; received ${r.received} ${r.unit}`);
    if(!hasKnownAgreedPrice(r.expectedPrice)&&r.billed!==0)issues.push('Agreed price not confirmed');
    if(r.priceCheck==='HIGHER'||r.priceCheck==='LOWER')issues.push(`Price ${r.priceCheck==='HIGHER'?'+':'−'}£${(Math.abs(r.priceDifference!)/100).toFixed(2)} / ${r.unit}`);
    if(!r.suggestedMatch&&!r.unitCheckRequired&&!r.readingStale&&readings.length<2&&(!comparable||!known(r.billed)||(!known(r.invoicePrice)&&r.billed!==0)))issues.push('Check invoice figures');
    if(r.result==='On hold')issues.push('On hold');
   }
-  const matches=!!r.lineId&&comparable&&r.priceCheck==='MATCH'&&known(r.ordered)&&known(r.received)&&known(r.billed)&&r.ordered===r.received&&r.received===r.billed&&issues.length===0;
+  // Priced by weight: the billed figure is a weight, so only received against ordered is compared.
+  const matches=!!r.lineId&&comparable&&r.priceCheck==='MATCH'&&known(r.ordered)&&known(r.received)&&known(r.billed)&&r.ordered===r.received&&(!!r.billedPerWeight||r.received===r.billed)&&issues.length===0;
   // Raw quantities/prices stay in their printed units until a valid comparison exists.
   const draftFigures=!comparable;
   return {...r,issues:[...new Set(issues)],matches,draftFigures,
    differingWording:readings.filter(s=>(s.name&&normal(s.name)!==normal(r.name))||(s.code&&normal(s.code)!==normal(r.code||''))).map(s=>({name:s.name,code:s.code||''})),
    billedDisplay:comparable&&known(r.billed)?r.billed:single?.quantity,
-   billedUnit:comparable?r.unit:single?.unit||'Unit unclear',
+   billedUnit:comparable?(r.billedPerWeight||r.unit):single?.unit||'Unit unclear',
    priceDisplay:comparable&&known(r.invoicePrice)?r.invoicePrice:single?.price,
-   priceUnit:comparable?r.unit:single?.priceUnit||single?.unit||'Unit unclear',
+   priceUnit:comparable?(r.billedPerWeight||r.unit):single?.priceUnit||single?.unit||'Unit unclear',
   };
  });
 }
