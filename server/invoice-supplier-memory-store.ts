@@ -1,22 +1,29 @@
 import type {InvoiceCase} from '../shared/invoice-case.ts';
-import {SUPPLIER_MEMORY_LIMIT,sanitiseMemory,supplierMemory,type InvoiceSupplierMemoryEntry} from '../shared/invoice-supplier-memory.ts';
+import {SUPPLIER_MEMORY_LIMIT,sanitiseMemory,sanitiseSupplierNames,supplierMemory,supplierNames,type InvoiceSupplierMemoryEntry,type InvoiceSupplierNameEntry} from '../shared/invoice-supplier-memory.ts';
 
 /** Private per-supplier wording memory. Written only by Accounts confirmations through invoice commands. */
 export const supplierMemoryRef=(db:any,supplierId:string)=>db.collection('_invoice_supplier_memory').doc(supplierId);
 
-export async function readSupplierMemory(tx:any,db:any,supplierId:string):Promise<InvoiceSupplierMemoryEntry[]>{
+/** Wording entries plus the supplier's confirmed invoice names (19 Dec 2026), from one private document. */
+export type SupplierMemory=InvoiceSupplierMemoryEntry[]&{names?:InvoiceSupplierNameEntry[]};
+
+export async function readSupplierMemory(tx:any,db:any,supplierId:string):Promise<SupplierMemory>{
  if(typeof supplierId!=='string'||!/^[\w-]{1,128}$/.test(supplierId))return [];
  const snap=await tx.get(supplierMemoryRef(db,supplierId));
- return snap.exists?sanitiseMemory(snap.data()?.entries):[];
+ if(!snap.exists)return [];
+ const entries:SupplierMemory=sanitiseMemory(snap.data()?.entries);
+ entries.names=sanitiseSupplierNames(snap.data()?.names);
+ return entries;
 }
 
 /** The case sees the supplier's latest memory, so matching is the same for every invoice from that supplier. */
-export function withSupplierMemory(record:InvoiceCase,entries:InvoiceSupplierMemoryEntry[]):InvoiceCase{
+export function withSupplierMemory(record:InvoiceCase,entries:SupplierMemory):InvoiceCase{
  // Only wording for products on this order is copied, so the case stays small.
  const products=new Set(record.lines.map(l=>l.productId));
  const relevant=entries.filter(e=>products.has(e.productId));
- if(!relevant.length&&!supplierMemory(record).length)return record;
- return {...record,extraction:{...record.extraction,supplierMemory:relevant}};
+ const names=entries.names||[];
+ if(!relevant.length&&!supplierMemory(record).length&&!names.length&&!supplierNames(record).length)return record;
+ return {...record,extraction:{...record.extraction,supplierMemory:relevant,supplierNames:names}};
 }
 
 const same=(a:InvoiceSupplierMemoryEntry,b:InvoiceSupplierMemoryEntry)=>a.key===b.key&&a.at===b.at&&a.productId===b.productId;
@@ -30,8 +37,11 @@ export function mergeSupplierMemory(full:InvoiceSupplierMemoryEntry[],before:Inv
  return [...added,...kept].slice(0,SUPPLIER_MEMORY_LIMIT);
 }
 
-export function writeSupplierMemoryIfChanged(tx:any,db:any,supplierId:string,full:InvoiceSupplierMemoryEntry[],before:InvoiceCase,after:InvoiceCase,at:string){
+const sameNames=(a:InvoiceSupplierNameEntry[],b:InvoiceSupplierNameEntry[])=>a.length===b.length&&a.every((e,i)=>e.key===b[i].key&&e.at===b[i].at);
+
+export function writeSupplierMemoryIfChanged(tx:any,db:any,supplierId:string,full:SupplierMemory,before:InvoiceCase,after:InvoiceCase,at:string){
  const merged=mergeSupplierMemory(full,before,after);
- if(!merged)return;
- tx.set(supplierMemoryRef(db,supplierId),{supplierId,entries:JSON.parse(JSON.stringify(merged)),updatedAt:at});
+ const namesBefore=supplierNames(before),namesAfter=supplierNames(after),namesChanged=!sameNames(namesBefore,namesAfter);
+ if(!merged&&!namesChanged)return;
+ tx.set(supplierMemoryRef(db,supplierId),{supplierId,entries:JSON.parse(JSON.stringify(merged||[...full])),names:JSON.parse(JSON.stringify(namesChanged?namesAfter:full.names||[])),updatedAt:at});
 }

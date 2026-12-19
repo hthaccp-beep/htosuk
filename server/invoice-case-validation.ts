@@ -1,5 +1,5 @@
 import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
-import {confirmExtraInvoiceRow,confirmInvoiceRowUnits,confirmSupplierMatch,forgetSupplierMatch,rememberConfirmedPack,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
+import {confirmExtraInvoiceRow,confirmInvoiceDocument,confirmInvoiceRowUnits,confirmSupplierMatch,confirmSupplierName,confirmWeightMatch,forgetSupplierMatch,forgetSupplierNameCommand,rememberConfirmedPack,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
 import {canApproveInvoiceCredits,documentRemoveReasons,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
@@ -118,6 +118,16 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
  }else if(c.kind==='confirm-supplier-match'){
   const line=r.lines.find(l=>l.id===c.lineId);
   Object.assign(r,confirmSupplierMatch(r,c,by,at));detail=`Accounts matched invoice page ${c.page}, row ${c.row} to ${line?.name||'an ordered item'} and remembered the supplier's wording.`;
+ }else if(c.kind==='confirm-weight-match'){
+  const line=r.lines.find(l=>l.id===c.lineId);
+  Object.assign(r,confirmWeightMatch(r,c,by,at));detail=`Accounts matched invoice page ${c.page}, row ${c.row} to ${line?.name||'an ordered item'}, charged by weight, and remembered it for this supplier.`;
+ }else if(c.kind==='confirm-supplier-name'){
+  Object.assign(r,confirmSupplierName(r,by,at));detail=`Accounts confirmed "${r.extraction.supplierNames?.[0]?.name||''}" is ${r.supplierName} and remembered the name for this supplier.`;
+ }else if(c.kind==='forget-supplier-name'){
+  Object.assign(r,forgetSupplierNameCommand(r,c));detail='Accounts removed a remembered supplier name.';
+ }else if(c.kind==='confirm-invoice-document'){
+  if(r.claim)fail('A claim has been prepared. Send it back before changing the document type.');
+  Object.assign(r,confirmInvoiceDocument(r,c,by,at));detail=c.undo===true?'Accounts undid "this is the invoice".':'Accounts confirmed the read document is the invoice (the AI was not sure).';
  }else if(c.kind==='forget-supplier-match'){
   Object.assign(r,forgetSupplierMatch(r,c));detail='Accounts removed a remembered supplier wording.';
  }else if(c.kind==='confirm-extra-row'||c.kind==='restore-extra-row'){

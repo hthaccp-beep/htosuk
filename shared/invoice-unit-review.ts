@@ -1,6 +1,6 @@
 import type {InvoiceCase} from './invoice-case.ts';
-import {invoiceExtractionDraft,matchInvoiceExtraction,type ExtractedInvoiceRow} from './invoice-extraction.ts';
-import {forgetWording,invoiceUnitKey,rememberWording,sameUnit,supplierMemory} from './invoice-supplier-memory.ts';
+import {documentConfirmedAsInvoice,documentSupplierMismatch,invoiceExtractionDraft,matchInvoiceExtraction,type ExtractedInvoiceRow} from './invoice-extraction.ts';
+import {forgetSupplierName,forgetWording,invoiceUnitKey,isWeightUnit,rememberSupplierName,rememberWording,sameUnit,supplierMemory,supplierNames} from './invoice-supplier-memory.ts';
 
 export interface InvoiceUnitReview {documentHash:string;page:number;row:number;lineId:string;quantity:number;unitPrice:number;unit:string;reason:string;by:string;at:string;manualProductMatch?:boolean}
 export interface InvoiceExtraReview {documentId:string;documentHash:string;page:number;row:number;source:string;decision:'LEAVE_UNMATCHED'|'SUPPLIER_ITEM';supplierProductId?:string;reason:string;by:string;at:string}
@@ -63,7 +63,7 @@ export function confirmInvoiceRowUnits(record:InvoiceCase,input:any,by:string,at
  const saved=invoiceExtractionDraft(record);
  if(!saved||record.documents.find(d=>d.id===saved.documentId)?.sha256!==saved.documentHash)throw new Error('Read the current original document first.');
  if(!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED'))throw new Error('The original invoice figures are locked.');
- if(saved.extracted.documentType!=='INVOICE'||record.documents.find(d=>d.id===saved.documentId)?.kind!=='INVOICE')throw new Error('Delivery-note readings cannot establish invoice charges.');
+ if(!(saved.extracted.documentType==='INVOICE'||documentConfirmedAsInvoice(record,saved.documentHash))||record.documents.find(d=>d.id===saved.documentId)?.kind!=='INVOICE')throw new Error('Delivery-note readings cannot establish invoice charges. If it is the invoice, press "Yes, this is the invoice" first.');
  if(record.invoiceDocumentId&&record.invoiceDocumentId!==saved.documentId)throw new Error('The reading belongs to a different invoice.');
  const draft=matchInvoiceExtraction(record,saved.documentId,saved.extracted),row=draft.rows.find(r=>r.source.page===input.page&&r.source.row===input.row);
  const line=record.lines.find(l=>l.id===input.lineId);
@@ -122,4 +122,59 @@ export function rememberConfirmedPack(record:InvoiceCase,input:any,by:string,at:
 export function forgetSupplierMatch(record:InvoiceCase,input:any):InvoiceCase {
  if(typeof input?.key!=='string'||!supplierMemory(record).some(e=>e.key===input.key))throw new Error('That remembered wording was not found.');
  return {...record,extraction:{...record.extraction,supplierMemory:forgetWording(supplierMemory(record),input.key)}};
+}
+
+/**
+ * 19 Dec 2026 (owner, T&S salmon and tuna): "this printed row is that ordered item, charged by weight".
+ * The order is in fillets or boxes, the invoice charges per kg. The printed weight and price per kg are kept as they
+ * are (quantity × price must equal the printed line amount), the line is marked as charged by weight so the weight is
+ * never compared with the ordered count, and the wording is remembered for this supplier.
+ */
+export function confirmWeightMatch(record:InvoiceCase,input:any,by:string,at:string):InvoiceCase {
+ const saved=invoiceExtractionDraft(record);
+ if(!saved)throw new Error('Read the current original document first.');
+ const draft=matchInvoiceExtraction(record,saved.documentId,saved.extracted);
+ const row=draft.rows.find(r=>r.source.page===input?.page&&r.source.row===input?.row);
+ const line=record.lines.find(l=>l.id===input?.lineId);
+ if(!row||!line)throw new Error('Choose the invoice row and the ordered item it matches.');
+ if(!isWeightUnit(row.source.unit)||isWeightUnit(line.unit))throw new Error('This row is not charged by weight. Use "Yes, same item" or check it in scan review.');
+ if(row.source.weightQuantity!=null)throw new Error('This row has a separate weight column. Check it in scan review.');
+ const {quantity,unitPrice,netAmount}=row.source;
+ if(quantity===null||unitPrice===null||netAmount===null)throw new Error('The weight, price or line amount is not readable. Check this row in scan review.');
+ if(Math.round(quantity*unitPrice*100)!==Math.round(netAmount*100))throw new Error('Weight × price per kg does not equal the printed line amount. Check this row in scan review.');
+ const unit=invoiceUnitKey(row.source.unit);
+ let next=record;
+ if(row.unitReviewRequired)next=confirmInvoiceRowUnits(record,{page:row.source.page,row:row.source.row,lineId:line.id,quantity,unitPrice,productConfirmed:true,reason:`Accounts confirmed "${row.source.description.slice(0,120)}" is ${line.name.slice(0,120)}, charged by weight: ${quantity} ${unit} at £${unitPrice.toFixed(2)} per ${unit}.`},by,at);
+ else if(row.lineId!==line.id)throw new Error('This invoice row is already matched to another item.');
+ else next={...record,matchingVerified:false,totalsVerified:false,lines:record.lines.map(l=>l.id===line.id?{...l,invoiceQuantity:quantity,invoicePrice:unitPrice,reviewed:false,resolution:'PENDING',reason:''}:l)};
+ return {...next,lines:next.lines.map(l=>l.id===line.id?{...l,billedPerWeight:unit}:l),extraction:{...next.extraction,supplierMemory:rememberWording(supplierMemory(record),row.source,line,by,at,undefined,true)}};
+}
+
+/** "Yes, this is the same supplier": remember the printed supplier name for this HTOS supplier (19 Dec 2026). */
+export function confirmSupplierName(record:InvoiceCase,by:string,at:string):InvoiceCase {
+ const saved=invoiceExtractionDraft(record);
+ if(!saved)throw new Error('Read the current original document first.');
+ const printed=documentSupplierMismatch(record,saved.extracted);
+ if(!printed)throw new Error('The supplier name on this invoice already matches.');
+ return {...record,matchingVerified:false,extraction:{...record.extraction,supplierNames:rememberSupplierName(supplierNames(record),printed,by,at)}};
+}
+
+export function forgetSupplierNameCommand(record:InvoiceCase,input:any):InvoiceCase {
+ if(typeof input?.key!=='string'||!supplierNames(record).some(e=>e.key===input.key))throw new Error('That remembered supplier name was not found.');
+ return {...record,matchingVerified:false,extraction:{...record.extraction,supplierNames:forgetSupplierName(supplierNames(record),input.key)}};
+}
+
+/**
+ * "Yes, this is the invoice" when the AI was unsure (thought it was a delivery note). Only for a document uploaded as
+ * an invoice; undo with undo:true until a claim is prepared. A new reading of another document needs a new answer.
+ */
+export function confirmInvoiceDocument(record:InvoiceCase,input:any,by:string,at:string):InvoiceCase {
+ const saved=invoiceExtractionDraft(record);
+ const doc=saved?record.documents.find(d=>d.id===saved.documentId):undefined;
+ if(!saved||!doc||doc.sha256!==saved.documentHash||doc.removed)throw new Error('Read the current original document first.');
+ if(input?.undo===true){const {documentConfirmed:_d,...rest}=record.extraction;return {...record,matchingVerified:false,totalsVerified:false,extraction:rest};}
+ if(doc.kind!=='INVOICE')throw new Error('This document was uploaded as a delivery note. Ask the branch for the invoice.');
+ if(saved.extracted.documentType==='INVOICE')throw new Error('The AI already read this as an invoice.');
+ if(saved.extracted.documentType==='CREDIT_NOTE')throw new Error('This looks like a credit note. Add it under Credits instead.');
+ return {...record,extraction:{...record.extraction,documentConfirmed:{documentHash:saved.documentHash,by,at}}};
 }

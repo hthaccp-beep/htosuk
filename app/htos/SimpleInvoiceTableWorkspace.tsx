@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {buildSimpleInvoiceTable,computeClaimSummaryMetrics,computeTableTotalsCheck,formatInvoiceWorkspaceTitle,formatSupplierItemCode,formatSupplierOptionLabel,summarizeInvoiceChecklist,type ChecklistJumpTarget,type SimpleIssueTheme,type SimpleOrderedRow,type SimpleTableMark} from '../../shared/simple-invoice-table';
 import {canApproveInvoiceCredits,caseStatusLabels,claimPreparedBy,creditRecordedBy,invoiceApprovalProblems,outstandingClaim,receiptStatusLabels,type CreditNote,type InvoiceCase} from '../../shared/invoice-case';
-import {invoiceExtractionDraft,documentIdentityProblems} from '../../shared/invoice-extraction';
+import {invoiceExtractionDraft,documentIdentityProblems,documentSupplierMismatch,documentConfirmedAsInvoice} from '../../shared/invoice-extraction';
 import {invoiceRecordStatus} from '../../shared/invoice-review-status';
 import {canReportLaterDelivery} from '../../shared/later-delivery';
 import {can,useAppStore} from '../../store';
@@ -14,7 +14,7 @@ import {InvoiceAutoRead} from './InvoiceAutoRead';
 import {InvoiceViewer,EnlargeButton} from './InvoiceViewer';
 import {aiFieldMarks,aiFieldHint} from '../../shared/invoice-ai-fields';
 import {invoiceIssueList,type InvoiceIssueItem} from '../../shared/invoice-issue-list';
-import {supplierMemory} from '../../shared/invoice-supplier-memory';
+import {supplierMemory,supplierNames} from '../../shared/invoice-supplier-memory';
 import {defaultInvoiceCheckSettings,sanitiseInvoiceCheckSettings,type InvoiceCheckSettings} from '../../shared/invoice-check-settings';
 import {InvoiceCheckResult} from './InvoiceCheckResult';
 import {plainRowReason} from '../../shared/invoice-issue-list';
@@ -420,6 +420,12 @@ export function SimpleInvoiceTableWorkspace({
  const savedReading=invoiceExtractionDraft(record);
  const identityProblems=savedReading?documentIdentityProblems(record,savedReading.extracted):[];
  const readDoc=savedReading?activeDocuments(record).find(d=>d.id===savedReading.documentId):undefined;
+ // 19 Dec 2026: the printed supplier name differs (e.g. the legal name); Accounts can confirm it once.
+ const printedSupplier=savedReading?documentSupplierMismatch(record,savedReading.extracted):null;
+ const branchProblems=identityProblems.filter(p=>!p.startsWith('The document is from'));
+ // The AI was not sure this is an invoice, but it was uploaded as one: Accounts can say "Yes, this is the invoice".
+ const invoiceConfirmed=!!savedReading&&documentConfirmedAsInvoice(record,savedReading.documentHash);
+ const askInvoiceType=!!savedReading&&!!readDoc&&readDoc.kind==='INVOICE'&&savedReading.extracted.documentType!=='INVOICE'&&savedReading.extracted.documentType!=='CREDIT_NOTE'&&!invoiceConfirmed;
 
  const followOrderedCount=effectiveOrdered.filter(r=>r.mark==='FOLLOW').length;
  const followUnmatchedCount=effectiveUnmatched.filter(u=>u.mark==='FOLLOW').length;
@@ -442,7 +448,7 @@ export function SimpleInvoiceTableWorkspace({
  const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched);
  const invoiceChecks=invoiceLevelChecks({hasDraft,reference:invoiceRef,date:invoiceDate,netPence,vatPence,grossPence,
   linesPence:totalsCheck.allOrderedBilledKnown?totalsCheck.orderedLineBilledSumPence+totalsCheck.unmatchedExtraSumPence+adjustmentPence:undefined,
-  aiWarnings:invoiceExtractionDraft(record)?.warnings});
+  aiWarnings:(invoiceExtractionDraft(record)?.warnings||[]).filter(w=>!/not a confirmed invoice/i.test(w))});
  const primaryDoc=activeDocuments(record).find(d=>d.id===activeDocId)||activeDocuments(record)[0];
  const titleInfo=formatInvoiceWorkspaceTitle(record);
  const pendingExtraCount=effectiveUnmatched.filter(u=>!u.savedDecision).length;
@@ -515,6 +521,31 @@ export function SimpleInvoiceTableWorkspace({
    version=result.record.version;done++;
   }
   if(done)setNotice(done===1?'Matched and remembered for this supplier.':`${done} items matched and remembered for this supplier.`);
+ };
+
+ /** "Is this your salmon?" on a Billed but not ordered card, or a weight-priced first-time wording (19 Dec 2026). */
+ const confirmPair=async(item:InvoiceIssueItem)=>{
+  if(locked)return;
+  setLocalError('');
+  const target=item.pair?{page:item.pair.page,row:item.pair.row,lineId:item.pair.lineId,byWeight:item.pair.byWeight,sameUnit:item.pair.sameUnit}
+   :item.confirm&&item.lineId?{page:item.confirm.page,row:item.confirm.row,lineId:item.lineId,byWeight:!!item.confirm.byWeight,sameUnit:true}:null;
+  if(!target)return;
+  if(!target.byWeight&&!target.sameUnit){setLocalError('The invoice unit is different from the order unit. Check this row in scan review.');jumpToTarget('READING');return;}
+  const result=await command(target.byWeight?'confirm-weight-match':'confirm-supplier-match',{page:target.page,row:target.row,lineId:target.lineId});
+  if(result?.record)setNotice(target.byWeight?'Matched, charged by weight, and remembered for this supplier. Next time it is matched automatically.':'Matched and remembered for this supplier.');
+ };
+
+ const confirmSupplierName=async()=>{
+  const result=await command('confirm-supplier-name');
+  if(result?.record)setNotice(`Remembered: "${printedSupplier}" is ${record.supplierName}. The app will not warn about this name again.`);
+ };
+ const forgetSupplierName=async(key:string)=>{
+  const result=await command('forget-supplier-name',{key});
+  if(result?.record)setNotice('That supplier name will be checked again on the next invoice.');
+ };
+ const confirmInvoiceType=async(undo=false)=>{
+  const result=await command('confirm-invoice-document',undo?{undo:true}:{});
+  if(result?.record)setNotice(undo?'Undone: the document is treated as not confirmed again.':'Thank you. The document is treated as the invoice, so its prices and totals can be used.');
  };
 
  const forgetWording=async(key:string)=>{
@@ -1024,8 +1055,12 @@ export function SimpleInvoiceTableWorkspace({
         {issueList.allMatched&&invoiceChecks.length===0&&<p className="ic-result-ok"><Check size={16} aria-hidden="true"/> {hasDraft?'Everything on the invoice matches the order: products, prices and quantities.':'No differences found against the order so far.'}</p>}
         {/* Wrong document warnings sit at the very top (10 Dec 2026), not inside scan review. */}
         {record.returnedToBranch&&<div role="status" className="h-notice ic-sent-back"><strong>Sent back to the branch</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Waiting for the branch to fix it and submit again.</small></div>}
-        {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)} Check the scan. If it is the wrong document, replace it or ask the branch for the right one.
-         <div className="ic-row">{readDoc&&!claim&&<DocumentRemove record={record} doc={readDoc} command={command} busy={busy} onRemoved={afterRemove}/>}{!claim&&record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This is not the invoice for this delivery. Please upload the supplier invoice or delivery note.')}>Ask the branch</Button>}</div></div>}
+        {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)}
+         {printedSupplier&&!branchProblems.length?<> Suppliers often print their company's legal name. If it is the same supplier, say so once and the app remembers it. If it is the wrong document, replace it or ask the branch for the right one.</>:<> Check the scan. If it is the wrong document, replace it or ask the branch for the right one.</>}
+         <div className="ic-row">{printedSupplier&&!claim&&<Button disabled={busy} onClick={()=>void confirmSupplierName()}>Yes, this is {record.supplierName}</Button>}{readDoc&&!claim&&<DocumentRemove record={record} doc={readDoc} command={command} busy={busy} onRemoved={afterRemove}/>}{!claim&&record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This is not the invoice for this delivery. Please upload the supplier invoice or delivery note.')}>Ask the branch</Button>}</div></div>}
+        {!locked&&askInvoiceType&&!claim&&<div role="status" className="h-notice ic-invoice-type"><strong>Is this the invoice?</strong> The AI was not sure: it may be a delivery note. If it shows prices and totals{savedReading?.extracted.net!=null?` (net £${savedReading.extracted.net.toFixed(2)})`:''}, it is the invoice.
+         <div className="ic-row"><Button disabled={busy} onClick={()=>void confirmInvoiceType()}>Yes, this is the invoice</Button>{record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This looks like a delivery note. Please upload the supplier invoice with prices.')}>No, ask the branch for the invoice</Button>}</div></div>}
+        {!locked&&invoiceConfirmed&&!claim&&<p className="ic-step-note">You confirmed this document is the invoice. <button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>void confirmInvoiceType(true)}>Undo</button></p>}
         {duplicate&&<p role="alert" className="h-notice error">Invoice {duplicate.reference} from this supplier is already recorded on order {duplicate.caseId}. Check it is not a duplicate before going further.</p>}
         <TotalsLine
          invoiceNetPence={netPence}
@@ -1046,8 +1081,13 @@ export function SimpleInvoiceTableWorkspace({
          claimPence={estimatedFollowPence}
          locked={locked}
          busy={busy}
-         lines={record.lines.map(l=>({id:l.id,name:l.name,unit:l.unit}))}
+         lines={record.lines.map(l=>({id:l.id,name:l.name,unit:l.unit,productId:l.productId}))}
+         supplierId={record.supplierId}
          memory={supplierMemory(record)}
+         names={supplierNames(record)}
+         onPair={item=>void confirmPair(item)}
+         onForgetName={key=>void forgetSupplierName(key)}
+         onNotice={setNotice}
          proposed={proposedPrices}
          onMark={(ids,mark)=>{setDirty(true);setEdits(prev=>{const next={...prev};for(const id of ids)next[id]={...next[id],mark};return next;});}}
          onConfirm={pairs=>void confirmMatches(pairs)}

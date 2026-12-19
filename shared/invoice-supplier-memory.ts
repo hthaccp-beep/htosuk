@@ -16,7 +16,16 @@ export interface InvoiceSupplierMemoryEntry {
  at:string;
  /** Pack size Accounts confirmed: how many invoice units make one ordered unit (e.g. 20 Packet per Box). */
  perOrderUnit?:number;
+ /** Accounts confirmed this supplier charges this item by weight (e.g. per kg) although HTOS orders it by count. */
+ byWeight?:boolean;
 }
+
+/**
+ * A name this supplier prints on its invoices, confirmed once by Accounts (19 Dec 2026), e.g.
+ * "T & S Enterprises (London) Ltd" for the HTOS supplier "T&S Enterprise (Atariya)".
+ */
+export interface InvoiceSupplierNameEntry {key:string;name:string;by:string;at:string}
+export const SUPPLIER_NAME_LIMIT=20;
 
 export const SUPPLIER_MEMORY_LIMIT=600;
 
@@ -75,10 +84,10 @@ export function rememberedFor(record:Pick<InvoiceCase,'extraction'>,row:Pick<Ext
  return supplierMemory(record).find(e=>keys.includes(e.key)&&e.productId===line.productId&&e.orderUnit===line.unit&&e.invoiceUnit===unitKey(row.unit));
 }
 
-export function rememberWording(list:InvoiceSupplierMemoryEntry[],row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'|'name'>,by:string,at:string,perOrderUnit?:number){
+export function rememberWording(list:InvoiceSupplierMemoryEntry[],row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'|'name'>,by:string,at:string,perOrderUnit?:number,byWeight=false){
  const keys=memoryKeys(row);
  const pack=validPack(perOrderUnit)?{perOrderUnit}:{};
- const fresh=keys.map(key=>({key,productId:line.productId,orderUnit:line.unit,invoiceUnit:unitKey(row.unit),wording:row.description.slice(0,200),productName:line.name.slice(0,200),by,at,...pack}));
+ const fresh=keys.map(key=>({key,productId:line.productId,orderUnit:line.unit,invoiceUnit:unitKey(row.unit),wording:row.description.slice(0,200),productName:line.name.slice(0,200),by,at,...pack,...(byWeight?{byWeight:true}:{})}));
  // A key now points to one product and unit only; the newest confirmation wins.
  const kept=list.filter(e=>!keys.includes(e.key));
  return [...fresh,...kept].slice(0,SUPPLIER_MEMORY_LIMIT);
@@ -106,5 +115,46 @@ export function forgetWording(list:InvoiceSupplierMemoryEntry[],key:string){
 
 export function sanitiseMemory(value:unknown):InvoiceSupplierMemoryEntry[]{
  if(!Array.isArray(value))return [];
- return value.filter(validEntry).slice(0,SUPPLIER_MEMORY_LIMIT).map(e=>({key:String(e.key).slice(0,300),productId:String(e.productId).slice(0,128),orderUnit:String(e.orderUnit).slice(0,60),invoiceUnit:String(e.invoiceUnit).slice(0,60),wording:String(e.wording||'').slice(0,200),productName:String(e.productName||'').slice(0,200),by:String(e.by||''),at:String(e.at||''),...(validPack(e.perOrderUnit)?{perOrderUnit:e.perOrderUnit}:{})}));
+ return value.filter(validEntry).slice(0,SUPPLIER_MEMORY_LIMIT).map(e=>({key:String(e.key).slice(0,300),productId:String(e.productId).slice(0,128),orderUnit:String(e.orderUnit).slice(0,60),invoiceUnit:String(e.invoiceUnit).slice(0,60),wording:String(e.wording||'').slice(0,200),productName:String(e.productName||'').slice(0,200),by:String(e.by||''),at:String(e.at||''),...(validPack(e.perOrderUnit)?{perOrderUnit:e.perOrderUnit}:{}),...(e.byWeight===true?{byWeight:true}:{})}));
 }
+
+const weightUnits=new Set(['kg','g','gram','grams','gr','lb','lbs','kilo','kilos']);
+/** A printed unit that is a weight, so the row is charged per weight rather than per ordered item. */
+export function isWeightUnit(value:string|null|undefined){return weightUnits.has(unitKey(value));}
+
+/** The remembered by-weight entry for this printed row and order line, if Accounts confirmed it before. */
+export function rememberedByWeight(record:Pick<InvoiceCase,'extraction'>,row:Pick<ExtractedInvoiceRow,'code'|'description'|'unit'>,line:Pick<InvoiceCaseLine,'productId'|'unit'>){
+ if(!isWeightUnit(row.unit))return undefined;
+ const keys=memoryKeys(row);
+ return supplierMemory(record).find(e=>e.byWeight===true&&keys.includes(e.key)&&e.productId===line.productId&&e.orderUnit===line.unit&&e.invoiceUnit===unitKey(row.unit));
+}
+
+/** Printed supplier name, compared without case, punctuation, "Ltd" and "(London)"-style brackets. */
+export function supplierNameKey(value:string|null|undefined){
+ return (value||'').normalize('NFKC').toLowerCase().replace(/&/g,' and ').replace(/\([^)]*\)/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ')
+  .replace(/\b(ltd|limited|plc|llp|inc|co|company|the|uk)\b/g,' ').replace(/\s+/g,'').trim();
+}
+
+export function supplierNames(record:Pick<InvoiceCase,'extraction'>):InvoiceSupplierNameEntry[]{
+ const list=(record.extraction as {supplierNames?:unknown}).supplierNames;
+ return sanitiseSupplierNames(list);
+}
+
+export function sanitiseSupplierNames(value:unknown):InvoiceSupplierNameEntry[]{
+ if(!Array.isArray(value))return [];
+ return value.filter((e:any)=>!!e&&typeof e.name==='string'&&!!e.name.trim()&&typeof e.key==='string'&&!!e.key).slice(0,SUPPLIER_NAME_LIMIT)
+  .map((e:any)=>({key:String(e.key).slice(0,200),name:String(e.name).trim().slice(0,200),by:String(e.by||''),at:String(e.at||'')}));
+}
+
+export function knownSupplierName(record:Pick<InvoiceCase,'extraction'>,printed:string|null|undefined){
+ const key=supplierNameKey(printed);
+ return !!key&&supplierNames(record).some(e=>e.key===key);
+}
+
+export function rememberSupplierName(list:InvoiceSupplierNameEntry[],name:string,by:string,at:string){
+ const key=supplierNameKey(name);
+ if(!key)return list;
+ return [{key,name:name.trim().slice(0,200),by,at},...list.filter(e=>e.key!==key)].slice(0,SUPPLIER_NAME_LIMIT);
+}
+
+export function forgetSupplierName(list:InvoiceSupplierNameEntry[],key:string){return list.filter(e=>e.key!==key);}
