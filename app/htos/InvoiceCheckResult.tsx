@@ -11,6 +11,12 @@ type IssueList=ReturnType<typeof invoiceIssueList>;
 const qty=(n:number|undefined)=>n==null?'—':String(n);
 
 /** Ordered / Received / Billed with a coloured dot, so the three-way check reads at a glance. */
+function resultText(item:InvoiceIssueItem){
+ if(item.confirm||item.pair)return 'Answer the question';
+ if(item.mark==='DONE')return 'OK, accepted';
+ if(item.estimatePence>0)return money(item.estimatePence/100)+' to claim';
+ return 'To decide';
+}
 function Figures({item}:{item:InvoiceIssueItem}){
  const f=item.figures;if(!f)return null;
  const received=f.received==null?'unknown':f.received===f.ordered?'ok':'bad';
@@ -21,10 +27,23 @@ function Figures({item}:{item:InvoiceIssueItem}){
   <div><dt>Ordered</dt><dd>{qty(f.ordered)} {f.unit}{f.agreedPrice!=null?` at ${money(f.agreedPrice)}`:''}</dd></div>
   <div className={`is-${received}`}><dt>Received</dt><dd><span className="ic-dot" aria-hidden="true"/>{qty(f.received)}</dd></div>
   <div className={`is-${billed==='bad'||price==='bad'?'bad':billed==='unknown'||price==='unknown'?'unknown':'ok'}`}><dt>Billed</dt><dd><span className="ic-dot" aria-hidden="true"/>{qty(f.billed)}{f.perWeight?` ${f.perWeight}`:''}{f.billedPrice!=null?` at ${money(f.billedPrice)}${f.perWeight?'/'+f.perWeight:''}`:''}</dd></div>
+  <div className={`ic-result-cell is-${item.mark==='DONE'&&!item.confirm&&!item.pair?'ok':item.estimatePence>0?'bad':'unknown'}`}><dt>Result</dt><dd>{resultText(item)}</dd></div>
  </dl>;
 }
 
-export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId,memory,names=[],proposed,onMark,onConfirm,onPair,onProposePrice,onForget,onForgetName,onOpenScan,onNotice}:{
+/** 9.103 "Correct": fix the billed quantity or price on the card. The AI's own reading stays in scan review. */
+function CorrectFigures({item,onCorrect}:{item:InvoiceIssueItem;onCorrect:(id:string,field:'qty'|'price',value:string)=>void}){
+ const [open,setOpen]=useState(false);
+ const f=item.figures;if(!f)return null;
+ if(!open)return <button type="button" className="ic-simple-inline-action ic-correct-open" onClick={()=>setOpen(true)}>Correct the figures</button>;
+ return <div className="ic-correct" role="group" aria-label={`Correct the invoice figures for ${item.name}`}>
+  <label><span>Billed {f.perWeight||f.unit}</span><input type="number" min="0" step="any" defaultValue={f.billed??''} onChange={e=>onCorrect(item.id,'qty',e.target.value)}/></label>
+  <label><span>Price £{f.perWeight?' per '+f.perWeight:''}</span><input type="number" min="0" step="0.01" defaultValue={f.billedPrice??''} onChange={e=>onCorrect(item.id,'price',e.target.value)}/></label>
+  <small>Type what the invoice really says, then press Save. The AI's reading is kept in scan review.</small>
+ </div>;
+}
+
+export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId,memory,names=[],proposed,onMark,onConfirm,onPair,onProposePrice,onForget,onForgetName,onOpenScan,onNotice,orderIds=[],onCorrect}:{
  list:IssueList;
  /** The one claim figure used on the whole page, the same as the Prepare claim button (10 Dec 2026). */
  claimPence:number;
@@ -42,6 +61,9 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
  onPair?:(item:InvoiceIssueItem)=>void;
  onForgetName?:(key:string)=>void;
  onNotice?:(message:string)=>void;
+ /** Order(s) this invoice is for: "See the order as sent" opens Order details in a new tab (9.103). */
+ orderIds?:string[];
+ onCorrect?:(id:string,field:'qty'|'price',value:string)=>void;
  onProposePrice:(item:InvoiceIssueItem)=>void;
  onForget:(key:string)=>void;
  onOpenScan:()=>void;
@@ -55,6 +77,7 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
      ?<><strong>{list.openCount} to decide</strong>{claimPence>0&&<> · claim <strong>{money(claimPence/100)}</strong></>}</>
      :<><strong>Nothing left to decide</strong>{claimPence>0&&<> · claim <strong>{money(claimPence/100)}</strong></>}</>}
     {list.acceptedCount>0&&list.openCount>0&&<> · {list.acceptedCount} accepted</>}
+    {orderIds.map(id=><React.Fragment key={id}> · <a className="ic-simple-inline-action" href={'#/orders?order='+encodeURIComponent(id)} target="_blank" rel="noopener noreferrer">See the order as sent ↗</a></React.Fragment>)}
    </p>
    {list.groups.map(g=>{
     const confirmGroup=g.group==='CONFIRM';
@@ -75,6 +98,7 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
          <strong>{item.name}</strong>
          {item.problems.map(problem=><span key={problem}>{problem}</span>)}
          <Figures item={item}/>
+         {item.kind==='ORDERED'&&!item.confirm&&!locked&&onCorrect&&<CorrectFigures item={item} onCorrect={onCorrect}/>}
          {item.codeDiff&&!item.confirm&&!locked&&<span className="ic-code-choice">
           <span>Supplier code {item.codeDiff.theirs}, our code {item.codeDiff.ours}.</span>
           <button type="button" className="ic-simple-inline-action" disabled={busy} aria-pressed={item.mark==='DONE'} onClick={()=>onMark([item.id],'DONE')}>Same item, keep our code</button>

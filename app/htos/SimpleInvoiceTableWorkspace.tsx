@@ -105,6 +105,8 @@ export function SimpleInvoiceTableWorkspace({
 
  const [activeTab,setActiveTab]=useState<WorkspaceTab>('CHECK');
  const [tableFilter,setTableFilter]=useState<'ALL'|'ACTION'>('ALL');
+ const [reopenReason,setReopenReason]=useState('');
+ const [reopenOpen,setReopenOpen]=useState(false);
  // The scan sits beside the result on wide screens so Accounts can compare without extra clicks.
  const [showDocPane,setShowDocPane]=useState(()=>typeof window!=='undefined'&&!!window.matchMedia?.('(min-width: 1101px)').matches);
  const [showDetails,setShowDetails]=useState(false);
@@ -296,8 +298,10 @@ export function SimpleInvoiceTableWorkspace({
    const hasFigureEdit=hasQtyEdit||hasPriceEdit;
    const issues=record?record.receipt.issues.filter(i=>i.lineId===r.lineId):[];
    const hasReceiptIssue=issues.some(i=>i.kind==='DAMAGED'||i.kind==='MISSING'||i.kind==='OUT_OF_STOCK'||i.kind==='INCORRECT');
+   // Charged by weight (9.102): the billed figure is a weight, never compared with the ordered count.
+   const perWeight=!!r.billedPerWeight;
    const qtyDiffers=hasFigureEdit
-    ? (hasReceiptIssue||(r.receiveQty!=null&&r.receiveQty!==r.orderQty)||(receiveBilledQty!=null&&receiveBilledQty!==r.orderQty))
+    ? (hasReceiptIssue||(r.receiveQty!=null&&r.receiveQty!==r.orderQty)||(!perWeight&&receiveBilledQty!=null&&receiveBilledQty!==r.orderQty))
     : r.qtyDiffers;
    const priceDiffers=hasFigureEdit
     ? (r.orderPrice!=null&&receivePrice!=null&&Math.round(r.orderPrice*100)!==Math.round(receivePrice*100))
@@ -307,10 +311,10 @@ export function SimpleInvoiceTableWorkspace({
     if(receivePrice!=null&&receiveBilledQty!=null){
      const badQty=issues.filter(i=>i.kind==='DAMAGED'||i.kind==='INCORRECT').reduce((s,i)=>s+(i.quantity||0),0);
      const usableQty=r.receiveQty!=null?Math.max(0,r.receiveQty-badQty):receiveBilledQty;
-     const qtyDiff=Math.max(0,receiveBilledQty-usableQty);
+     const qtyDiff=perWeight?0:Math.max(0,receiveBilledQty-usableQty);
      const qtyPence=Math.round(qtyDiff*receivePrice*100);
      const priceOver=r.orderPrice!=null?Math.max(0,receivePrice-r.orderPrice):0;
-     const pricePence=Math.round(Math.min(usableQty,receiveBilledQty)*priceOver*100);
+     const pricePence=Math.round((perWeight?receiveBilledQty:Math.min(usableQty,receiveBilledQty))*priceOver*100);
      creditEstimatePence=qtyPence+pricePence;
     }else{
      creditEstimatePence=0;
@@ -842,7 +846,8 @@ export function SimpleInvoiceTableWorkspace({
   }
  };
 
- const handleApproveInvoice=async()=>{
+ /** verify=true: the one-button approve (9.103) also records "matching and totals checked" — the page shows both agree. */
+ const handleApproveInvoice=async(verify=false)=>{
   setLocalError('');
   if(uploadPending){
    setNotice('Upload or cancel the selected file before continuing.');
@@ -852,10 +857,10 @@ export function SimpleInvoiceTableWorkspace({
    const current=locked?record:await recordPendingExtras(record);
    if(!current)return;
    let expectedVer=current.version;
-   if(!locked&&(dirty||current.version!==record.version)){
+   if(!locked&&(verify||dirty||current.version!==record.version)){
     const saved=await run({
      action:'invoice-case-command',
-     command:{...buildSavePayload(current),kind:'save-review',expectedVersion:expectedVer,requestId:crypto.randomUUID()},
+     command:{...buildSavePayload(current,verify?{matchingVerified:true,totalsVerified:true}:{}),kind:'save-review',expectedVersion:expectedVer,requestId:crypto.randomUUID()},
     });
     if(!saved?.record)return;
     expectedVer=saved.record.version;
@@ -871,6 +876,13 @@ export function SimpleInvoiceTableWorkspace({
   }catch(e:any){
    setLocalError(e?.message||'Could not approve invoice yet.');
   }
+ };
+
+ /** 9.103: an approver reopens an approved invoice with a reason, e.g. a figure was wrong. */
+ const handleReopen=async()=>{
+  setLocalError('');
+  const result=await command('reopen-invoice',{reason:reopenReason.trim()});
+  if(result?.record){syncFromRecord(result.record,false);setReopenOpen(false);setReopenReason('');setNotice('Invoice reopened. Correct it, then approve it again.');}
  };
 
  const closeWorkspace=()=>{
@@ -937,6 +949,14 @@ export function SimpleInvoiceTableWorkspace({
      <Check size={16} aria-hidden="true"/>
      <span><strong>Invoice approved and locked</strong>{record.approvedBy?` · ${record.approvedBy}`:''}{record.approvedAt?` on ${day(record.approvedAt)}`:''}. This does not mark it paid or close any goods collection.</span>
     </div>
+    {/* 9.103: approvers can reopen with a reason. Not after a claim email has gone to the supplier. */}
+    {approver&&!(record.claim&&['SENT','SENDING','UNCERTAIN'].includes(record.claim.state))&&(reopenOpen
+     ?<div className="ic-reopen">
+       <Field label="Why reopen it? (saved in the history)"><input value={reopenReason} maxLength={500} onChange={e=>setReopenReason(e.target.value)} placeholder="e.g. salmon price was read wrong"/></Field>
+       <div className="ic-row"><Button busy={busy} disabled={reopenReason.trim().length<5} onClick={()=>void handleReopen()}>Reopen invoice</Button><Button variant="secondary" disabled={busy} onClick={()=>{setReopenOpen(false);setReopenReason('');}}>Cancel</Button></div>
+       {reopenReason.trim().length<5&&<small className="ic-step-note">Write a short reason (at least 5 letters) to reopen.</small>}
+      </div>
+     :<button type="button" className="ic-simple-inline-action" onClick={()=>setReopenOpen(true)}>Something wrong? Reopen this invoice</button>)}
    </div>
   ):(
    <section className={`ic-simple-guide-bar ${checklist.remainingCount===0?'is-ready':''}`} aria-label="3-step invoice check progress">
@@ -1075,6 +1095,18 @@ export function SimpleInvoiceTableWorkspace({
           {invoiceChecks.some(c=>c.target==='READING')&&<button type="button" className="ic-simple-inline-action" onClick={()=>jumpToTarget('READING')}>Open scan review →</button>}
          </div>
         </div>}
+        {/* 9.103 one-button approve: shown only when nothing is left to decide and every total agrees. */}
+        {(()=>{
+         const ready=!locked&&!claim&&record.status!=='APPROVED'&&hasDraft&&issueList.openCount===0&&!identityProblems.length&&!askInvoiceType&&!duplicate
+          &&totalsCheck.allOrderedBilledKnown&&totalsCheck.linesPlusAdjustmentMatchesNet&&totalsCheck.netPlusVatMatchesGross&&!!invoiceRef.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate.trim())
+          &&!record.laterReceipts?.some(r=>r.status==='PENDING')&&!effectiveOrdered.some(r=>r.mark==='FOLLOW')&&!effectiveUnmatched.some(u=>u.mark==='FOLLOW');
+         if(!ready)return null;
+         return <div className="h-notice ic-approve-ready" role="status">
+          <strong>Everything is checked.</strong> Items, prices and totals agree{grossPence!=null?` (invoice total ${money(grossPence/100)})`:''}.
+          <div className="ic-row"><Button busy={busy} disabled={autoReading||uploadPending||readingDirty||creditDirty||emailDirty} onClick={()=>void handleApproveInvoice(true)}>Approve invoice{grossPence!=null?` ${money(grossPence/100)}`:''}</Button></div>
+          <small className="ic-step-note">This also records that you checked the supplier, items and totals.</small>
+         </div>;
+        })()}
         {checkSettings.autoApprove&&!locked&&!issueList.allMatched&&<p className="ic-step-note">Automatic approval is on, but this invoice has differences, so it needs your check.</p>}
         <InvoiceCheckResult
          list={issueList}
@@ -1088,6 +1120,8 @@ export function SimpleInvoiceTableWorkspace({
          onPair={item=>void confirmPair(item)}
          onForgetName={key=>void forgetSupplierName(key)}
          onNotice={setNotice}
+         orderIds={record.orderIds}
+         onCorrect={locked?undefined:(id,field,value)=>{setDirty(true);setEdits(prev=>({...prev,[id]:{...prev[id],[field==='qty'?'invoiceQty':'invoicePrice']:value}}));}}
          proposed={proposedPrices}
          onMark={(ids,mark)=>{setDirty(true);setEdits(prev=>{const next={...prev};for(const id of ids)next[id]={...next[id],mark};return next;});}}
          onConfirm={pairs=>void confirmMatches(pairs)}
