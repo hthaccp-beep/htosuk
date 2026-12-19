@@ -562,3 +562,15 @@
 .ic-code-choice button[aria-pressed="true"]{text-decoration:none;font-weight:700}
 .ic-memory .ic-step-note{margin:6px 0}
 .ic-result-list li>.ic-simple-mark,.ic-result-list li>.ic-confirm-actions{flex-shrink:0}
+/* 9.103: Result cell, Correct on the card, one-button approve, reopen. */
+.ic-three-way .ic-result-cell dd{font-weight:700}
+.ic-three-way .ic-result-cell.is-ok dd{color:var(--green,#25765b)}
+.ic-three-way .ic-result-cell.is-bad dd{color:#a23b28}
+.ic-correct{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin-top:6px}
+.ic-correct label{display:grid;gap:2px;font-size:12px;color:#4a5a52}
+.ic-correct input{width:120px;min-height:36px;padding:4px 8px;border:1px solid #cfd8cb;border-radius:8px;font-size:14px}
+.ic-correct small{flex-basis:100%;color:#4a5a52}
+.ic-correct-open{justify-self:start;margin-top:4px}
+.ic-approve-ready{display:block;background:#eef7f1;border-color:#b9dcc6}
+.ic-approve-ready .ic-row{margin-top:8px}
+.ic-reopen{display:grid;gap:6px;margin-top:8px}

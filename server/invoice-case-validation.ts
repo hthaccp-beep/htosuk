@@ -17,7 +17,7 @@ const unique=(values:string[])=>new Set(values).size===values.length;
 export function assertInvoiceAccess(user:any,roles:any,record:InvoiceCase,accounts=false){
  if(!user?.active||!invoiceScope(user,record)||!(accounts?canReviewInvoices(user,roles)&&checkUserActionPermission(user,'view_prices',roles):checkUserActionPermission(user,'scan_invoices',roles)))throw new InvoiceCaseError('You do not have access to this invoice workflow.',403);
 }
-export const approvalCommands=['approve-claim','approve-credit','return-claim','return-credit'];
+export const approvalCommands=['approve-claim','approve-credit','return-claim','return-credit','reopen-invoice'];
 /** Approvers (named managers, GM, owner) see in-scope cases with prices and may only approve or send back. */
 export function isInvoiceApprover(user:any,roles:any){return canApproveInvoiceCredits(user,roles)&&checkUserActionPermission(user,'view_prices',roles);}
 export function assertApproverAccess(user:any,roles:any,record:InvoiceCase){
@@ -72,7 +72,7 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
  if(!/^[a-zA-Z0-9_-]{8,100}$/.test(command.requestId||''))fail('A unique request ID is required.');
  if(current.requests.includes(command.requestId))return current;
  if(command.expectedVersion!==current.version)throw new InvoiceCaseError('This record changed. Reload it before saving; your edits are still on screen.',409);
- if(current.status==='APPROVED')fail('This invoice is approved and locked.');
+ if(current.status==='APPROVED'&&command.kind!=='reopen-invoice')fail('This invoice is approved and locked.');
  const r=structuredClone(current),c=command,by=user.id||user.uid;
  let detail='';
  if(staff){
@@ -201,6 +201,14 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
   const credit=r.credits.find(n=>n.id===c.creditId);if(!credit||credit.status!=='DRAFT')fail('Select a credit note awaiting approval.');
   detail=`Approver sent credit note ${credit.reference} back to Accounts: `+required(c.reason,'why the credit note is being sent back');
   r.credits=r.credits.filter(n=>n.id!==credit.id);r.status=outstandingClaim(r)>0?'WAITING_CREDIT':'CREDIT_APPROVED';
+ }else if(c.kind==='reopen-invoice'){
+  // 9.103 (owner, 19 Dec 2026): an approver reopens an approved invoice with a reason. A claim already sent to the
+  // supplier keeps it locked: changes then go through a credit note or a new claim.
+  if(current.status!=='APPROVED')fail('Only an approved invoice can be reopened.');
+  if(r.claim&&['SENT','SENDING','UNCERTAIN'].includes(r.claim.state))fail('A claim email has gone to the supplier, so this invoice stays locked. Record a credit note or a new claim instead.');
+  const reason=text(c.reason,500);if(reason.length<5)fail('Write a short reason for reopening this invoice.');
+  r.status='REVIEW';delete r.approvedAt;delete r.approvedBy;r.matchingVerified=false;r.totalsVerified=false;
+  detail='Invoice reopened: '+reason;
  }else if(c.kind==='approve-invoice'){
   const problems=invoiceApprovalProblems(r);if(problems.length)fail(problems.join(' '));r.status='APPROVED';r.approvedAt=at;r.approvedBy=by;
   if(c.auto===true)detail='Approved automatically when opened: every item, price, quantity and total matched the order (owner setting).';

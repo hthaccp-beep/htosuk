@@ -131,3 +131,16 @@ test('next invoice from the same supplier: salmon matched by itself and filled a
  assert.equal(salmon.billedPerWeight,'kg');assert.equal(salmon.invoiceQuantity,26.55);
  assert.equal(lineDiscrepancy(filled.record,salmon).totalPence,0);
 });
+
+test('9.103: an approver reopens an approved invoice with a reason; Accounts alone cannot; a sent claim keeps it locked',async()=>{
+ const approved={...tsCase('ts-9',{type:'INVOICE'}),status:'APPROVED' as const,approvedAt:'2026-12-19T10:00:00.000Z',approvedBy:'sample-accounts'};
+ const sent={...tsCase('ts-10',{type:'INVOICE'}),status:'APPROVED' as const,claim:{id:'c1',revision:1,lines:[],recipient:'a@b.c',subject:'x',message:'x',state:'SENT' as const}};
+ const f=setup([approved,sent]);
+ await assert.rejects(()=>f.command(approved.id,'reopen-invoice',accounts.id,{reason:'price read wrong'}),/approver/);
+ await assert.rejects(()=>f.command(approved.id,'reopen-invoice',sampleOwner.id,{reason:'no'}),/short reason/);
+ const done=await f.command(approved.id,'reopen-invoice',sampleOwner.id,{reason:'salmon price read wrong'});
+ assert.equal(done.record.status,'REVIEW');assert.equal(done.record.approvedAt,undefined);
+ assert.match(done.record.audit.at(-1).details,/salmon price read wrong/);
+ await assert.rejects(()=>f.command(approved.id,'reopen-invoice',sampleOwner.id,{reason:'again please'}),/Only an approved invoice/);
+ await assert.rejects(()=>f.command(sent.id,'reopen-invoice',sampleOwner.id,{reason:'claim was sent'}),/stays locked/);
+});
