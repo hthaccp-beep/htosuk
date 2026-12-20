@@ -66,13 +66,21 @@ test('legal company name: warns once, Accounts confirms "same supplier", the nex
 });
 
 test('salmon billed per kg shows once, as "Is this your Salmon Fillet Farmed, charged by weight?"',()=>{
+ // 9.104: "fillets" = "fillet", so the invoice row is matched straight to the salmon and asked once, by weight.
  const record=tsCase('ts-3');
  const list=issues(record);
- const extra=list.items.find(i=>i.kind==='EXTRA')!;
- assert.equal(extra.pair?.lineId,record.lines[1].id);assert.equal(extra.pair?.byWeight,true);
+ assert.equal(list.items.filter(i=>i.kind==='EXTRA').length,0);
+ const salmon=list.items.find(i=>i.lineId===record.lines[1].id)!;
+ assert.equal(salmon.group,'CONFIRM');assert.equal(salmon.confirm?.byWeight,true);
+ assert.match(salmon.problems[0],/Is this your Salmon Fillet Farmed, charged by weight\?/);
+ // Wording that shares too little is still offered as a pair on the extra line, with the ordered item "not read".
+ const odd=tsCase('ts-3b',{salmonName:'070 - SALMON Atlantic 56SSF1712'});
+ const oddList=issues(odd);
+ const extra=oddList.items.find(i=>i.kind==='EXTRA')!;
+ assert.equal(extra.pair?.lineId,odd.lines[1].id);assert.equal(extra.pair?.byWeight,true);
  assert.match(extra.problems.join(' '),/charges per kg/);
- const unread=list.items.find(i=>i.lineId===record.lines[1].id)!;
- assert.equal(unread.group,'NOT_READ');assert.match(unread.problems[0],/070 - SALMON Farmed/);
+ const unread=oddList.items.find(i=>i.lineId===odd.lines[1].id)!;
+ assert.equal(unread.group,'NOT_READ');assert.match(unread.problems[0],/070 - SALMON Atlantic/);
 });
 
 test('delivery-note doubt blocks figures until Accounts says "Yes, this is the invoice"; weight match then has no false claim',async()=>{

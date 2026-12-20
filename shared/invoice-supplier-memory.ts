@@ -26,6 +26,8 @@ export interface InvoiceSupplierMemoryEntry {
  */
 export interface InvoiceSupplierNameEntry {key:string;name:string;by:string;at:string}
 export const SUPPLIER_NAME_LIMIT=20;
+/** 20 Dec 2026: how a supplier prints one of our branches ("Hare and Tortoise 4" = Kensington), confirmed by Accounts. */
+export interface InvoiceBranchNameEntry {key:string;name:string;branchId:string;by:string;at:string}
 
 export const SUPPLIER_MEMORY_LIMIT=600;
 
@@ -158,3 +160,34 @@ export function rememberSupplierName(list:InvoiceSupplierNameEntry[],name:string
 }
 
 export function forgetSupplierName(list:InvoiceSupplierNameEntry[],key:string){return list.filter(e=>e.key!==key);}
+
+/** Printed branch name, compared without case, punctuation and "Hare & Tortoise"-style words. */
+export function branchNameKey(value:string|null|undefined){
+ return (value||'').normalize('NFKC').toLowerCase().replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ')
+  .replace(/\b(hare|tortoise|ht|ltd|limited|restaurant|restaurants|branch|the|and)\b/g,' ').replace(/\s+/g,'').trim()
+  ||(value||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+}
+
+export function sanitiseBranchNames(value:unknown):InvoiceBranchNameEntry[]{
+ if(!Array.isArray(value))return [];
+ return value.filter((e:any)=>!!e&&typeof e.name==='string'&&!!e.name.trim()&&typeof e.key==='string'&&!!e.key&&typeof e.branchId==='string'&&/^[\w-]{1,128}$/.test(e.branchId)).slice(0,SUPPLIER_NAME_LIMIT*5)
+  .map((e:any)=>({key:String(e.key).slice(0,200),name:String(e.name).trim().slice(0,200),branchId:String(e.branchId),by:String(e.by||''),at:String(e.at||'')}));
+}
+
+/** Branch names remembered for this supplier; a case carries only the entries for its own branch. */
+export function branchNames(record:Pick<InvoiceCase,'extraction'>):InvoiceBranchNameEntry[]{
+ return sanitiseBranchNames((record.extraction as {branchNames?:unknown}).branchNames);
+}
+
+export function knownBranchName(record:Pick<InvoiceCase,'extraction'|'branchId'>,printed:string|null|undefined){
+ const key=branchNameKey(printed);
+ return !!key&&branchNames(record).some(e=>e.key===key&&e.branchId===record.branchId);
+}
+
+export function rememberBranchName(list:InvoiceBranchNameEntry[],name:string,branchId:string,by:string,at:string){
+ const key=branchNameKey(name);
+ if(!key)return list;
+ return [{key,name:name.trim().slice(0,200),branchId,by,at},...list.filter(e=>!(e.key===key&&e.branchId===branchId))].slice(0,SUPPLIER_NAME_LIMIT*5);
+}
+
+export function forgetBranchName(list:InvoiceBranchNameEntry[],key:string,branchId:string){return list.filter(e=>!(e.key===key&&e.branchId===branchId));}

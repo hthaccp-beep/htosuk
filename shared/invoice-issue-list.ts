@@ -2,16 +2,20 @@ import type {SimpleOrderedRow,SimpleTableMark,SimpleUnmatchedRow} from './simple
 import {isWeightUnit,sameUnit} from './invoice-supplier-memory.ts';
 
 /** Problem groups, in the order Accounts sees them. */
-export type InvoiceIssueGroup='CONFIRM'|'QTY'|'PRICE'|'EXTRA'|'NOT_READ'|'CHECK';
+export type InvoiceIssueGroup='CONFIRM'|'QTY'|'PRICE'|'EXTRA'|'NOT_READ'|'NOT_BILLED'|'CHECK';
 export const issueGroupTitles:Record<InvoiceIssueGroup,string>={
  CONFIRM:'New supplier wording: confirm once',
  QTY:'Short, missing or damaged',
  PRICE:'Price different from agreed',
  EXTRA:'Billed but not ordered',
  NOT_READ:'Not read from the invoice yet',
+ NOT_BILLED:'On the order but not found on the invoice',
  CHECK:'Other checks',
 };
-export const issueGroupOrder:InvoiceIssueGroup[]=['CONFIRM','QTY','PRICE','EXTRA','NOT_READ','CHECK'];
+export const issueGroupOrder:InvoiceIssueGroup[]=['CONFIRM','QTY','PRICE','EXTRA','NOT_READ','NOT_BILLED','CHECK'];
+
+/** 20 Dec 2026: once the AI has read the invoice, an ordered item with no invoice line is "not found", not "not read yet". */
+export interface IssueListOptions {readingDone?:boolean}
 
 /** Ordered / Received / Billed for one line: the three-way check in one place. */
 export interface IssueFigures {ordered:number;unit:string;received?:number;billed?:number;agreedPrice?:number;billedPrice?:number;
@@ -36,6 +40,8 @@ export interface InvoiceIssueItem {
   * match (e.g. "070 - SALMON Farmed (10 fillets)" for "Salmon Fillet Farmed"). Accounts answers Yes / No on the card.
   */
  pair?:{lineId:string;lineName:string;lineUnit:string;page:number;row:number;byWeight:boolean;sameUnit:boolean};
+ /** Where an extra line is on the invoice, so Accounts can say which ordered item it is ("This is…", 20 Dec 2026). */
+ source?:{page:number;row:number};
  /** Product code differs: ours (catalogue / order) and theirs (printed on the invoice). */
  codeDiff?:{ours:string;theirs:string};
  /** The ordered item's invoice line is probably the extra line with this wording (shown on the Not read card). */
@@ -73,14 +79,14 @@ function weightSentence(m:{quantity?:number;price?:number;amount?:number;unit:st
  * One plain sentence for why an item needs a look (18 Dec 2026), used on the Check result and in the
  * item table instead of "Marked for follow-up" or a status code.
  */
-export function plainRowReason(r:Pick<SimpleOrderedRow,'orderQty'|'orderUnit'|'orderPrice'|'receiveQty'|'receiveBilledQty'|'receivePrice'|'priceDiffers'|'qtyDiffers'|'codeDiffers'|'unitNote'|'statusLabel'>&Partial<Pick<SimpleOrderedRow,'needsMatchConfirm'|'billedPerWeight'>>):string{
+export function plainRowReason(r:Pick<SimpleOrderedRow,'orderQty'|'orderUnit'|'orderPrice'|'receiveQty'|'receiveBilledQty'|'receivePrice'|'priceDiffers'|'qtyDiffers'|'codeDiffers'|'unitNote'|'statusLabel'>&Partial<Pick<SimpleOrderedRow,'needsMatchConfirm'|'billedPerWeight'>>,opts:IssueListOptions={}):string{
  const parts:string[]=[];
  const notRead=r.receiveBilledQty==null&&r.receivePrice==null;
  if(r.receiveQty!=null&&r.receiveQty<r.orderQty)parts.push(`Short: received ${r.receiveQty} of ${r.orderQty} ${r.orderUnit}`);
  else if(r.receiveQty!=null&&r.receiveQty>r.orderQty)parts.push(`Received ${r.receiveQty}, ordered ${r.orderQty} ${r.orderUnit}`);
  const staff=r.statusLabel.split(' · ').filter(p=>/^(Damage|Out of stock|Incorrect)/.test(p)).map(p=>p.replace(/\s*\((\d+(?:\.\d+)?)\)/,' $1').toLowerCase());
  if(staff.length)parts.push('Staff reported '+staff.join(', '));
- if(notRead)parts.push('Not read from the invoice yet: billed quantity and price unknown');
+ if(notRead)parts.push(opts.readingDone?'Not found on the invoice: nothing billed for it':'Not read from the invoice yet: billed quantity and price unknown');
  else{
   if(r.billedPerWeight){if(r.receiveBilledQty!=null)parts.push(`Charged by weight: ${r.receiveBilledQty} ${r.billedPerWeight}`);}
   else if(r.receiveBilledQty!=null&&r.receiveQty!=null&&r.receiveBilledQty>r.receiveQty)parts.push(`Billed ${r.receiveBilledQty} but received ${r.receiveQty}`);
@@ -95,7 +101,7 @@ export function plainRowReason(r:Pick<SimpleOrderedRow,'orderQty'|'orderUnit'|'o
  return parts.join('. ')||'Matches the order';
 }
 
-export function orderedIssue(r:OrderedInput):InvoiceIssueItem|null{
+export function orderedIssue(r:OrderedInput,opts:IssueListOptions={}):InvoiceIssueItem|null{
  const problems:string[]=[];
  const figures:IssueFigures={ordered:r.orderQty,unit:r.orderUnit,...(r.receiveQty!=null?{received:r.receiveQty}:{}),...(r.receiveBilledQty!=null?{billed:r.receiveBilledQty}:{}),...(r.orderPrice!=null?{agreedPrice:r.orderPrice}:{}),...(r.receivePrice!=null?{billedPrice:r.receivePrice}:{}),...(r.billedPerWeight?{perWeight:r.billedPerWeight}:{})};
  let group:InvoiceIssueGroup|undefined;
@@ -133,8 +139,14 @@ export function orderedIssue(r:OrderedInput):InvoiceIssueItem|null{
  if(r.unitNote&&!confirm){problems.push(r.unitNote);group??='CHECK';}
  if(!problems.length&&r.mark==='FOLLOW'){
   const notRead=r.receiveBilledQty==null&&r.receivePrice==null;
-  problems.push(notRead?'Not read from the invoice yet: billed quantity and price unknown. Check the scan, or press Try again above.':plainRowReason(r));
-  group=notRead?'NOT_READ':'CHECK';
+  if(notRead&&opts.readingDone){
+   const got=r.receiveQty!=null?`Staff received ${r.receiveQty} ${r.orderUnit}, but the`:'The';
+   problems.push(`${got} invoice has no line for it, so nothing is billed. If the invoice shows it under another name, pick it with "This is…" under Billed but not ordered.`);
+   group='NOT_BILLED';
+  }else{
+   problems.push(notRead?'Not read from the invoice yet: billed quantity and price unknown. Check the scan, or press Try again above.':plainRowReason(r,opts));
+   group=notRead?'NOT_READ':'CHECK';
+  }
  }
  if(!problems.length||!group)return null;
  const priceRise=r.priceDiffers&&r.orderPrice!=null&&r.receivePrice!=null&&r.receivePrice>r.orderPrice?{agreed:r.orderPrice,billed:r.receivePrice}:undefined;
@@ -147,9 +159,12 @@ export function extraIssue(u:ExtraInput,pair?:InvoiceIssueItem['pair']):InvoiceI
  if(pair)problems.push(pair.byWeight
   ?`It looks like your ${pair.lineName}, which you order by ${pair.lineUnit} but the supplier charges per ${u.receiveUnit.toLowerCase()}. Is it the same item?`
   :`It looks like your ${pair.lineName} (${pair.lineUnit}), which the invoice has not matched. Is it the same item?`);
- return {id:u.id,kind:'EXTRA',group:'EXTRA',name:u.receiveProductName,problems,mark:u.mark,estimatePence:u.mark==='FOLLOW'?u.lineAmountPence:0,...(pair?{pair}:{})};
+ const source=!u.savedDecision&&!u.matchedOpt&&u.page!=null&&u.row!=null?{page:u.page,row:u.row}:undefined;
+ return {id:u.id,kind:'EXTRA',group:'EXTRA',name:u.receiveProductName,problems,mark:u.mark,estimatePence:u.mark==='FOLLOW'?u.lineAmountPence:0,...(pair?{pair}:{}),...(source?{source}:{})};
 }
 
+const words=(v:string)=>new Set(v.toLowerCase().replace(/^\s*\d+\s*[-–]\s*/,'').split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2&&!/^\d+$/.test(w)).map(w=>w.replace(/(ies|es|s)$/,'')));
+const shareWord=(a:string,b:string)=>{const x=words(b);return [...words(a)].some(w=>x.has(w));};
 const notRead=(r:OrderedInput)=>r.receiveBilledQty==null&&r.receivePrice==null&&!r.needsMatchConfirm;
 
 /**
@@ -163,7 +178,9 @@ export function suggestPairs(ordered:OrderedInput[],extras:ExtraInput[]){
  const used=new Set<string>();
  for(const u of open){
   let line=u.suggestedLineId?unread.find(r=>r.lineId===u.suggestedLineId):undefined;
-  if(!line&&open.length===1&&unread.length===1)line=unread[0];
+  // The only extra line and the only unread item are offered as a pair only if their names share a word
+  // (20 Dec 2026: "ROUND LECTUCE" is not the Watermelon that was not billed).
+  if(!line&&open.length===1&&unread.length===1&&shareWord(u.receiveProductName,unread[0].orderProductName))line=unread[0];
   if(!line||used.has(line.lineId))continue;
   used.add(line.lineId);
   pairs.set(u.id,{lineId:line.lineId,lineName:line.orderProductName,lineUnit:line.orderUnit,page:u.page!,row:u.row!,byWeight:isWeightUnit(u.receiveUnit)&&!isWeightUnit(line.orderUnit),sameUnit:!u.receiveUnit||u.receiveUnit==='unit'||sameUnit(u.receiveUnit,line.orderUnit)});
@@ -171,16 +188,18 @@ export function suggestPairs(ordered:OrderedInput[],extras:ExtraInput[]){
  return pairs;
 }
 
-export function invoiceIssueList(ordered:OrderedInput[],extras:ExtraInput[]){
+export function invoiceIssueList(ordered:OrderedInput[],extras:ExtraInput[],opts:IssueListOptions={}){
  const pairs=suggestPairs(ordered,extras);
  const pairedName=new Map([...pairs].map(([extraId,p])=>[p.lineId,extras.find(u=>u.id===extraId)!.receiveProductName]));
- const orderedItems=ordered.map(orderedIssue).filter((i):i is InvoiceIssueItem=>!!i).map(i=>{
+ const orderedItems=ordered.map(r=>orderedIssue(r,opts)).filter((i):i is InvoiceIssueItem=>!!i).map(i=>{
   const name=i.lineId?pairedName.get(i.lineId):undefined;
-  if(!name||i.group!=='NOT_READ')return i;
+  if(!name||(i.group!=='NOT_READ'&&i.group!=='NOT_BILLED'))return i;
   return {...i,pairedWith:name,problems:[`The invoice probably shows it as "${name}" under Billed but not ordered. Answer Yes there and both are sorted.`]};
  });
  const items=[...orderedItems,...extras.map(u=>extraIssue(u,pairs.get(u.id)))];
  const open=items.filter(i=>i.mark==='FOLLOW'||!!i.confirm);
  const groups=issueGroupOrder.map(group=>({group,title:issueGroupTitles[group],items:items.filter(i=>i.group===group)})).filter(g=>g.items.length);
- return {items,groups,openCount:open.length,acceptedCount:items.length-open.length,estimatePence:open.reduce((s,i)=>s+i.estimatePence,0),allMatched:items.length===0,confirmCount:items.filter(i=>i.confirm).length};
+ // Ordered items with no invoice line: the choices for "This is…" on an extra line (20 Dec 2026).
+ const unbilledLines=ordered.filter(r=>notRead(r)&&!!r.lineId).map(r=>({lineId:r.lineId!,name:r.orderProductName,unit:r.orderUnit}));
+ return {items,groups,unbilledLines,openCount:open.length,acceptedCount:items.length-open.length,estimatePence:open.reduce((s,i)=>s+i.estimatePence,0),allMatched:items.length===0,confirmCount:items.filter(i=>i.confirm).length};
 }

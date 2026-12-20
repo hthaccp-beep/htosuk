@@ -1,7 +1,9 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {buildSimpleInvoiceTable,computeClaimSummaryMetrics,computeTableTotalsCheck,formatInvoiceWorkspaceTitle,formatSupplierItemCode,formatSupplierOptionLabel,summarizeInvoiceChecklist,type ChecklistJumpTarget,type SimpleIssueTheme,type SimpleOrderedRow,type SimpleTableMark} from '../../shared/simple-invoice-table';
 import {canApproveInvoiceCredits,caseStatusLabels,claimPreparedBy,creditRecordedBy,invoiceApprovalProblems,outstandingClaim,receiptStatusLabels,type CreditNote,type InvoiceCase} from '../../shared/invoice-case';
-import {invoiceExtractionDraft,documentIdentityProblems,documentSupplierMismatch,documentConfirmedAsInvoice} from '../../shared/invoice-extraction';
+import {invoiceExtractionDraft,documentBranchMismatch,documentIdentityProblems,documentSupplierMismatch,documentConfirmedAsInvoice} from '../../shared/invoice-extraction';
+import {readProtectedRecords} from '../../utils/secureRead';
+import {mergeProductSnapshot} from '../../shared/product-snapshot';
 import {invoiceRecordStatus} from '../../shared/invoice-review-status';
 import {canReportLaterDelivery} from '../../shared/later-delivery';
 import {can,useAppStore} from '../../store';
@@ -14,7 +16,7 @@ import {InvoiceAutoRead} from './InvoiceAutoRead';
 import {InvoiceViewer,EnlargeButton} from './InvoiceViewer';
 import {aiFieldMarks,aiFieldHint} from '../../shared/invoice-ai-fields';
 import {invoiceIssueList,type InvoiceIssueItem} from '../../shared/invoice-issue-list';
-import {supplierMemory,supplierNames} from '../../shared/invoice-supplier-memory';
+import {branchNames,isWeightUnit,supplierMemory,supplierNames} from '../../shared/invoice-supplier-memory';
 import {defaultInvoiceCheckSettings,sanitiseInvoiceCheckSettings,type InvoiceCheckSettings} from '../../shared/invoice-check-settings';
 import {InvoiceCheckResult} from './InvoiceCheckResult';
 import {plainRowReason} from '../../shared/invoice-issue-list';
@@ -93,6 +95,7 @@ export function SimpleInvoiceTableWorkspace({
  preview?:boolean;
 }){
  const products=useAppStore(s=>s.products);
+ const branches=useAppStore(s=>s.branches);
  const me=useAppStore(s=>s.currentUser),rolePermissions=useAppStore(s=>s.rolePermissions);
  const isOwner=me?.role==='CREATOR';
  const approver=!!me&&canApproveInvoiceCredits(me,rolePermissions)&&can(me,'view_prices');
@@ -107,6 +110,20 @@ export function SimpleInvoiceTableWorkspace({
  const [tableFilter,setTableFilter]=useState<'ALL'|'ACTION'>('ALL');
  const [reopenReason,setReopenReason]=useState('');
  const [reopenOpen,setReopenOpen]=useState(false);
+ // 20 Dec 2026: the supplier's product list for "Match supplier item", loaded once per supplier when the page
+ // opens (the Accounts page never had it, so the list was empty). Only that supplier's products are read.
+ const [supplierProductsState,setSupplierProductsState]=useState<'idle'|'loading'|'ready'|'error'>('idle');
+ const caseSupplierId=record?.supplierId;
+ useEffect(()=>{
+  if(preview||!caseSupplierId)return;
+  if(useAppStore.getState().products.some(p=>p.supplierId===caseSupplierId)){setSupplierProductsState('ready');return;}
+  let gone=false;
+  setSupplierProductsState('loading');
+  readProtectedRecords({resource:'products',supplierId:caseSupplierId})
+   .then(loaded=>{if(gone)return;const st=useAppStore.getState();st.setProducts(mergeProductSnapshot(st.products,loaded,caseSupplierId));setSupplierProductsState('ready');})
+   .catch(()=>{if(!gone)setSupplierProductsState('error');});
+  return ()=>{gone=true;};
+ },[caseSupplierId,preview]);
  // The scan sits beside the result on wide screens so Accounts can compare without extra clicks.
  const [showDocPane,setShowDocPane]=useState(()=>typeof window!=='undefined'&&!!window.matchMedia?.('(min-width: 1101px)').matches);
  const [showDetails,setShowDetails]=useState(false);
@@ -359,8 +376,8 @@ export function SimpleInvoiceTableWorkspace({
  const adjustmentPence=parsePence(adjInput)??0;
 
  const totalsCheck=useMemo(
-  ()=>computeTableTotalsCheck(effectiveOrdered,effectiveUnmatched,{netPence,vatPence,grossPence,adjustmentPence}),
-  [effectiveOrdered,effectiveUnmatched,netPence,vatPence,grossPence,adjustmentPence],
+  ()=>computeTableTotalsCheck(effectiveOrdered,effectiveUnmatched,{netPence,vatPence,grossPence,adjustmentPence},{readingDone:!!record&&Boolean(invoiceExtractionDraft(record))}),
+  [effectiveOrdered,effectiveUnmatched,netPence,vatPence,grossPence,adjustmentPence,record],
  );
 
  const claimSummary=useMemo(
@@ -385,7 +402,7 @@ export function SimpleInvoiceTableWorkspace({
  const autoEligible=!!record&&!!model&&checkSettings.autoApprove&&!preview&&!busy&&!autoReading&&!uploadPending
   &&record.status!=='APPROVED'&&!record.claim&&!record.credits.length&&!record.laterReceipts?.some(r=>r.status==='PENDING')
   &&!!invoiceExtractionDraft(record)&&record.receipt.issues.length===0&&!record.receipt.statuses.includes('OTHER')
-  &&effectiveUnmatched.length===0&&invoiceIssueList(effectiveOrdered,effectiveUnmatched).allMatched
+  &&effectiveUnmatched.length===0&&invoiceIssueList(effectiveOrdered,effectiveUnmatched,{readingDone:true}).allMatched
   &&effectiveOrdered.every(r=>r.receiveBilledQty===r.orderQty&&r.receiveQty===r.orderQty&&r.orderPrice!=null&&r.receivePrice!=null&&!r.priceDiffers&&!r.needsMatchConfirm)
   &&totalsCheck.allOrderedBilledKnown&&totalsCheck.linesPlusAdjustmentMatchesNet&&totalsCheck.netPlusVatMatchesGross
   &&!!invoiceRef.trim()&&/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate.trim())&&!duplicate;
@@ -422,7 +439,11 @@ export function SimpleInvoiceTableWorkspace({
  const aiMarks=aiFieldMarks(aiRead,{reference:invoiceRef,date:invoiceDate,net:netInput,vat:vatInput,gross:grossInput,adjustment:adjInput});
  const aiHint=(field:keyof typeof aiMarks)=>aiFieldHint(aiMarks[field],field==='reference'?aiRead?.reference:field==='date'?aiRead?.date:aiRead?.[field]!=null?'£'+Number(aiRead[field]).toFixed(2):null);
  const savedReading=invoiceExtractionDraft(record);
- const identityProblems=savedReading?documentIdentityProblems(record,savedReading.extracted):[];
+ // 20 Dec 2026: the branch code counts as the branch name ("Hare and Tortoise 4" = HT4 = Kensington).
+ const branchCode=branches.find(b=>b.id===record.branchId)?.code;
+ const identityRecord={...record,...(branchCode?{branchCode}:{})};
+ const identityProblems=savedReading?documentIdentityProblems(identityRecord,savedReading.extracted):[];
+ const printedBranch=savedReading?documentBranchMismatch(identityRecord,savedReading.extracted):null;
  const readDoc=savedReading?activeDocuments(record).find(d=>d.id===savedReading.documentId):undefined;
  // 19 Dec 2026: the printed supplier name differs (e.g. the legal name); Accounts can confirm it once.
  const printedSupplier=savedReading?documentSupplierMismatch(record,savedReading.extracted):null;
@@ -449,7 +470,7 @@ export function SimpleInvoiceTableWorkspace({
   ? effectiveUnmatched.filter(u=>u.mark==='FOLLOW'||!u.savedDecision)
   : effectiveUnmatched;
 
- const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched);
+ const issueList=invoiceIssueList(effectiveOrdered,effectiveUnmatched,{readingDone:hasDraft});
  const invoiceChecks=invoiceLevelChecks({hasDraft,reference:invoiceRef,date:invoiceDate,netPence,vatPence,grossPence,
   linesPence:totalsCheck.allOrderedBilledKnown?totalsCheck.orderedLineBilledSumPence+totalsCheck.unmatchedExtraSumPence+adjustmentPence:undefined,
   aiWarnings:(invoiceExtractionDraft(record)?.warnings||[]).filter(w=>!/not a confirmed invoice/i.test(w))});
@@ -542,6 +563,23 @@ export function SimpleInvoiceTableWorkspace({
  const confirmSupplierName=async()=>{
   const result=await command('confirm-supplier-name');
   if(result?.record)setNotice(`Remembered: "${printedSupplier}" is ${record.supplierName}. The app will not warn about this name again.`);
+ };
+ const confirmBranchName=async()=>{
+  const result=await command('confirm-branch-name');
+  if(result?.record)setNotice(`Remembered: "${printedBranch}" is ${record.branchName} for ${record.supplierName}. The app will not warn about this name again.`);
+ };
+ const forgetBranchName=async(key:string)=>{
+  const result=await command('forget-branch-name',{key});
+  if(result?.record)setNotice('That branch name will be checked again on the next invoice.');
+ };
+ /** "This is…": an extra invoice line is one of the ordered items the invoice did not match (20 Dec 2026). */
+ const pairWithLine=async(source:{page:number;row:number;unit?:string},lineId:string)=>{
+  if(locked)return;
+  setLocalError('');
+  const line=record.lines.find(l=>l.id===lineId);if(!line)return;
+  const byWeight=isWeightUnit(source.unit)&&!isWeightUnit(line.unit);
+  const result=await command(byWeight?'confirm-weight-match':'confirm-supplier-match',{page:source.page,row:source.row,lineId});
+  if(result?.record)setNotice(`Matched to ${line.name} and remembered for ${record.supplierName}. Next time it is matched automatically.`);
  };
  const forgetSupplierName=async(key:string)=>{
   const result=await command('forget-supplier-name',{key});
@@ -1076,8 +1114,8 @@ export function SimpleInvoiceTableWorkspace({
         {/* Wrong document warnings sit at the very top (10 Dec 2026), not inside scan review. */}
         {record.returnedToBranch&&<div role="status" className="h-notice ic-sent-back"><strong>Sent back to the branch</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Waiting for the branch to fix it and submit again.</small></div>}
         {!locked&&identityProblems.length>0&&<div role="alert" className="h-notice error ic-wrong-document"><strong>Is this the right invoice?</strong>{identityProblems.map(p=><span key={p}> {p}</span>)}
-         {printedSupplier&&!branchProblems.length?<> Suppliers often print their company's legal name. If it is the same supplier, say so once and the app remembers it. If it is the wrong document, replace it or ask the branch for the right one.</>:<> Check the scan. If it is the wrong document, replace it or ask the branch for the right one.</>}
-         <div className="ic-row">{printedSupplier&&!claim&&<Button disabled={busy} onClick={()=>void confirmSupplierName()}>Yes, this is {record.supplierName}</Button>}{readDoc&&!claim&&<DocumentRemove record={record} doc={readDoc} command={command} busy={busy} onRemoved={afterRemove}/>}{!claim&&record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This is not the invoice for this delivery. Please upload the supplier invoice or delivery note.')}>Ask the branch</Button>}</div></div>}
+         {printedBranch&&!printedSupplier?<> Suppliers often print their own name for a branch (for example a number). If it is this branch, say so once and the app remembers it for {record.supplierName}. If it is the wrong document, replace it or ask the branch for the right one.</>:printedSupplier&&!branchProblems.length?<> Suppliers often print their company's legal name. If it is the same supplier, say so once and the app remembers it. If it is the wrong document, replace it or ask the branch for the right one.</>:<> Check the scan. If it is the wrong document, replace it or ask the branch for the right one.</>}
+         <div className="ic-row">{printedSupplier&&!claim&&<Button disabled={busy} onClick={()=>void confirmSupplierName()}>Yes, this is {record.supplierName}</Button>}{printedBranch&&!claim&&<Button disabled={busy} onClick={()=>void confirmBranchName()}>Yes, this is {record.branchName}</Button>}{readDoc&&!claim&&<DocumentRemove record={record} doc={readDoc} command={command} busy={busy} onRemoved={afterRemove}/>}{!claim&&record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This is not the invoice for this delivery. Please upload the supplier invoice or delivery note.')}>Ask the branch</Button>}</div></div>}
         {!locked&&askInvoiceType&&!claim&&<div role="status" className="h-notice ic-invoice-type"><strong>Is this the invoice?</strong> The AI was not sure: it may be a delivery note. If it shows prices and totals{savedReading?.extracted.net!=null?` (net £${savedReading.extracted.net.toFixed(2)})`:''}, it is the invoice.
          <div className="ic-row"><Button disabled={busy} onClick={()=>void confirmInvoiceType()}>Yes, this is the invoice</Button>{record.receipt.submittedAt&&<Button variant="secondary" disabled={busy} onClick={()=>openAskBranch('This looks like a delivery note. Please upload the supplier invoice with prices.')}>No, ask the branch for the invoice</Button>}</div></div>}
         {!locked&&invoiceConfirmed&&!claim&&<p className="ic-step-note">You confirmed this document is the invoice. <button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>void confirmInvoiceType(true)}>Undo</button></p>}
@@ -1117,6 +1155,10 @@ export function SimpleInvoiceTableWorkspace({
          supplierId={record.supplierId}
          memory={supplierMemory(record)}
          names={supplierNames(record)}
+         branchNames={branchNames(record).filter(e=>e.branchId===record.branchId)}
+         branchName={record.branchName}
+         onForgetBranchName={key=>void forgetBranchName(key)}
+         onPickLine={(item,lineId)=>{const u=effectiveUnmatched.find(x=>x.id===item.id);if(item.source)void pairWithLine({...item.source,unit:u?.receiveUnit},lineId);}}
          onPair={item=>void confirmPair(item)}
          onForgetName={key=>void forgetSupplierName(key)}
          onNotice={setNotice}
@@ -1409,7 +1451,7 @@ export function SimpleInvoiceTableWorkspace({
             </td>
 
             <td className="ic-mobile-labeled" data-label="Difference">
-             <div className="ic-simple-diff" style={{color:r.mark==='FOLLOW'?statusColor:undefined}}>{plainRowReason(r)}</div>
+             <div className="ic-simple-diff" style={{color:r.mark==='FOLLOW'?statusColor:undefined}}>{plainRowReason(r,{readingDone:hasDraft})}</div>
              {r.creditEstimatePence>0&&<div className="ic-simple-reason">Claim if followed up: <strong>{money(r.creditEstimatePence/100)}</strong></div>}
              {r.packNote&&<div className="ic-simple-reason ic-simple-pack">{r.packNote}</div>}
              {editFigures&&!locked&&(
@@ -1494,10 +1536,17 @@ export function SimpleInvoiceTableWorkspace({
               value={u.selectedProductId}
               onChange={e=>{
                const pid=e.target.value;
+               if(pid.startsWith('line:')){if(u.page!=null&&u.row!=null)void pairWithLine({page:u.page,row:u.row,unit:u.receiveUnit},pid.slice(5));return;}
                void handleConfirmExtraRow(u,pid?'SUPPLIER_ITEM':'RESET',pid||undefined);
               }}>
-              <option value="">{u.savedDecision?'Reset extra review…':'Match supplier item…'}</option>
-              {model.supplierOptions.map(opt=><option key={opt.id} value={opt.id}>{formatSupplierOptionLabel(opt)}</option>)}
+              <option value="">{u.savedDecision?'Reset extra review…':'This is… / match supplier item…'}</option>
+              {/* 20 Dec 2026: ordered items with no invoice line come first, then the rest of the supplier's list. */}
+              {!u.savedDecision&&u.page!=null&&issueList.unbilledLines.length>0&&<optgroup label="On this order, not found on the invoice">
+               {issueList.unbilledLines.map(l=><option key={l.lineId} value={'line:'+l.lineId}>{l.name} ({l.unit})</option>)}
+              </optgroup>}
+              {model.supplierOptions.length>0?<optgroup label={`Other ${record.supplierName} items`}>
+               {model.supplierOptions.map(opt=><option key={opt.id} value={opt.id}>{formatSupplierOptionLabel(opt)}</option>)}
+              </optgroup>:<option value="" disabled>{supplierProductsState==='loading'?`Loading ${record.supplierName} items…`:supplierProductsState==='error'?`${record.supplierName} items could not be loaded`:`No ${record.supplierName} items found`}</option>}
              </select>
              <button
               type="button"

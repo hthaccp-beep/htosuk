@@ -1,11 +1,11 @@
 import type {InvoiceCase} from '../shared/invoice-case.ts';
-import {SUPPLIER_MEMORY_LIMIT,sanitiseMemory,sanitiseSupplierNames,supplierMemory,supplierNames,type InvoiceSupplierMemoryEntry,type InvoiceSupplierNameEntry} from '../shared/invoice-supplier-memory.ts';
+import {SUPPLIER_MEMORY_LIMIT,branchNames,sanitiseBranchNames,sanitiseMemory,sanitiseSupplierNames,supplierMemory,supplierNames,type InvoiceBranchNameEntry,type InvoiceSupplierMemoryEntry,type InvoiceSupplierNameEntry} from '../shared/invoice-supplier-memory.ts';
 
 /** Private per-supplier wording memory. Written only by Accounts confirmations through invoice commands. */
 export const supplierMemoryRef=(db:any,supplierId:string)=>db.collection('_invoice_supplier_memory').doc(supplierId);
 
 /** Wording entries plus the supplier's confirmed invoice names (19 Dec 2026), from one private document. */
-export type SupplierMemory=InvoiceSupplierMemoryEntry[]&{names?:InvoiceSupplierNameEntry[]};
+export type SupplierMemory=InvoiceSupplierMemoryEntry[]&{names?:InvoiceSupplierNameEntry[];branchNames?:InvoiceBranchNameEntry[]};
 
 export async function readSupplierMemory(tx:any,db:any,supplierId:string):Promise<SupplierMemory>{
  if(typeof supplierId!=='string'||!/^[\w-]{1,128}$/.test(supplierId))return [];
@@ -13,6 +13,7 @@ export async function readSupplierMemory(tx:any,db:any,supplierId:string):Promis
  if(!snap.exists)return [];
  const entries:SupplierMemory=sanitiseMemory(snap.data()?.entries);
  entries.names=sanitiseSupplierNames(snap.data()?.names);
+ entries.branchNames=sanitiseBranchNames(snap.data()?.branchNames);
  return entries;
 }
 
@@ -22,8 +23,10 @@ export function withSupplierMemory(record:InvoiceCase,entries:SupplierMemory):In
  const products=new Set(record.lines.map(l=>l.productId));
  const relevant=entries.filter(e=>products.has(e.productId));
  const names=entries.names||[];
- if(!relevant.length&&!supplierMemory(record).length&&!names.length&&!supplierNames(record).length)return record;
- return {...record,extraction:{...record.extraction,supplierMemory:relevant,supplierNames:names}};
+ // Branch names: only this case's branch, so one branch never sees another's confirmations.
+ const places=(entries.branchNames||[]).filter(e=>e.branchId===record.branchId);
+ if(!relevant.length&&!supplierMemory(record).length&&!names.length&&!supplierNames(record).length&&!places.length&&!branchNames(record).length)return record;
+ return {...record,extraction:{...record.extraction,supplierMemory:relevant,supplierNames:names,branchNames:places}};
 }
 
 const same=(a:InvoiceSupplierMemoryEntry,b:InvoiceSupplierMemoryEntry)=>a.key===b.key&&a.at===b.at&&a.productId===b.productId;
@@ -42,6 +45,9 @@ const sameNames=(a:InvoiceSupplierNameEntry[],b:InvoiceSupplierNameEntry[])=>a.l
 export function writeSupplierMemoryIfChanged(tx:any,db:any,supplierId:string,full:SupplierMemory,before:InvoiceCase,after:InvoiceCase,at:string){
  const merged=mergeSupplierMemory(full,before,after);
  const namesBefore=supplierNames(before),namesAfter=supplierNames(after),namesChanged=!sameNames(namesBefore,namesAfter);
- if(!merged&&!namesChanged)return;
- tx.set(supplierMemoryRef(db,supplierId),{supplierId,entries:JSON.parse(JSON.stringify(merged||[...full])),names:JSON.parse(JSON.stringify(namesChanged?namesAfter:full.names||[])),updatedAt:at});
+ const placesBefore=branchNames(before),placesAfter=branchNames(after),placesChanged=!sameNames(placesBefore,placesAfter);
+ if(!merged&&!namesChanged&&!placesChanged)return;
+ // This case holds only its own branch's names: keep every other branch's entries as stored.
+ const places=placesChanged?[...placesAfter,...(full.branchNames||[]).filter(e=>e.branchId!==after.branchId)]:full.branchNames||[];
+ tx.set(supplierMemoryRef(db,supplierId),{supplierId,entries:JSON.parse(JSON.stringify(merged||[...full])),names:JSON.parse(JSON.stringify(namesChanged?namesAfter:full.names||[])),branchNames:JSON.parse(JSON.stringify(places)),updatedAt:at});
 }

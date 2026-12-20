@@ -304,10 +304,13 @@ export function computeTableTotalsCheck(
  ordered:Pick<SimpleOrderedRow,'orderQty'|'orderPrice'|'receiveQty'|'receiveBilledQty'|'receivePrice'>[],
  unmatched:Pick<SimpleUnmatchedRow,'lineAmountPence'>[],
  inputs:{netPence?:number;vatPence?:number;grossPence?:number;adjustmentPence:number},
+ /** 20 Dec 2026: once the invoice is read, an ordered item with no invoice line is billed nothing (0), not unknown. */
+ opts:{readingDone?:boolean}={},
 ):TableTotalsCheck {
  let allOrderedBilledKnown=true;
  let orderedLineBilledSumPence=0;
  for(const r of ordered){
+  if(opts.readingDone&&r.receiveBilledQty==null&&r.receivePrice==null)continue;
   const q=r.receiveBilledQty??r.receiveQty??r.orderQty;
   const p=r.receivePrice??r.orderPrice;
   if(q===0){
