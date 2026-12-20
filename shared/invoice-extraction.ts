@@ -1,6 +1,6 @@
 import {confirmedBlankReview,isBlankRowCandidate} from './invoice-blank-review.ts';
 import type {InvoiceCase} from './invoice-case.ts';
-import {invoiceUnitKey,knownSupplierName,rememberedByWeight,rememberedFor,sameWording} from './invoice-supplier-memory.ts';
+import {invoiceUnitKey,knownBranchName,knownSupplierName,rememberedByWeight,rememberedFor,sameWording} from './invoice-supplier-memory.ts';
 import {orderReference as shortOrderReference} from './order-reference.ts';
 
 /** Document facts only. Null means unreadable/not printed, never zero. */
@@ -118,11 +118,24 @@ export function documentConfirmedAsInvoice(record:Partial<Pick<InvoiceCase,'extr
  return !!c&&!!documentHash&&c.documentHash===documentHash;
 }
 
-export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|'branchName'>&Partial<Pick<InvoiceCase,'extraction'>>,extracted:Pick<ExtractedInvoice,'supplier'|'branch'|'customerName'>):string[]{
+/**
+ * The printed branch / customer name when it clearly differs from the order's branch (20 Dec 2026). The branch
+ * code counts as the branch ("Hare and Tortoise 4" = code HT4), and so does a name Accounts confirmed once.
+ */
+export function documentBranchMismatch(record:Pick<InvoiceCase,'branchName'>&Partial<Pick<InvoiceCase,'extraction'|'branchId'>>&{branchCode?:string},extracted:Pick<ExtractedInvoice,'branch'|'customerName'>):string|null{
+ const place=[extracted.branch,extracted.customerName].filter((v):v is string=>!!v&&!!v.trim());
+ if(!place.length)return null;
+ const ours=[record.branchName,record.branchCode].filter((v):v is string=>!!v&&!!v.trim());
+ if(place.some(v=>ours.some(o=>agrees(v,o,placeNoise))))return null;
+ if(record.extraction&&record.branchId&&place.some(v=>knownBranchName(record as Pick<InvoiceCase,'extraction'|'branchId'>,v)))return null;
+ return place[0];
+}
+
+export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|'branchName'>&Partial<Pick<InvoiceCase,'extraction'|'branchId'>>&{branchCode?:string},extracted:Pick<ExtractedInvoice,'supplier'|'branch'|'customerName'>):string[]{
  const problems:string[]=[];
  if(documentSupplierMismatch(record,extracted))problems.push(`The document is from "${extracted.supplier}", but this order is with ${record.supplierName}.`);
- const place=[extracted.branch,extracted.customerName].filter((v):v is string=>!!v&&!!v.trim());
- if(place.length&&!place.some(v=>agrees(v,record.branchName,placeNoise)))problems.push(`The document is for "${place[0]}", but this order is for ${record.branchName}.`);
+ const place=documentBranchMismatch(record,extracted);
+ if(place)problems.push(`The document is for "${place}", but this order is for ${record.branchName}.`);
  return problems;
 }
 
@@ -200,8 +213,8 @@ export function attachInvoiceExtraction(record:InvoiceCase,documentId:string,inp
  if(!record.receipt.submittedAt||record.status==='APPROVED'||record.claim||record.laterReceipts?.some(r=>r.status==='APPROVED'))throw new Error('This review is not open for automatic invoice reading.');
  const draft=matchInvoiceExtraction(record,documentId,input);
  const memory=(record.extraction as {supplierMemory?:unknown}).supplierMemory;
- const names=record.extraction.supplierNames;
- return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft,...(Array.isArray(memory)&&memory.length?{supplierMemory:memory as never}:{}),...(Array.isArray(names)&&names.length?{supplierNames:names}:{})}};
+ const names=record.extraction.supplierNames,places=record.extraction.branchNames;
+ return {...record,extraction:{state:'NEEDS_REVIEW',warnings:['AI draft — check against the original before approval.',...draft.warnings],draft,...(Array.isArray(memory)&&memory.length?{supplierMemory:memory as never}:{}),...(Array.isArray(names)&&names.length?{supplierNames:names}:{}),...(Array.isArray(places)&&places.length?{branchNames:places}:{})}};
 }
 
 export function invoiceExtractionDraft(record:InvoiceCase):InvoiceExtractionDraft|null {

@@ -1,6 +1,6 @@
 import type {InvoiceCase} from './invoice-case.ts';
-import {documentConfirmedAsInvoice,documentSupplierMismatch,invoiceExtractionDraft,matchInvoiceExtraction,type ExtractedInvoiceRow} from './invoice-extraction.ts';
-import {forgetSupplierName,forgetWording,invoiceUnitKey,isWeightUnit,rememberSupplierName,rememberWording,sameUnit,supplierMemory,supplierNames} from './invoice-supplier-memory.ts';
+import {documentBranchMismatch,documentConfirmedAsInvoice,documentSupplierMismatch,invoiceExtractionDraft,matchInvoiceExtraction,type ExtractedInvoiceRow} from './invoice-extraction.ts';
+import {branchNames,forgetBranchName,rememberBranchName,forgetSupplierName,forgetWording,invoiceUnitKey,isWeightUnit,rememberSupplierName,rememberWording,sameUnit,supplierMemory,supplierNames} from './invoice-supplier-memory.ts';
 
 export interface InvoiceUnitReview {documentHash:string;page:number;row:number;lineId:string;quantity:number;unitPrice:number;unit:string;reason:string;by:string;at:string;manualProductMatch?:boolean}
 export interface InvoiceExtraReview {documentId:string;documentHash:string;page:number;row:number;source:string;decision:'LEAVE_UNMATCHED'|'SUPPLIER_ITEM';supplierProductId?:string;reason:string;by:string;at:string}
@@ -157,6 +157,20 @@ export function confirmSupplierName(record:InvoiceCase,by:string,at:string):Invo
  const printed=documentSupplierMismatch(record,saved.extracted);
  if(!printed)throw new Error('The supplier name on this invoice already matches.');
  return {...record,matchingVerified:false,extraction:{...record.extraction,supplierNames:rememberSupplierName(supplierNames(record),printed,by,at)}};
+}
+
+/** "Yes, this is our branch": remember how this supplier prints the order's branch (20 Dec 2026). */
+export function confirmBranchName(record:InvoiceCase,by:string,at:string):InvoiceCase {
+ const saved=invoiceExtractionDraft(record);
+ if(!saved)throw new Error('Read the current original document first.');
+ const printed=documentBranchMismatch(record,saved.extracted);
+ if(!printed)throw new Error('The branch name on this invoice already matches.');
+ return {...record,matchingVerified:false,extraction:{...record.extraction,branchNames:rememberBranchName(branchNames(record),printed,record.branchId,by,at)}};
+}
+
+export function forgetBranchNameCommand(record:InvoiceCase,input:any):InvoiceCase {
+ if(typeof input?.key!=='string'||!branchNames(record).some(e=>e.key===input.key&&e.branchId===record.branchId))throw new Error('That remembered branch name was not found.');
+ return {...record,matchingVerified:false,extraction:{...record.extraction,branchNames:forgetBranchName(branchNames(record),input.key,record.branchId)}};
 }
 
 export function forgetSupplierNameCommand(record:InvoiceCase,input:any):InvoiceCase {

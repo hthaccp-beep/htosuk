@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {Check} from 'lucide-react';
 import type {InvoiceIssueItem,invoiceIssueList} from '../../shared/invoice-issue-list';
-import type {InvoiceSupplierMemoryEntry,InvoiceSupplierNameEntry} from '../../shared/invoice-supplier-memory';
+import type {InvoiceBranchNameEntry,InvoiceSupplierMemoryEntry,InvoiceSupplierNameEntry} from '../../shared/invoice-supplier-memory';
 import {InvoiceCodeUpdate} from './InvoiceCodeUpdate';
 import type {SimpleTableMark} from '../../shared/simple-invoice-table';
 import {money} from './ui';
@@ -43,7 +43,7 @@ function CorrectFigures({item,onCorrect}:{item:InvoiceIssueItem;onCorrect:(id:st
  </div>;
 }
 
-export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId,memory,names=[],proposed,onMark,onConfirm,onPair,onProposePrice,onForget,onForgetName,onOpenScan,onNotice,orderIds=[],onCorrect}:{
+export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId,memory,names=[],branchNames=[],branchName='',onForgetBranchName,onPickLine,proposed,onMark,onConfirm,onPair,onProposePrice,onForget,onForgetName,onOpenScan,onNotice,orderIds=[],onCorrect}:{
  list:IssueList;
  /** The one claim figure used on the whole page, the same as the Prepare claim button (10 Dec 2026). */
  claimPence:number;
@@ -54,6 +54,12 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
  memory:InvoiceSupplierMemoryEntry[];
  /** Names this supplier prints on invoices, confirmed by Accounts (19 Dec 2026). */
  names?:InvoiceSupplierNameEntry[];
+ /** How this supplier prints the order's branch, confirmed by Accounts (20 Dec 2026). */
+ branchNames?:InvoiceBranchNameEntry[];
+ branchName?:string;
+ onForgetBranchName?:(key:string)=>void;
+ /** "This is…": the extra invoice line is this ordered item (20 Dec 2026). */
+ onPickLine?:(item:InvoiceIssueItem,lineId:string)=>void;
  proposed:Record<string,boolean>;
  onMark:(ids:string[],mark:SimpleTableMark)=>void;
  onConfirm:(pairs:{item:InvoiceIssueItem;lineId:string}[])=>void;
@@ -69,6 +75,14 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
  onOpenScan:()=>void;
 }){
  const [other,setOther]=useState<Record<string,string>>({});
+ const thisIs=(item:InvoiceIssueItem)=>item.kind==='EXTRA'&&item.source&&onPickLine&&!locked&&list.unbilledLines.length>0
+  ?<label className="ic-confirm-other ic-this-is">
+    <span>{item.pair?'Or this is…':'This is…'}</span>
+    <select value="" disabled={busy} aria-label={`Which ordered item is ${item.name}?`} onChange={e=>{if(e.target.value)onPickLine(item,e.target.value);}}>
+     <option value="">Choose the ordered item…</option>
+     {list.unbilledLines.filter(l=>l.lineId!==item.pair?.lineId).map(l=><option key={l.lineId} value={l.lineId}>{l.name} ({l.unit})</option>)}
+    </select>
+   </label>:null;
  const uniqueMemory=memory.filter((e,i)=>memory.findIndex(x=>x.wording===e.wording&&x.productId===e.productId&&x.at===e.at)===i);
  return <>
   {list.allMatched?null:<>
@@ -127,6 +141,7 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
         ):item.pair&&onPair&&!locked?(
          <div className="ic-confirm-actions">
           <button type="button" className="ic-confirm-yes" disabled={busy} onClick={()=>onPair(item)}>{item.pair.byWeight?'Yes, same item, charged by weight':'Yes, same item'}</button>
+          {thisIs(item)}
           <div className="ic-simple-mark" role="group" aria-label={`Not the same item: decision for ${item.name}`}>
            <span className="ic-mark-label">If not:</span>
            {(['DONE','FOLLOW'] as const).map(choice=>(
@@ -137,12 +152,15 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
           </div>
          </div>
         ):(
+         <div className="ic-extra-decision">
+         {thisIs(item)}
          <div className="ic-simple-mark" role="group" aria-label={`Decision for ${item.name}`}>
           {(['DONE','FOLLOW'] as const).map(choice=>(
            <button key={choice} type="button" className={choice==='DONE'?'done':'follow'} disabled={locked} aria-pressed={item.mark===choice} onClick={()=>onMark([item.id],choice)}>
             {choice==='DONE'?'Fine, accept':item.kind==='EXTRA'?'Ask supplier':'Claim / ask supplier'}
            </button>
           ))}
+         </div>
          </div>
         )}
        </li>
@@ -152,11 +170,12 @@ export function InvoiceCheckResult({list,claimPence,locked,busy,lines,supplierId
    })}
    <p className="ic-step-note"><strong>Fine, accept</strong> means the difference is OK. <strong>Claim / ask supplier</strong> puts money differences on ordered items into the claim. Items not on the order are never in the claim: <strong>Ask supplier</strong> keeps them open for you to ask.</p>
   </>}
-  {(!!uniqueMemory.length||!!names.length)&&<details className="ic-memory">
-   <summary>Remembered for this supplier ({uniqueMemory.length+names.length})</summary>
+  {(!!uniqueMemory.length||!!names.length||!!branchNames.length)&&<details className="ic-memory">
+   <summary>Remembered for this supplier ({uniqueMemory.length+names.length+branchNames.length})</summary>
    <p className="ic-step-note">Things Accounts confirmed once, so the app does not ask again. Forget one if it was a mistake: the app will ask again on the next invoice.</p>
    <ul>
     {names.map(n=><li key={'name:'+n.key}><span>Invoice name "{n.name}" is this supplier</span>{!locked&&onForgetName&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForgetName(n.key)}>Forget</button>}</li>)}
+    {branchNames.map(n=><li key={'branch:'+n.key}><span>Branch name "{n.name}" is {branchName||'this branch'}</span>{!locked&&onForgetBranchName&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForgetBranchName(n.key)}>Forget</button>}</li>)}
     {uniqueMemory.map(e=><li key={e.key}><span>"{e.wording}" is <strong>{e.productName}</strong> ({e.orderUnit}){e.byWeight?`, charged per ${e.invoiceUnit}`:e.perOrderUnit?`, 1 ${e.orderUnit} = ${e.perOrderUnit} ${e.invoiceUnit}`:''}</span>{!locked&&<button type="button" className="ic-simple-inline-action" disabled={busy} onClick={()=>onForget(e.key)}>Forget</button>}</li>)}
    </ul>
   </details>}

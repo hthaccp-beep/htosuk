@@ -106,6 +106,23 @@ function makeTsWeightCase():InvoiceCase {
  return attachInvoiceExtraction(base,base.documents[0].id,fx);
 }
 
+/** 20 Dec 2026, Four Seasons: branch printed "Hare and Tortoise 4", short wording, Watermelon not billed. */
+function makeFourSeasonsCase():InvoiceCase {
+ const id='DEMO-ORDER-FS',base=extractionCase();
+ base.id=id;base.orderIds=[id];base.supplierName='Four Seasons';
+ base.documents=[{...base.documents[0],id:'sample-invoice-'+id,name:'SAMPLE-fs-invoice.png',mime:'image/png'}];
+ const t=base.lines[0];
+ base.lines=([['Fine Bean','Box',1],['Pepper Green','Box',1],['Watermelon','Unit',1],['Beansprouts','Unit',5],['Red Chilli','Box',1],['Shiitake','Box',1]] as const)
+  .map(([name,unit,q],i)=>({...t,id:'fs-l'+i,orderId:id,productId:'fs-p'+i,code:'',name,unit,ordered:q,received:q,expectedPrice:undefined}));
+ base.receipt={...base.receipt,issues:[]};
+ const fx=extractionFixture();
+ fx.reference='FS-1912';fx.date='2026-12-19';fx.supplier='Four Seasons Catering Supplies Ltd';fx.orderReferences=[];fx.branch='Hare and Tortoise 4';fx.documentType='INVOICE';
+ fx.rows=([['F/BEANS 豆仔',1,10],['CAP (G) 青椒',1,16.5],['BEAN SPROUT 芽菜',5,1.05],['L.R.CHILLIES',1,15],['SHITAKE MUSHROOM',1,16.5],['ROUND LECTUCE',2,4]] as const)
+  .map(([description,quantity,unitPrice],i)=>({page:1,row:i+1,code:null,description,unit:null,quantity,unitPrice,netAmount:Math.round(quantity*unitPrice*100)/100,vatRate:0,orderReference:null,uncertain:[]}));
+ fx.net=Math.round(fx.rows.reduce((s,r)=>s+r.netAmount!*100,0))/100;fx.vat=0;fx.gross=fx.net;
+ return attachInvoiceExtraction(base,base.documents[0].id,fx);
+}
+
 function makeUnreadExtractionCase():InvoiceCase {
  const base=extractionCase();
  base.id='DEMO-ORDER-003';
@@ -152,6 +169,7 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
  const later=replacementDraft(rep);
  const initial:InvoiceCase[]=[
   makeTsWeightCase(),
+  makeFourSeasonsCase(),
   makeRichExtractionCase(),
   makeSupplierWordingCase(),
   sampleReviewed('DEMO-ORDER-001'),
