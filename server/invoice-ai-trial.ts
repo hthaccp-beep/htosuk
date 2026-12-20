@@ -22,7 +22,16 @@ export function checkedFigures(record:InvoiceCase):CheckedFigures|null{
  return {reference:record.invoiceReference||'',date:record.invoiceDate||'',netPence:record.invoiceNetPence,vatPence:record.invoiceVatPence,grossPence:record.invoiceGrossPence,
   lines:record.lines.filter(l=>l.invoicePrice!=null&&l.invoiceQuantity!==0).map(l=>({name:l.name,quantity:l.invoiceQuantity,price:l.invoicePrice}))};
 }
-const isDraft=(v:any):v is ExtractedInvoice=>!!v&&Array.isArray(v.rows);
+/**
+ * The OpenAI reading saved on the invoice. 20 Dec 2026 fix: the case stores the matched draft
+ * ({extracted, rows:[{source…}]}), and the printed figures are inside .extracted. Reading the outer object
+ * gave "0/0" (no invoice number, totals or prices found) for every invoice compared with OpenAI.
+ */
+export function openaiReading(v:any):ExtractedInvoice|null{
+ if(v?.extracted&&Array.isArray(v.extracted.rows))return v.extracted as ExtractedInvoice;
+ return v&&Array.isArray(v.rows)&&!v.rows.some((r:any)=>r&&typeof r==='object'&&'source' in r)?v as ExtractedInvoice:null;
+}
+const isDraft=(v:any)=>!!openaiReading(v);
 
 async function spent(db:any){return Number((await trials(db).doc('_budget').get()).data()?.spentPence)||0;}
 function summarise(results:any[]){
@@ -32,8 +41,10 @@ function summarise(results:any[]){
   s.tested++;s.costPence+=r.costPence||0;s.seconds+=r.seconds||0;
   if(r.failed){s.failed++;continue;}
   if(r.truth==='CHECKED'){s.againstChecked++;s.checks+=r.gemini.checked;s.geminiCorrect+=r.gemini.correct;s.openaiCorrect+=r.openai?.correct||0;}
+  // Not checked by Accounts yet: how often Gemini read the same figures as OpenAI (a hint, not a mark).
+  else if(r.truth==='OPENAI'&&r.gemini?.checked){s.agreeChecks=(s.agreeChecks||0)+r.gemini.checked;s.agreeSame=(s.agreeSame||0)+r.gemini.correct;}
  }
- return Object.values(by).map((s:any)=>({...s,geminiPercent:s.checks?Math.round(s.geminiCorrect*100/s.checks):null,openaiPercent:s.checks?Math.round(s.openaiCorrect*100/s.checks):null,avgCostPence:s.tested?Math.round(s.costPence/s.tested*10)/10:0,avgSeconds:s.tested?Math.round(s.seconds/s.tested):0}));
+ return Object.values(by).map((s:any)=>({...s,agreePercent:s.agreeChecks?Math.round(s.agreeSame*100/s.agreeChecks):null,geminiPercent:s.checks?Math.round(s.geminiCorrect*100/s.checks):null,openaiPercent:s.checks?Math.round(s.openaiCorrect*100/s.checks):null,avgCostPence:s.tested?Math.round(s.costPence/s.tested*10)/10:0,avgSeconds:s.tested?Math.round(s.seconds/s.tested):0}));
 }
 
 /** Latest invoices that have a cleaned scan saved (uploaded since 9.85), checked ones first. */
@@ -69,13 +80,16 @@ export async function runTrialInvoice(db:any,uid:string,body:any,options:{fetch?
  const costPence=Math.round(usd*80*10)/10; // US$ to pence at about 80p per dollar, for the owner's comparison only.
  await trials(db).doc('_budget').set({spentPence:used+Math.ceil(costPence)},{merge:true});
  const seconds=Math.round((Date.now()-started)/1000);
- const truthFromPeople=checkedFigures(record),openai=isDraft(record.extraction?.draft)?record.extraction!.draft as ExtractedInvoice:null;
+ const truthFromPeople=checkedFigures(record),openai=openaiReading(record.extraction?.draft);
  const base={caseId:record.id,model,supplier:record.supplierName,branch:record.branchName,reference:record.invoiceReference||'',at:now().toISOString(),costPence,seconds,sections:plan.sections.length};
  let result:any;
  const failed=settled.find((r):r is PromiseRejectedResult=>r.status==='rejected');
  if(failed){
   const d=failed.reason?.diagnostics||{};
-  result={...base,failed:true,reason:`${settled.filter(r=>r.status==='rejected').length} of ${settled.length} parts failed`,code:[d.httpStatus,d.errorCode,d.phase].filter(Boolean).join(' ')};
+  // Which parts failed and why, e.g. "rows BAD_ROW ×3", so a failure says what to fix (20 Dec 2026).
+  const why=new Map<string,number>();
+  settled.forEach((r,i)=>{if(r.status==='rejected'){const k=`${plan.sections[i].kind} ${r.reason?.diagnostics?.errorCode||r.reason?.diagnostics?.phase||'ERROR'}`;why.set(k,(why.get(k)||0)+1);}});
+  result={...base,failed:true,reason:`${settled.filter(r=>r.status==='rejected').length} of ${settled.length} parts failed: ${[...why].map(([k,n])=>n>1?`${k} ×${n}`:k).join(', ')}`,code:[d.httpStatus,d.errorCode,d.phase].filter(Boolean).join(' ')};
  }else{
   const gemini=invoiceFromSections({schemaVersion:1,documentHash:plan.documentHash,plan:plan.sections.map(({id,kind,page})=>({id,kind,page})),results:plan.sections.map((s,i)=>({id:s.id,data:(settled[i] as PromiseFulfilledResult<any>).value.data}))},plan.documentHash);
   const truth=truthFromPeople??(openai?figuresFromReading(openai):null);
@@ -99,6 +113,8 @@ export function geminiFailureText(code:string=''){
  if(s===400)return 'Google did not accept the app\'s request. This needs a fix in the app.';
  if(s>=500)return 'Google had a fault on its side. Test again in a few minutes.';
  if(error.startsWith('finish_'))return 'Gemini stopped its answer early on part of this invoice.';
+ if(error==='BAD_JSON'||error==='NO_ANSWER')return 'Gemini answered, but not in the layout the app asked for on part of this invoice.';
+ if(/^BAD_/.test(error))return 'Gemini answered, but part of its reading did not pass the app\'s checks (for example a figure that is not a number). The app keeps that part out rather than guess.';
  if(error==='ABORT_ERR'||!s)return 'Gemini did not answer in time, or could not be reached. Test again.';
  return null;
 }

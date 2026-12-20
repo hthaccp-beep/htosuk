@@ -66,7 +66,7 @@ test('3.8 Flash price doubles on 1 January 2027', () => {
 });
 
 function fakeDb(role='CREATOR',spent=0){
-  const docs=new Map<string,any>([['users/owner',{role}],['_invoice_ai_trials/_budget',{spentPence:spent}],['_invoice_cases/c1',{id:'c1',supplierName:'Tazaki',branchName:'HT4',status:'APPROVED',totalsVerified:true,invoiceReference:'INV-0042',invoiceDate:'2026-12-10',invoiceNetPence:10000,invoiceVatPence:2000,invoiceGrossPence:12000,invoiceDocumentId:'d1',documents:[{id:'d1',kind:'INVOICE',sha256:'b'.repeat(64)}],lines:[{name:'Salmon',invoiceQuantity:2,invoicePrice:30},{name:'Rice',invoiceQuantity:1,invoicePrice:40}],extraction:{state:'READY',warnings:[],draft:draft({gross:999})}}]]);
+  const docs=new Map<string,any>([['users/owner',{role}],['_invoice_ai_trials/_budget',{spentPence:spent}],['_invoice_cases/c1',{id:'c1',supplierName:'Tazaki',branchName:'HT4',status:'APPROVED',totalsVerified:true,invoiceReference:'INV-0042',invoiceDate:'2026-12-10',invoiceNetPence:10000,invoiceVatPence:2000,invoiceGrossPence:12000,invoiceDocumentId:'d1',documents:[{id:'d1',kind:'INVOICE',sha256:'b'.repeat(64)}],lines:[{name:'Salmon',invoiceQuantity:2,invoicePrice:30},{name:'Rice',invoiceQuantity:1,invoicePrice:40}],extraction:{state:'READY',warnings:[],draft:{schemaVersion:1,documentId:'d1',documentHash:'b'.repeat(64),extracted:draft({gross:999}),rows:[{source:{description:'Salmon'},lineId:null}],warnings:[],unmatchedOrderLineIds:[]}}}]]);
   const writes:string[]=[];
   return {docs,writes,collection:(c:string)=>({doc:(id:string)=>({get:async()=>({exists:docs.has(c+'/'+id),data:()=>docs.get(c+'/'+id)}),set:async(v:any,o?:any)=>{writes.push(c+'/'+id);docs.set(c+'/'+id,o?.merge?{...docs.get(c+'/'+id),...v}:v);}})})};
 }
@@ -101,4 +101,37 @@ test('a failed Gemini part is saved as a failed test with a plain reason', async
   const out=await runTrialInvoice(db,'owner',{caseId:'c1',model:'gemini-3.8-flash'},{fetch:(async()=>new Response(JSON.stringify({error:{status:'FAILED_PRECONDITION'}}),{status:400})) as any,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any});
   assert.equal(out.result.failed,true);assert.match(out.result.code,/400 FAILED_PRECONDITION/);
   assert.match(out.hint!,/free plan/);
+});
+
+test('20 Dec 2026: Gemini answers with missing fields, numbers as text or blank rows are tidied, never guessed', async () => {
+  const {tidyGeminiSection,validationCode}=await import('../server/gemini-section-provider.ts');
+  const {validate}=await import('../server/invoice-section-provider.ts');
+  const rows=tidyGeminiSection('rows',{rows:[
+   {description:'F/BEANS',quantity:'1',unitPrice:'£10.00',netAmount:'10.00'},
+   {description:'',quantity:null,unitPrice:null,netAmount:null},
+   {description:' ',quantity:2,unitPrice:4,netAmount:8},
+   {description:'Deposit returned',quantity:1,unitPrice:-5,netAmount:-5,warnings:[]},
+  ]});
+  validate('rows',rows);
+  assert.equal(rows.rows.length,3);
+  assert.deepEqual([rows.rows[0].quantity,rows.rows[0].unitPrice,rows.rows[0].netAmount,rows.rows[0].weightQuantity,rows.rows[0].code],[1,10,10,null,null]);
+  assert.equal(rows.rows[1].description,'Unclear row');assert.match(rows.rows[1].warnings.join(' '),/could not be read/);
+  assert.equal(rows.rows[2].unitPrice,null);assert.match(rows.rows[2].warnings.join(' '),/Negative/);
+  assert.equal(rows.sectionSubtotal,null);
+  const header=tidyGeminiSection('header',{supplier:'Four Seasons',documentType:'INVOICE',priceBasis:'NET',layout:'TABLE'});
+  validate('header',header);assert.deepEqual(header.orderReferences,[]);assert.equal(header.branch,null);
+  const totals=tidyGeminiSection('totals',{net:'395.75',vat:0,gross:'£395.75'});
+  validate('totals',totals);assert.deepEqual([totals.net,totals.gross,totals.currency],[395.75,395.75,null]);
+  assert.equal(tidyGeminiSection('totals',{net:'about 400'}).net,null);
+  assert.equal(validationCode('Invalid row values.'),'BAD_ROW');
+});
+
+test('20 Dec 2026: the OpenAI reading is taken from the saved draft, so "compared with OpenAI" is not 0/0', async () => {
+  const {openaiReading}=await import('../server/invoice-ai-trial.ts');
+  const extracted=draft();
+  assert.equal(openaiReading({schemaVersion:1,extracted,rows:[{source:{}}]}),extracted);
+  assert.equal(openaiReading({rows:[{source:{}}]}),null);
+  assert.equal(openaiReading(null),null);
+  const truth=figuresFromReading(openaiReading({schemaVersion:1,extracted,rows:[]})!);
+  assert.ok(scoreReading(extracted as any,truth).checked>=5);
 });

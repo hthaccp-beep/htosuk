@@ -6,7 +6,7 @@ type Invoice={caseId:string;supplier:string;branch:string;date:string;reference:
 type Check={label:string;expected:string;found:string;ok:boolean};
 type Score={checked:number;correct:number;percent:number|null;checks:Check[]};
 type Result={caseId:string;model:string;supplier:string;branch:string;reference:string;costPence:number;seconds:number;failed:boolean;reason?:string;code?:string;truth?:'CHECKED'|'OPENAI'|'NONE';gemini?:Score;openai?:Score|null};
-type Summary={model:string;label:string;tested:number;failed:number;againstChecked:number;geminiPercent:number|null;openaiPercent:number|null;avgCostPence:number;avgSeconds:number};
+type Summary={model:string;label:string;tested:number;failed:number;againstChecked:number;geminiPercent:number|null;openaiPercent:number|null;agreePercent?:number|null;avgCostPence:number;avgSeconds:number};
 type State={invoices:Invoice[];results:Result[];summary:Summary[];models:{id:string;label:string}[];spentPence:number;capPence:number;keyReady:boolean};
 const pounds=(p:number)=>'£'+(p/100).toFixed(2);
 const pct=(v:number|null|undefined)=>v==null?'—':v+'%';
@@ -35,8 +35,8 @@ export function InvoiceAiTrial(){
   {open&&state&&<>
    {!state.keyReady&&<p role="alert" className="h-notice error">The Gemini key is not set on the server, so the test can't run. Add GEMINI_API_KEY in Vercel.</p>}
    <p className="ic-step-note">Test spending so far: <strong>{pounds(state.spentPence)}</strong> of the {pounds(state.capPence)} test limit. The test needs a Gemini key on a Google project with billing switched on.</p>
-   {state.summary.length>0&&<table className="ic-ai-trial-summary"><thead><tr><th>Gemini model</th><th>Invoices tested</th><th>Correct: Gemini</th><th>Correct: OpenAI (same invoices)</th><th>Cost per invoice</th><th>Time per invoice</th><th>Failed</th></tr></thead>
-    <tbody>{state.summary.map(s=><tr key={s.model}><td>{s.label}</td><td>{s.tested} ({s.againstChecked} checked by Accounts)</td><td><strong>{pct(s.geminiPercent)}</strong></td><td>{pct(s.openaiPercent)}</td><td>{s.avgCostPence}p</td><td>{s.avgSeconds}s</td><td>{s.failed}</td></tr>)}</tbody></table>}
+   {state.summary.length>0&&<table className="ic-ai-trial-summary"><thead><tr><th>Gemini model</th><th>Invoices tested</th><th>Correct: Gemini</th><th>Correct: OpenAI (same invoices)</th><th>Same as OpenAI (not checked yet)</th><th>Cost per invoice</th><th>Time per invoice</th><th>Failed</th></tr></thead>
+    <tbody>{state.summary.map(s=><tr key={s.model}><td>{s.label}</td><td>{s.tested} ({s.againstChecked} checked by Accounts)</td><td><strong>{pct(s.geminiPercent)}</strong></td><td>{pct(s.openaiPercent)}</td><td>{pct(s.agreePercent)}</td><td>{s.avgCostPence}p</td><td>{s.avgSeconds}s</td><td>{s.failed}</td></tr>)}</tbody></table>}
    <label className="h-field"><span>Gemini model to test</span><select value={model} onChange={e=>setModel(e.target.value)}>{state.models.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
    {state.invoices.length===0?<p className="h-muted">No invoices with a cleaned scan yet. Invoices uploaded before version 9.85 can't be tested.</p>:<>
     <p className="ic-step-note">Tick the invoices to test. Invoices already checked by Accounts give a fair mark for both AIs, so they are ticked first. Add a few handwritten ones (for example Tazaki or T&amp;S). {picked.length} ticked.</p>
