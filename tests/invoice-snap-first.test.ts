@@ -83,3 +83,8 @@ test('processing list: Reading while the AI reads, Done after, With Accounts whe
 test('clicking the invoice zooms in a step, and from the largest size back to fit',()=>{
  assert.equal(clickZoom(1),1.25);assert.equal(clickZoom(4),1);assert.equal(nextZoom(1,-1),0.75);
 });
+
+test('several invoices in one go: two photos for one order are flagged as pages of one invoice',async()=>{
+ const {duplicateChoices,MAX_SNAPS}=await import('../app/htos/SnapFirstInvoice.tsx');
+ assert.deepEqual([...duplicateChoices(['a','b','a',''])],['a']);assert.equal(duplicateChoices(['a','b','']).size,0);assert.equal(MAX_SNAPS,10);
+});

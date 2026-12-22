@@ -19,7 +19,7 @@ const staffStatuses:Record<ReceiptStatus,string>={RECEIVED:'Received',OUT_OF_STO
 const quantityLabels:Record<ReceiptIssue['kind'],string>={MISSING:'Qty missing',DAMAGED:'Qty damaged',INCORRECT:'Qty incorrect',OUT_OF_STOCK:'Qty out of stock',OTHER:'Quantity'};
 const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were not delivered',DAMAGED:'e.g. Bottles broken in one case',INCORRECT:'e.g. Wrong size or product supplied',OUT_OF_STOCK:'e.g. Supplier confirmed no stock',OTHER:'e.g. A page is missing from the paperwork'};
 
-export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPhoto}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean;/** Snap first (22 Dec 2026): the photo taken before the order was chosen. */initialPhoto?:File}){
+export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPhoto,queueNote}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean;/** Snap first (22 Dec 2026): the photo taken before the order was chosen. */initialPhoto?:File;/** Several invoices in one go: which one this is. */queueNote?:string}){
  const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
  const [todo,setTodo]=useState<string[]>([]),[details,setDetails]=useState(false),[recentNames,setRecentNames]=useState<string[]>(recentCheckedByNames);
  const checksRef=useRef<DeliveryChecksHandle>(null),[photoPages,setPhotoPages]=useState<PreparedPhoto[]>([]);
@@ -93,6 +93,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
  const locked=!!record?.receipt.submittedAt;
  return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={close}>
   <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?tr('Submitted for checking'):tr('Staff delivery report')}</Tag></div>
+  {queueNote&&<p role="status" className="h-notice ic-queue-note">{queueNote}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   {saved&&<p role="status" className="h-notice">{saved}</p>}
   {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>{tr('Accounts sent this report back to you')}</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}

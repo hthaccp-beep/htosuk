@@ -31,3 +31,17 @@
 .ic-processing-steps li.is-done{background:#e3f1e7;color:#1f6b3f}
 .ic-processing-steps li.is-now{background:#fff4d6;color:#8a5a00}
 @media(max-width:520px){.ic-snap-panel{grid-template-columns:minmax(0,1fr)}.ic-snap-thumb{width:96px;max-height:120px}.ic-snap-choice .ic-row{flex-direction:column;align-items:stretch}.ic-snap-choice .ic-row .h-button{width:100%;justify-content:center}}
+/* Several invoices in one go (22 Dec 2026). */
+.ic-snap-heading{margin:0 0 4px;font-size:16px}
+.ic-snap-many{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ic-snap-many>li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:start;padding:8px;border-radius:8px;background:#fff;border:1px solid #e4e8df}
+.ic-snap-thumb.small{width:64px;max-height:90px}
+.ic-snap-select{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#33443c}
+.ic-snap-select select{min-height:44px;font-size:14px;width:100%}
+.ic-snap-select select[aria-invalid="true"]{border-color:#b42318}
+.ic-snap-many small[role=alert]{color:#b42318}
+.ic-snap-many-actions{flex-wrap:wrap;gap:8px}
+.ic-queue-note{margin-bottom:8px}
+@media(max-width:520px){.ic-snap-many>li{grid-template-columns:56px minmax(0,1fr)}.ic-snap-thumb.small{width:56px}.ic-snap-many-actions{flex-direction:column;align-items:stretch}}
+.ic-snap-many .ic-snap-choice>.h-button{align-self:flex-start;min-height:36px;padding:4px 6px}
+@media(max-width:520px){.ic-snap-many-actions .h-button{width:100%;justify-content:center}}
