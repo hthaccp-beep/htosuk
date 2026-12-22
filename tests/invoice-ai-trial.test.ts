@@ -168,3 +168,16 @@ test('GPT-6 Luna answers get the same tidy-up as Gemini, so a blank or negative 
   assert.equal(failed.result.failed,true);assert.match(failed.result.reason,/rows BAD_SECTION/);
   assert.match(failed.hint!,/did not pass the app's checks/);
 });
+
+test('the live invoice reader tidies answers too, so a blank-named or minus row no longer stops the whole part (22 Dec 2026)', async () => {
+  const {invoiceSectionProvider}=await import('../server/invoice-section-provider.ts');
+  const rows={...answers.rows,rows:[...answers.rows.rows,{...answers.rows.rows[0],description:'',quantity:null,unitPrice:null,netAmount:null},{...answers.rows.rows[0],description:'Discount',quantity:1,unitPrice:-2,netAmount:-2}]};
+  let model='';
+  const fetch=(async(_u:any,init:any)=>{model=JSON.parse(init.body).model;return openaiReply(rows);}) as any;
+  const read=invoiceSectionProvider({apiKey:'sk-live',fetch});
+  const out:any=await read({...plan.sections[1],reservePence:15} as any,'req-1');
+  assert.equal(model,'gpt-5.4-mini-2026-03-17'); // the live model is unchanged
+  assert.deepEqual(out.data.rows.map((r:any)=>r.description),['Salmon','Rice','Discount']);
+  assert.equal(out.data.rows[2].unitPrice,null);
+  assert.match(out.data.rows[2].warnings.join(' '),/Negative unitPrice/);
+});
