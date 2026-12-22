@@ -19,7 +19,7 @@ const staffStatuses:Record<ReceiptStatus,string>={RECEIVED:'Received',OUT_OF_STO
 const quantityLabels:Record<ReceiptIssue['kind'],string>={MISSING:'Qty missing',DAMAGED:'Qty damaged',INCORRECT:'Qty incorrect',OUT_OF_STOCK:'Qty out of stock',OTHER:'Quantity'};
 const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were not delivered',DAMAGED:'e.g. Bottles broken in one case',INCORRECT:'e.g. Wrong size or product supplied',OUT_OF_STOCK:'e.g. Supplier confirmed no stock',OTHER:'e.g. A page is missing from the paperwork'};
 
-export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean}){
+export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPhoto}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean;/** Snap first (22 Dec 2026): the photo taken before the order was chosen. */initialPhoto?:File}){
  const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
  const [todo,setTodo]=useState<string[]>([]),[details,setDetails]=useState(false),[recentNames,setRecentNames]=useState<string[]>(recentCheckedByNames);
  const checksRef=useRef<DeliveryChecksHandle>(null),[photoPages,setPhotoPages]=useState<PreparedPhoto[]>([]);
@@ -103,7 +103,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false}:{order:Or
      <h3>{tr('1. Photo of the invoice')}</h3>
      {!locked&&<div className="ic-upload-grid">
       <Field label={tr('Document type')}><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">{tr('Invoice')}</option><option value="DELIVERY">{tr('Delivery note')}</option></select></Field>
-      <StaffScanCapture ref={scanRef} record={record} kind={kind} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
+      <StaffScanCapture ref={scanRef} record={record} kind={kind} initialPhoto={initialPhoto} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
        onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{

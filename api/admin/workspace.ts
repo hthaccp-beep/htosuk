@@ -3,6 +3,7 @@ import {resolveBudgetConfig} from '../../server/invoice-reading-budget.ts';
 import {invoiceEmailAction} from '../../server/invoice-case-email.ts';
 import {configuredInvoiceReader} from '../../server/invoice-reader-connection.ts';
 import {invoiceAiTrialAction} from '../../server/invoice-ai-trial.ts';
+import {identifyInvoicePhoto,configuredIdentifyReader} from '../../server/invoice-identify.ts';
 import {InvoiceCaseError} from '../../server/invoice-case-validation.ts';
 import {removePriceRecords} from '../../server/price-record-removal-service.ts';
 import {PriceOperationError} from '../../server/price-change-service.ts';
@@ -100,6 +101,7 @@ async function handle(req:VercelRequest,res:VercelResponse){
    try{
     if(action.startsWith('invoice-case-email-'))return res.status(200).json(await invoiceEmailAction({db,account:getBranchEmailAccount,env:process.env,reserveSend:uid=>reserveEmailSend(db,uid),deliver:async(mail,config)=>{const transport=nodemailer.createTransport(config);try{const result=await transport.sendMail(mail);return {accepted:(result.accepted||[]).map(String),rejected:(result.rejected||[]).map(String)};}finally{transport.close();}}},uid,req.body));
     if(action.startsWith('invoice-case-ai-trial-'))return res.status(200).json(await invoiceAiTrialAction(db,uid,req.body));
+    if(action==='invoice-case-identify')return res.status(200).json(await identifyInvoicePhoto(db,uid,req.body,configuredIdentifyReader(process.env,globalThis.fetch)));
     if(action==='invoice-case-read')throw new InvoiceCaseError('Use the invoice reading endpoint.',400);
     const reader=['invoice-case-reading-status','invoice-case-reading-retry'].includes(action)?configuredInvoiceReader(db,process.env,globalThis.fetch):undefined;
     return res.status(200).json(await invoiceCaseAction(db,uid,req.body,process.env.HTOS_ENABLE_INVOICE_CASES==='true',reader,action.startsWith('invoice-case-ai-allowance')?await resolveBudgetConfig(db,process.env):undefined));

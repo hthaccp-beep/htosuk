@@ -9,6 +9,8 @@ import {replacementCases,replacementDraft} from './fixtures/later-deliveries.ts'
 import type {LaterDelivery} from '../shared/later-delivery.ts';
 /** Preview only: ?readStopped=1 shows a stopped AI reading with Try again (18 Dec 2026). */
 let previewAllowanceLimit=200;
+/** Preview only: ?processing=1 shows two invoices in the staff Processing list (22 Dec 2026). */
+const previewProcessing=typeof location!=='undefined'&&new URLSearchParams(location.search).has('processing');
 let previewReadStopped=typeof location!=='undefined'&&new URLSearchParams(location.search).has('readStopped');
 import type {OrderRecord} from '../types.ts';
 
@@ -209,13 +211,20 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
    const action=String(body?.action||'');
    if(action==='invoice-case-receipt-summaries'){
     const ids:string[]=Array.isArray(body.orderIds)?body.orderIds:[];
-    return {summaries:ids.map(id=>invoiceReceiptSummary(id,cases.get(id)))};
+    const now=Date.now();
+    return {summaries:ids.map((id,i)=>previewProcessing&&i<2?{id,receipt:'SUBMITTED',status:'REVIEW',documents:1,submittedAt:new Date(now-(i+1)*7*60000).toISOString(),progress:{stage:i===0?'READING':'READY'}}:invoiceReceiptSummary(id,cases.get(id)))};
    }
    if(action==='invoice-case-check-settings'||action==='invoice-case-check-settings-save'){
     if(action==='invoice-case-check-settings-save')checkSettings={...checkSettings,...body.settings};
     return {settings:checkSettings,canEdit:!options.isStaff()};
    }
    if(action==='invoice-case-reference-check')return {duplicate:null};
+   if(action==='invoice-case-identify'){
+    // Snap first (22 Dec 2026): pretend the AI read the supplier of the second open order. No AI is called.
+    await new Promise(r=>setTimeout(r,600));
+    const o=options.getOrders().filter(o=>o.status==='PLACED')[1]||options.getOrders()[0];
+    return {identity:{supplier:(o?.supplierNameSnapshot||'Sample Foods').toUpperCase()+' LTD',customerName:'Hare & Tortoise',branch:o?.branchNameSnapshot||null,reference:'INV-20419',date:o?.deliveryDate||null,orderReferences:[],documentType:'INVOICE'}};
+   }
    if(action==='invoice-case-approvals'){
     return {records:structuredClone([...cases.values()].filter(c=>c.claim?.state==='DRAFT'||c.credits.some(n=>n.status==='DRAFT')))};
    }
