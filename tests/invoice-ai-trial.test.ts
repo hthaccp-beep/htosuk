@@ -90,7 +90,7 @@ test('the owner test reads an invoice with Gemini and marks both AIs, without ch
 test('only the owner can run the test, it needs the Gemini key, and it stops at its spending limit', async () => {
   await assert.rejects(runTrialInvoice(fakeDb('ACCOUNTS'),'owner',{caseId:'c1',model:'gemini-3.5-flash-lite'},{fetch:geminiFetch,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any}),/Only the owner/);
   await assert.rejects(runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gemini-3.5-flash-lite'},{fetch:geminiFetch,env:{} as any,loadPlan:async()=>plan as any}),/GEMINI_API_KEY/);
-  await assert.rejects(runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-5'},{fetch:geminiFetch,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any}),/Choose a Gemini model/);
+  await assert.rejects(runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-5'},{fetch:geminiFetch,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any}),/Choose an AI model/);
   let calls=0;
   await assert.rejects(runTrialInvoice(fakeDb('CREATOR',TRIAL_CAP_PENCE-10),'owner',{caseId:'c1',model:'gemini-3.5-flash-lite'},{fetch:(async()=>{calls++;}) as any,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any}),/test has used/);
   assert.equal(calls,0);
@@ -134,4 +134,24 @@ test('20 Dec 2026: the OpenAI reading is taken from the saved draft, so "compare
   assert.equal(openaiReading(null),null);
   const truth=figuresFromReading(openaiReading({schemaVersion:1,extracted,rows:[]})!);
   assert.ok(scoreReading(extracted as any,truth).checked>=5);
+});
+
+// 22 Dec 2026: GPT-6 Luna joins the test, read by the same OpenAI reader with only the model and price changed.
+const openaiReply=(data:any,usage={input_tokens:3000,output_tokens:500})=>new Response(JSON.stringify({id:'resp_1',status:'completed',usage,output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(data)}]}]}),{status:200});
+test('GPT-6 Luna is tested with the OpenAI key, the same instructions and its own price, and the live reader is unchanged', async () => {
+  const bodies:any[]=[];
+  const fetch=(async(url:any,init:any)=>{assert.equal(url,'https://api.openai.com/v1/responses');const b=JSON.parse(init.body);bodies.push(b);const kind=/Transcribe EVERY/.test(b.instructions)?'rows':/issuer and recipient/.test(b.instructions)?'header':'totals';return openaiReply(answers[kind]);}) as any;
+  const db=fakeDb();
+  const out=await runTrialInvoice(db,'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch,env:{HTOS_INVOICE_OPENAI_API_KEY:' sk-test '} as any,loadPlan:async()=>plan as any});
+  assert.equal(out.result.failed,false);assert.equal(out.result.model,'gpt-6-luna');
+  assert.equal(out.result.gemini.correct,out.result.gemini.checked);
+  assert.ok(bodies.length===3&&bodies.every(b=>b.model==='gpt-6-luna'&&b.text.format.strict===true));
+  // 3 parts × (3000 in × $0.10 + 500 out × $0.50) per million, at 80p per dollar.
+  assert.equal(out.result.costPence,Math.round(3*(3000*0.10+500*0.50)/1e6*80*10)/10);
+  assert.ok(db.writes.includes('_invoice_ai_trials/c1--gpt-6-luna'));
+  // Without an OpenAI key Luna can't run, even when the Gemini key is set.
+  await assert.rejects(runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch,env:{GEMINI_API_KEY:'k'} as any,loadPlan:async()=>plan as any}),/HTOS_INVOICE_OPENAI_API_KEY/);
+  // A refused OpenAI key is explained in plain words.
+  const refused=await runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch:(async()=>new Response(JSON.stringify({error:{code:'insufficient_quota'}}),{status:429})) as any,env:{HTOS_INVOICE_OPENAI_API_KEY:'sk-x'} as any,loadPlan:async()=>plan as any});
+  assert.equal(refused.result.failed,true);assert.match(refused.hint!,/no credit left/);
 });
