@@ -155,3 +155,16 @@ test('GPT-6 Luna is tested with the OpenAI key, the same instructions and its ow
   const refused=await runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch:(async()=>new Response(JSON.stringify({error:{code:'insufficient_quota'}}),{status:429})) as any,env:{HTOS_INVOICE_OPENAI_API_KEY:'sk-x'} as any,loadPlan:async()=>plan as any});
   assert.equal(refused.result.failed,true);assert.match(refused.hint!,/no credit left/);
 });
+
+test('GPT-6 Luna answers get the same tidy-up as Gemini, so a blank or negative row no longer fails the whole part (22 Dec 2026)', async () => {
+  const messy={...answers.rows,rows:[...answers.rows.rows,{...answers.rows.rows[0],description:'',quantity:null,unitPrice:null,netAmount:null},{...answers.rows.rows[0],description:'Discount',quantity:1,unitPrice:-2,netAmount:-2}]};
+  const fetch=(async(_u:any,init:any)=>{const b=JSON.parse(init.body);const kind=/Transcribe EVERY/.test(b.instructions)?'rows':/issuer and recipient/.test(b.instructions)?'header':'totals';return openaiReply(kind==='rows'?messy:answers[kind]);}) as any;
+  const out=await runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch,env:{HTOS_INVOICE_OPENAI_API_KEY:'sk-x'} as any,loadPlan:async()=>plan as any});
+  assert.equal(out.result.failed,false);
+  assert.equal(out.result.gemini.correct,out.result.gemini.checked);
+  // A part that still fails the checks names the check instead of a bare "VALIDATION".
+  const bad=(async(_u:any,init:any)=>{const b=JSON.parse(init.body);return openaiReply(/Transcribe EVERY/.test(b.instructions)?null:/issuer and recipient/.test(b.instructions)?answers.header:answers.totals);}) as any;
+  const failed=await runTrialInvoice(fakeDb(),'owner',{caseId:'c1',model:'gpt-6-luna'},{fetch:bad,env:{HTOS_INVOICE_OPENAI_API_KEY:'sk-x'} as any,loadPlan:async()=>plan as any});
+  assert.equal(failed.result.failed,true);assert.match(failed.result.reason,/rows BAD_SECTION/);
+  assert.match(failed.hint!,/did not pass the app's checks/);
+});
