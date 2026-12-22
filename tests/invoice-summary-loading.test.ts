@@ -94,5 +94,9 @@ test('an invoice save forgets the saved statuses; a HACCP save keeps them',async
  m.invoiceSummaryCache.set('a',summary('a'));
  g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'ks-record'}}));assert.ok(m.invoiceSummaryCache.get('a'));
  g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'invoice-case-upload'}}));assert.equal(m.invoiceSummaryCache.get('a'),undefined);
+ m.invoiceSummaryCache.set('a',summary('a'));m.invoiceSummaryCache.set('b',summary('b'));
+ g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'invoice-case-upload',caseId:'a'}}));
+ assert.equal(m.invoiceSummaryCache.get('a'),undefined);assert.ok(m.invoiceSummaryCache.get('b'),'other orders keep their status');
+ g.window.dispatchEvent(new CustomEvent('htos-data-changed',{detail:{action:'invoice-case-later-save',caseId:'a'}}));assert.equal(m.invoiceSummaryCache.get('b'),undefined,'a later delivery can touch several invoices');
  if(!had)delete g.window;
 });

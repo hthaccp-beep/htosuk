@@ -19,6 +19,7 @@ import {OrderDetailsDialog,CutoffCountdownNote} from './OrderDetailsDialog';
 import {basketAfterDetailsChange,type OrderDetails} from './orderDetails';
 import './order-composer.css';
 import {useOrderDataRequest} from '../../hooks/syncRequests';
+import {useSupplierCategories} from '../../hooks/useSupplierCategories';
 import {validateOrderLines} from '../../shared/order-entry';
 import {EmailRouting,useOrderSend} from './OrderSendWorkflow';
 import type {OrderEmailRoute} from '../../shared/order-email-route';
@@ -53,6 +54,7 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
   const [loaded,setLoaded]=useState(false),[step,setStep]=useState(0),[branchId,setBranch]=useState(''),[supplierId,setSupplier]=useState('');
   const [date,setDate]=useState(''),[slot,setSlot]=useState<DeliverySlot|undefined>(),[notes,setNotes]=useState(''),[search,setSearch]=useState(''),[category,setCategory]=useState('');
   useOrderDataRequest(supplierId,sourceId||'');
+  useSupplierCategories(supplierId);
   const [items,setItems]=useState<OrderItem[]>([]),[manual,setManual]=useState<ManualOrderItem[]>([]);
   const [staffName,setStaffName]=useState('');
   // Review order says what is still missing instead of greying out the button (flow study 9.75).

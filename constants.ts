@@ -26,6 +26,8 @@ export function formatRoleName(roleId: string | undefined, roles?: RoleDefinitio
 
 // Performance: Sync only orders from the last X days automatically
 export const LIVE_SYNC_DAYS = 45;
+// Orders not yet marked received stay on the lists for this long (owner, 22 Dec 2026). Older ones: Order history > View older history.
+export const OPEN_ORDER_DAYS = 90;
 
 export const SEED_ROLES: RoleDefinition[] = [
   { id: 'CREATOR', name: 'Admin', description: 'System Administrator', isSystem: true },

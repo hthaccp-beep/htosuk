@@ -1,4 +1,6 @@
 import {tally} from '../shared/read-tally';
+import {changeAffects,changedAction} from '../shared/change-impact';
+import type {SourceControl} from '../shared/shared-listener';
 import {auth} from '../firebase-config';
 import {coalescePending} from '../shared/pending-request';
 import {readApiResponse} from '../shared/api-response';
@@ -20,8 +22,9 @@ export async function readProtectedRecords(request:Record<string,unknown>):Promi
 }
 
 export const FOCUS_REFRESH_MS=5*60*1000;
-// No polling: refresh on entry, return to the tab, reconnect, or a completed action.
-export function subscribeProtectedRecords(request:Record<string,unknown>,next:(records:any[])=>void,error:(error:unknown)=>void) {
+// No polling: refresh on entry, return to the tab, reconnect, or a completed action that can change these records.
+// A list no screen is showing is never refreshed: it is dropped on a change, and read fresh when someone opens it again.
+export function subscribeProtectedRecords(request:Record<string,unknown>,next:(records:any[])=>void,error:(error:unknown)=>void,control?:SourceControl) {
   let disposed=false,running=false,queued=false,quotaBlocked=false,lastLoaded=0;
   const refresh=async()=>{
     if(disposed||running||quotaBlocked)return;
@@ -36,9 +39,9 @@ export function subscribeProtectedRecords(request:Record<string,unknown>,next:(r
   };
   // A save/reconnect can invalidate a response already in flight. Collapse a
   // burst to one follow-up; ordinary focus events must not multiply reads.
-  const changed=()=>{if(disposed||quotaBlocked)return;if(running)queued=true;else void refresh();};
+  const changed=(event?:Event)=>{if(disposed||quotaBlocked||!changeAffects(String(request.resource||''),changedAction(event)))return;if(control?.idle()){control.close();return;}if(running)queued=true;else void refresh();};
   // Switching back to the window re-reads at most once every few minutes (tablets switch apps all day).
-  const visible=()=>{if(document.visibilityState==='visible'&&Date.now()-lastLoaded>=FOCUS_REFRESH_MS)void refresh();};
+  const visible=()=>{if(!control?.idle()&&document.visibilityState==='visible'&&Date.now()-lastLoaded>=FOCUS_REFRESH_MS)void refresh();};
   const online=()=>{if(document.visibilityState==='visible')changed();};
   void refresh();window.addEventListener('focus',visible);window.addEventListener('online',online);window.addEventListener('htos-data-changed',changed);
   return()=>{disposed=true;queued=false;window.removeEventListener('focus',visible);window.removeEventListener('online',online);window.removeEventListener('htos-data-changed',changed);};

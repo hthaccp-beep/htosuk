@@ -5,20 +5,21 @@ import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 import {coalescePending} from '../shared/pending-request.ts';
 import {readApiResponse} from '../shared/api-response.ts';
+import {changeAffects,changedAction} from '../shared/change-impact.ts';
 import {isDatabaseQuotaError} from '../shared/database-errors.ts';
 
 const flush=async()=>{for(let i=0;i<40;i++)await Promise.resolve();};
 function fixture() {
- const handlers=new Map<string,Set<()=>void>>(),calls:any[]=[],values:any[]=[],errors:any[]=[];
+ const handlers=new Map<string,Set<(event?:any)=>void>>(),calls:any[]=[],values:any[]=[],errors:any[]=[];
  const account={uid:crypto.randomUUID(),getIdToken:async()=>'synthetic-token'};
  const auth:{currentUser:typeof account|null}={currentUser:account};
  const document={visibilityState:'visible'};
  const window={addEventListener:(name:string,fn:()=>void)=>{if(!handlers.has(name))handlers.set(name,new Set());handlers.get(name)!.add(fn);},removeEventListener:(name:string,fn:()=>void)=>handlers.get(name)?.delete(fn)};
- const modules:any={'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../firebase-config':{auth},'../shared/pending-request':{coalescePending},'../shared/api-response':{readApiResponse},'../shared/database-errors':{isDatabaseQuotaError}};
+ const modules:any={'../shared/change-impact':{changeAffects,changedAction},'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../firebase-config':{auth},'../shared/pending-request':{coalescePending},'../shared/api-response':{readApiResponse},'../shared/database-errors':{isDatabaseQuotaError}};
  const exports:any={};
  const source=readFileSync(new URL('../utils/secureRead.ts',import.meta.url),'utf8');
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(key:string)=>{if(!(key in modules))throw Error('Unexpected module: '+key);return modules[key];},window,document,fetch:(url:string,options:any)=>new Promise((resolve,reject)=>calls.push({url,body:JSON.parse(options.body),resolve,reject}))});
- return {calls,values,errors,auth,document,handlers,emit:(name:string)=>handlers.get(name)?.forEach(fn=>fn()),start:()=>exports.subscribeProtectedRecords({resource:'products',supplierId:'synthetic-supplier'},(value:any)=>values.push(value),(error:any)=>errors.push(error)),reply:(index:number,records:any[],cursor?:string)=>calls[index].resolve(Response.json({records,cursor}))};
+ return {calls,values,errors,auth,document,handlers,emit:(name:string,action?:string)=>handlers.get(name)?.forEach(fn=>fn(action?{detail:{action}}:undefined)),start:(resource='products',control?:any)=>exports.subscribeProtectedRecords({resource,supplierId:'synthetic-supplier'},(value:any)=>values.push(value),(error:any)=>errors.push(error),control),reply:(index:number,records:any[],cursor?:string)=>calls[index].resolve(Response.json({records,cursor}))};
 }
 
 test('save notification during a pending read gets one fresh read, even after a burst of notifications',async()=>{
@@ -64,4 +65,17 @@ test('focus bursts and hidden reconnects do not add reads; signed-out retry cann
  f.document.visibilityState='hidden';f.emit('online');f.emit('focus');await flush();assert.equal(f.calls.length,1);
  f.document.visibilityState='visible';f.emit('focus');await flush();assert.equal(f.calls.length,1,'focus within 5 minutes of a load reuses it');
  f.auth.currentUser=null;f.emit('online');await flush();assert.equal(f.calls.length,1);assert.match(f.errors.at(-1).message,/sign in again/);stop();
+});
+
+test('an invoice upload does not read the staff order list again; an order save does',async()=>{
+ const f=fixture(),stop=f.start('orders');await flush();f.reply(0,[{id:'o'}]);await flush();
+ for(const action of ['invoice-case-upload','invoice-case-command','stock-count-save','product-bulk'])f.emit('htos-data-changed',action);
+ await flush();assert.equal(f.calls.length,1);
+ for(const [i,action] of ['order-save','fulfillment','delivery-check','case-send','something-new'].entries()){f.emit('htos-data-changed',action);await flush();assert.equal(f.calls.length,i+2,action);f.reply(i+1,[]);await flush();}
+ stop();
+});
+test('a list nobody is looking at is dropped on a change instead of being read again',async()=>{
+ const f=fixture();let idle=false,closed=0;const stop=f.start('orders',{idle:()=>idle,close:()=>closed++});await flush();f.reply(0,[]);await flush();
+ idle=true;f.emit('htos-data-changed','invoice-case-upload');assert.equal(closed,0,'a change that cannot touch orders keeps the list for a quick return');
+ f.emit('focus');f.emit('htos-data-changed','order-save');await flush();assert.equal(closed,1);assert.equal(f.calls.length,1);stop();
 });

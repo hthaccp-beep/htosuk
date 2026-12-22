@@ -1,4 +1,4 @@
-import {createSharedListeners} from '../shared/shared-listener.ts';
+import {createSharedListeners,type SourceControl} from '../shared/shared-listener.ts';
 import {firebaseConfig} from '../firebase-config';
 // No persistent business-data cache on shared devices.
 const environment=typeof window!=='undefined'&&typeof BroadcastChannel!=='undefined'&&navigator.locks ? {
@@ -23,7 +23,7 @@ if(typeof window!=='undefined'){
  document.addEventListener('freeze',pause);
  document.addEventListener('resume',resume);
 }
-export function shareFirestore<T>(scope:string,key:string,start:(next:(value:T)=>void,error:(error:any)=>void)=>()=>void,next:(value:T)=>void,error:(error:any)=>void){
+export function shareFirestore<T>(scope:string,key:string,start:(next:(value:T)=>void,error:(error:any)=>void,control:SourceControl)=>()=>void,next:(value:T)=>void,error:(error:any)=>void){
  let stop:((options?:{immediate?:boolean})=>void)|undefined;
  // A frozen or hidden page gives up its sources at once; leaving a screen lets them linger.
  const consumer={pause:()=>{stop?.({immediate:true});stop=undefined;},resume:()=>{if(!stop)stop=subscribe(JSON.stringify([firebaseConfig.projectId,scope,key]),start,next,error);}};

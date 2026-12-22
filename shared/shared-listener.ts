@@ -4,7 +4,9 @@ export interface ListenerEnvironment {
  lock(name:string,signal:AbortSignal,run:()=>Promise<void>):Promise<unknown>;
 }
 type Sink<T>={next:(value:T)=>void;error:(error:any)=>void};
-type Start<T>=(next:Sink<T>['next'],error:Sink<T>['error'])=>()=>void;
+/** idle: no screen here is using this source (it is only kept for a quick return). close: drop it, so the next use reads fresh. */
+export type SourceControl={idle:()=>boolean;close:()=>void};
+type Start<T>=(next:Sink<T>['next'],error:Sink<T>['error'],control:SourceControl)=>()=>void;
 // lingerMs keeps an unused source open for a while, so moving between pages and back
 // reuses the data already in memory instead of reading the whole collection again.
 export type Unsubscribe=(options?:{immediate?:boolean})=>void;
@@ -28,7 +30,7 @@ export function createSharedListeners(environment?:ListenerEnvironment,lingerMs=
     if(message.type==='error'){current.failure=message.error;for(const s of current.sinks)s.error(message.error);}
    };
    const send=(value:any)=>{const message={...value,epoch,sequence:++sequence};receive(message);channel?.postMessage(message);};
-   const startSource=()=>{if(disposed)return;stopSource=start(value=>send({type:'value',value}),err=>send({type:'error',error:{code:err?.code,message:err?.message||'Data could not be loaded.'}}));};
+   const startSource=()=>{if(disposed)return;stopSource=start(value=>send({type:'value',value}),err=>send({type:'error',error:{code:err?.code,message:err?.message||'Data could not be loaded.'}}),{idle:()=>!current.sinks.size,close:()=>{if(current.sinks.size)return;if(current.idle)clearTimeout(current.idle);current.stop();if(entries.get(key)===current)entries.delete(key);}});};
    const fallback=()=>{if(disposed)return;channel?.close();channel=undefined;startSource();};
    current.stop=()=>{disposed=true;abort.abort();stopSource();release();channel?.close();};
    if(environment){

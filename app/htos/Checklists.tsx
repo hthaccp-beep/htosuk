@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {tr} from './i18n';
 import {can,useAppStore} from '../../store';
 import {useSupplierProducts} from '../../hooks/useSupplierProducts';
+import {useSupplierCategories} from '../../hooks/useSupplierCategories';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
 import {OrderChecklist} from './OrderBuilderParts';
 import {Empty,Field,Heading} from './ui';
@@ -14,7 +15,7 @@ export default function Checklists(){
  const branch=branches.find(branch=>branch.id===chosenBranch)||(branches.length===1?branches[0]:undefined);
  const suppliers=store.suppliers.filter(supplier=>isSupplierEligibleForOrder(user,supplier,branch?.id||'',undefined,can(user,'create_orders')));
  const supplier=suppliers.find(supplier=>supplier.id===chosenSupplier);
- const {ready,error}=useSupplierProducts(supplier?.id||'');
+ const {ready:productsReady,error}=useSupplierProducts(supplier?.id||''),categoriesReady=useSupplierCategories(supplier?.id||''),ready=productsReady&&categoriesReady;
  const products=store.products.filter(product=>product.active&&product.supplierId===supplier?.id&&(!product.allowedBranchIds?.length||product.allowedBranchIds.includes(branch?.id||'')));
  const categories=store.categories.filter(category=>category.active&&(!category.supplierId||category.supplierId===supplier?.id));
  return <>
