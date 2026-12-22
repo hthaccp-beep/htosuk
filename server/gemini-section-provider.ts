@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {preparedImageInfo} from '../shared/prepared-image.ts';
-import {schemas,sectionInstruction,validate,SectionError,type Kind} from './invoice-section-provider.ts';
+import {schemas,sectionInstruction,validate,validationCode,SectionError,type Kind} from './invoice-section-provider.ts';
 
 /**
  * 18 Dec 2026: Gemini reader for one prepared invoice section. It uses the SAME instructions, answer layout
@@ -62,11 +62,7 @@ export async function readSectionWithGemini(kind:Kind,bytes:Buffer,sha256:string
  }finally{clearTimeout(timer);}
 }
 
-/** Short code for which check the answer failed, shown in the owner's test so the cause is visible (20 Dec 2026). */
-export function validationCode(message:unknown){
- const m=String(message||'');
- return /row values/i.test(m)?'BAD_ROW':/rows/i.test(m)?'BAD_ROWS':/header/i.test(m)?'BAD_HEADER':/totals/i.test(m)?'BAD_TOTALS':'BAD_SECTION';
-}
+export {validationCode};
 
 const NUMBER_FIELDS={rows:['quantity','orderedQuantity','unitPrice','netAmount','weightQuantity','vatRate'],header:[],totals:['net','vat','gross','netBeforeAdjustment','adjustment']} as const;
 const TEXT_FIELDS={rows:['code','unit','weightUnit','priceUnit','orderReference'],header:['supplier','customerName','branch','branchEvidence','reference','date'],totals:['currency']} as const;
