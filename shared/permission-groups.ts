@@ -17,7 +17,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     { label: 'See prices', description: 'See prices and order totals. Needed for checking invoices.', ids: ['view_prices'] },
     { label: 'See incoming orders', description: 'For a branch that supplies others: see the orders it has received.', ids: ['view_received_orders'] },
     { label: 'See every branch', description: 'See data for all branches, not only their own.', ids: ['view_global_data'] },
-    { label: 'See reports', description: 'Open Insights and reports.', ids: ['view_reports'] },
+    { label: 'See reports', description: 'Open Insights and reports. Also tick See prices.', ids: ['view_reports'] },
   ]},
   { title: 'Deliveries & invoices', hint: 'Checking what arrived and what was billed', ticks: [
     { label: 'Upload invoices & report deliveries', description: 'The staff upload page and delivery checks. Does not open Accounts review.', ids: ['scan_invoices'] },

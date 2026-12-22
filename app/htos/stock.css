@@ -41,3 +41,25 @@
 .sw-add{display:flex;gap:10px;max-width:520px}
 .sw-add input{flex:1;font-size:12px}
 @media(max-width:620px){.sw-pad,.sw-next{padding:16px}.sw-areas{padding:0 16px}.sw-stats{margin:14px 16px}.sw-two{grid-template-columns:1fr}.sw-qty input{width:64px}.sw-deliveries{padding:6px 16px 16px}}
+
+/* 9.106 Stock on phones: sections wrap instead of hiding off the side, and each row is a card. */
+@media screen and (max-width:620px),screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px){
+  .h-tabs.sw-tabs,.h-tabs.sw-areas{display:flex;flex-wrap:wrap;overflow:visible}
+  .h-tabs.sw-tabs button,.h-tabs.sw-areas button{min-height:44px;padding:8px 11px;font-size:15px}
+  .sw-cards{overflow:visible}
+  .sw-cards .h-table,.sw-cards tbody{display:block}
+  .sw-cards thead{display:none}
+  .sw-cards tr{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 16px;border-top:1px solid var(--line)}
+  .sw-cards td{display:block;padding:0;border:0;text-align:left;font-size:15px;white-space:normal}
+  .sw-cards td.number{text-align:left}
+  .sw-cards td:first-child{flex:1 1 100%}
+  .sw-cards td:first-child strong{font-size:16px}
+  .sw-cards td:empty{display:none}
+  .sw-cards td[data-label]:before{content:attr(data-label);display:block;margin-bottom:2px;font-size:13px;font-weight:400;color:var(--muted)}
+  .sw-cards td[data-label="Kept in"]{flex:1 1 100%}
+}
+/* 9.106 finger-sized on touch screens */
+@media(pointer:coarse){
+  .sw-area-list button{min-width:44px;min-height:44px;font-size:20px}
+  .sw-deliveries summary{min-height:44px}
+}

@@ -8,7 +8,7 @@ export function BasketTotal({check,showPrices=true,compact=false}:{check:OrderMi
   // An empty basket shows the minimum as plain information, not a warning (flow study 9.75).
   const empty=check.subtotal===0&&!check.unpricedItems,t=useT();
   return <div className={compact?'h-basket-total compact':'h-basket-total'} aria-label={t('Basket value')}>
-    {!showPrices&&<small>{t('Prices and supplier minimum are checked when the order is saved.')}</small>}
+    {!showPrices&&<small>{t('Prices are hidden for your login. The supplier minimum is still checked when the order is saved.')}</small>}
     {showPrices&&<strong>{t(check.unpricedItems?'Known subtotal':'Basket total')} {money(check.subtotal)} <small>{t('excl. VAT')}</small></strong>}
     {showPrices&&check.unpricedItems>0&&<small>{t('{n} item(s) need prices; not fully included.',{n:check.unpricedItems})}</small>}
     {showPrices&&check.minimum>0&&<small>{t('Supplier minimum {amount} excl. VAT',{amount:money(check.minimum)})} · {t(empty?'add items to reach it':check.needsFollowUp?'Below minimum':'Minimum met')}</small>}

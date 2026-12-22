@@ -8,7 +8,8 @@
 .h-app .h-sidebar nav a.h-ws-switch b{display:block;font-size:13px;font-weight:650;line-height:1.25;background:none;color:#fff;padding:0}
 .h-app.is-nav-expanded .h-sidebar nav a.h-ws-switch>span,.h-app .h-sidebar.open nav a.h-ws-switch>span{display:grid;gap:2px}
 .h-app .h-sidebar nav a.h-ws-switch small{display:flex;align-items:center;gap:4px;font-size:11px;opacity:.85;margin-top:2px;font-weight:500;color:#fff}
-.h-app .h-sidebar nav.ws-kitchen a.active:not(.h-ws-switch),.h-app .h-sidebar nav.ws-menu a.active:not(.h-ws-switch),.h-app .h-sidebar nav.ws-orders a.active:not(.h-ws-switch){box-shadow:inset 3px 0 var(--ws)}
+.h-app .h-sidebar nav.ws-kitchen a.active:not(.h-ws-switch),.h-app .h-sidebar nav.ws-menu a.active:not(.h-ws-switch){box-shadow:inset 3px 0 var(--ws)}
+.h-app .h-sidebar nav.ws-orders a.active:not(.h-ws-switch){box-shadow:none}
 @media(min-width:1101px){
   .h-app:not(.is-nav-expanded) .h-sidebar nav a.h-ws-switch>span small{display:none}
   .h-app:not(.is-nav-expanded) .h-sidebar nav a.h-ws-switch>span b{font-size:12px;font-weight:500}

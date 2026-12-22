@@ -229,3 +229,60 @@
 .h-still-todo.tried>svg{color:#b3261e}
 .h-still-todo.tried small{border-top-color:#f3cdc9}
 .h-dialog-foot>.h-still-todo{flex:1 1 100%;order:-2;margin:0 0 4px}
+
+/* 9.106 Review order: the "Before you continue" lines are buttons that jump to their box, in a short row. */
+.h-still-todo.can-pick{padding:6px 12px;align-items:center}
+.h-still-todo.can-pick>div{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:1;min-width:0}
+.h-still-todo.can-pick strong{font-size:13px}
+.h-still-todo.can-pick ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.h-still-todo.can-pick li{margin:0}
+.h-still-todo.can-pick li button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 11px;border:1px solid currentColor;border-radius:8px;background:#fff;color:inherit;font:inherit;font-size:13px;font-weight:600;line-height:1.25;text-align:left;cursor:pointer}
+.h-still-todo.can-pick li button svg{flex:none}
+.h-still-todo.can-pick small{margin:0 0 0 auto;padding:0;border:0}
+@media(pointer:coarse){.h-still-todo.can-pick li button{min-height:44px}}
+@media(max-width:620px){
+  .h-still-todo.can-pick{padding:8px 10px}
+  .h-still-todo.can-pick>svg{display:none}
+  .h-still-todo.can-pick ul{order:3;flex:1 1 100%;flex-wrap:nowrap}
+  .h-still-todo.can-pick li{flex:1 1 0;min-width:0;display:flex}
+  .h-still-todo.can-pick li button{width:100%;justify-content:space-between;padding:5px 9px}
+}
+
+/* 9.106 Overview on phones: this page opens on a computer or iPad only, so it is a note, not a link. */
+.h-app .h-radar-note{display:flex;align-items:center;gap:12px;margin:0;padding:14px 0;font-size:12px;border-bottom:1px solid var(--line)}
+.h-app .h-radar-note>span{flex:1}
+.h-app .h-radar-note small{display:block;color:var(--muted)}
+
+/* 9.106 Order history from 621px up to the desktop layout, and on touch tablets: each order keeps its columns,
+   with its buttons (now with names) on their own row, so nothing runs off the right edge. */
+@media screen and (min-width:621px) and (max-width:1100px),screen and (min-width:621px) and (pointer:coarse){
+  .h-app .h-order-list-table.outgoing{display:block;min-width:0}
+  .h-app .h-order-list-table.outgoing thead,.h-app .h-order-list-table.outgoing tbody{display:block}
+  .h-app .h-order-list-table.outgoing tr{display:grid;grid-template-columns:1fr .9fr 1.3fr 1.3fr 1.6fr}
+  .h-app .h-order-list-table.outgoing th,.h-app .h-order-list-table.outgoing td{width:auto!important;min-width:0}
+  .h-app .h-order-list-table.outgoing th{white-space:normal}
+  .h-app .h-order-list-table.outgoing th:last-child{display:none}
+  .h-app .h-order-list-table.outgoing td:last-child{grid-column:1/-1;border-top:0;padding-top:0;padding-bottom:10px}
+  .h-app .h-order-list-table.outgoing td:not(:last-child){border-bottom:0}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions{gap:6px}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-history-actions .h-button{width:auto;height:auto;min-height:36px;padding:6px 10px;font-size:12px;border:1px solid var(--line)}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-button .h-history-action-label{display:inline}
+  /* Invoice inbox: wrap the words instead of pushing Review off the edge. */
+  .h-app .ic-inbox-table .h-table th,.h-app .ic-inbox-table .h-table td{white-space:normal;padding-inline:10px}
+  .h-app .ic-inbox-table .h-tag{white-space:normal}
+  .h-app .ic-inbox-table .h-table td:last-child .h-button{white-space:nowrap}
+}
+/* 9.106 Touch tablets: finger-sized controls in HTOS Orders and Settings (HACCP unchanged). */
+@media screen and (min-width:621px) and (pointer:coarse){
+  .h-app .h-order-catalogue .h-quantity:not(.h-head-q){min-height:62px}
+  .h-app .h-order-catalogue .h-quantity input{height:44px;min-height:44px}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-history-actions .h-button,
+  .h-app .h-order-list-table .h-order-list-status .h-button,.h-app .h-order-list-table .h-order-list-status .h-email-retry-btn{min-height:44px}
+  .h-app .h-order-list-table.outgoing .h-order-list-status .h-button{padding-inline:12px}
+  .h-app .h-order-list .h-toolbar input,.h-app .h-order-list .h-toolbar select,.h-app .h-order-list-heading select{min-height:44px}
+  .h-app .h-incoming-card-actions .h-button{min-height:44px}
+  .h-app .h-custom-card input,.h-app .h-custom-card textarea{min-height:44px}
+  .h-app .h-settings-page button:not([role=switch]):not(.h-column-resize),.h-app .h-settings-page a.h-button,.h-app .h-settings-page summary,
+  .h-app .h-settings-page .h-editor-toolbar select,.h-app .h-settings-page select,.h-app .h-settings-page input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]){min-height:44px}
+  .h-app .h-settings-page button:not([role=switch]):not(.h-column-resize){min-width:44px}
+}

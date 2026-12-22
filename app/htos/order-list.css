@@ -29,8 +29,6 @@
 .h-line-full{display:inline-flex;gap:5px;align-items:center;color:#26765b;font-weight:600}
 .h-shortage-summary{background:#fff8e9;border-color:#ead8ad}
 .h-process-body textarea{min-height:60px;font-size:12px}
-.h-process-scroll-hint{display:none}
-@media(max-width:760px){.h-process-scroll-hint{display:block;font-size:11px;color:var(--muted);margin:10px 0 0}}
 .h-process-order>.h-dialog-inner>.h-dialog-foot{flex:none;margin:0;padding:12px 22px;background:#fafbf8;border-top:1px solid var(--line)}
 @media(max-width:620px){.h-incoming-cards{padding:0 10px 10px}.h-incoming-card{padding:14px}.h-incoming-card-head h2{font-size:15px}.h-incoming-card-actions{align-items:stretch;flex-direction:column}.h-incoming-primary{justify-content:space-between;flex-wrap:wrap}.h-incoming-card-actions .h-button{min-height:40px}.h-process-meta{grid-template-columns:1fr 1fr}.h-process-body{padding:14px}.h-process-order>.h-dialog-inner{max-height:calc(100dvh - 18px)}.h-process-order>.h-dialog-inner>header{padding:14px}.h-process-order>.h-dialog-inner>.h-dialog-foot{padding:12px 14px}.h-process-lines input,.h-process-lines select{min-height:40px}}
 .h-order-list-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
@@ -126,3 +124,21 @@
 .h-history-invoice-status small{font-size:11px;color:var(--muted)}
 .h-history-pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:16px 20px;color:var(--muted);font-size:14px}
 .h-history-more{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:0 20px 16px}
+
+/* 9.106 Process order on phones: one card per item, so the send quantities are always on screen. */
+@media(max-width:780px){
+  .h-process-body .h-table-wrap{max-height:none;overflow:visible}
+  .h-process-lines{min-width:0;display:block}
+  .h-process-lines thead{display:none}
+  .h-process-lines tbody{display:block}
+  .h-process-lines tr{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;padding:12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px}
+  .h-app .h-process-lines tbody tr.h-short-line,.h-app .h-process-lines tbody tr.h-short-line:hover{background:#fff8e9;border-color:#ead8ad}
+  .h-process-lines td{display:block;padding:4px 0;border:0;background:none;width:auto}
+  .h-process-lines td:first-child,.h-process-lines td:last-child{grid-column:1/-1}
+  .h-process-lines td:first-child strong{font-size:16px}
+  .h-process-lines td:not(:first-child):not(:last-child){text-align:left;font-size:16px}
+  .h-process-lines td small{display:inline;margin-left:5px;font-size:13px}
+  .h-process-lines td:first-child small{display:block;margin-left:0}
+  .h-process-lines td[data-label]:before{content:attr(data-label);display:block;margin-bottom:3px;font-size:13px;color:var(--muted)}
+}
+@media(pointer:coarse){.h-process-lines input,.h-process-lines select{min-height:44px}}

@@ -64,8 +64,8 @@ export function OfflineOrdersPanel({online}:{online:boolean}){
  },[online,pending,user,refresh]);
  if(!user||!pending.length)return null;
  const current=pending.find(p=>p.order.id===open);
- return <section className="h-notice h-offline-orders" aria-label={tr('Offline orders on this phone')}>
-  <strong>{pending.length} order{pending.length===1?'':'s'} confirmed offline on this phone</strong>
+ return <section className="h-notice h-offline-orders" aria-label={tr('Offline orders on this device')}>
+  <strong>{pending.length} order{pending.length===1?'':'s'} confirmed offline on this device</strong>
   <ul>{pending.map(p=><li key={p.order.id}><span>{p.order.supplierNameSnapshot} · {p.order.branchNameSnapshot} · ref {orderReference(p.order.id)}</span> <Tag tone={p.dispatch?'green':'amber'}>{dispatchSummary(p)}</Tag>{p.error&&<small className="h-error-text"> {p.error}</small>} <Button variant="secondary" onClick={()=>setOpen(p.order.id)}>{online&&!p.dispatch?tr('Choose how to send'):'Open'}</Button></li>)}</ul>
   {current&&<PendingOrderDialog pending={current} online={online} onClose={()=>setOpen(null)}/>}
  </section>;
@@ -81,7 +81,7 @@ function PendingOrderDialog({pending,online,onClose}:{pending:PendingOrder;onlin
   removePending(localStorage,user.id,pending.order.id);done();
   navigate('/new-order?draft='+pending.order.id);
  },tr('Saved as a draft. Review and send it now.'));
- const discard=()=>action.run(async()=>{removePending(localStorage,user.id,pending.order.id);done();},tr('Removed from this phone.'));
+ const discard=()=>action.run(async()=>{removePending(localStorage,user.id,pending.order.id);done();},tr('Removed from this device.'));
  return <Modal title={`Offline order · ${pending.order.supplierNameSnapshot}`} onClose={onClose} wide>
   <p><strong>{dispatchSummary(pending)}</strong>. Confirmed {time(pending.queuedAt)} for delivery {withDeliverySlot(day(pending.order.deliveryDate||''),pending.order.deliverySlot)}.</p>
   {duplicates.length>0&&<div className="h-notice error">{tr(duplicates.length===1?'Possible duplicate: the order book already has 1 placed order for this supplier, branch and delivery day. Check before sending.':'Possible duplicate: the order book already has {n} placed orders for this supplier, branch and delivery day. Check before sending.',{n:duplicates.length})}</div>}
@@ -91,6 +91,6 @@ function PendingOrderDialog({pending,online,onClose}:{pending:PendingOrder;onlin
   {!pending.dispatch&&<SendAnotherWay pending={pending} onMarked={done}/>}
   {pending.dispatch&&!online&&<p className="h-muted">{tr('This will be saved to the order book by itself when the internet is back.')}</p>}
   {action.feedback}
-  <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>{tr('Close')}</Button>{confirmRemove?<Button busy={action.busy} onClick={discard}>{tr('Yes, remove it (it will not be recorded)')}</Button>:<Button variant="secondary" onClick={()=>setConfirmRemove(true)}>{tr('Remove from this phone')}</Button>}</div>
+  <div className="h-dialog-foot"><Button variant="secondary" onClick={onClose}>{tr('Close')}</Button>{confirmRemove?<Button busy={action.busy} onClick={discard}>{tr('Yes, remove it (it will not be recorded)')}</Button>:<Button variant="secondary" onClick={()=>setConfirmRemove(true)}>{tr('Remove from this device')}</Button>}</div>
  </Modal>;
 }
