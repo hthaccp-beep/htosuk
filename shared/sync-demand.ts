@@ -15,7 +15,8 @@ export function syncDemand(location:string){
   products:all,
   // The Overview lives at /overview. The home page (/) is only the workspace picker and needs none of this.
   productExists:overview,
-  categories:all||catalogue||approvals||['/new-order','/checklists'].includes(path),
+  // Place order and Order checklist read the chosen supplier's categories only (useSupplierCategories, 22 Dec 2026).
+  categories:all||catalogue||approvals,
   email:all||settings&&['email','services'].includes(tab),
   priceSettings:all||approvals||settings&&tab==='prices'||path==='/checks'||path==='/orders',
   priceNotices:all||approvals||overview,

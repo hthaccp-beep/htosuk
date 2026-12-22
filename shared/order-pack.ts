@@ -23,7 +23,10 @@ export function buildOrderPack(state:{currentUser:User|null;branches:Branch[];su
  const fresh=state.products.filter(p=>p.active!==false).map(slim);
  const freshSuppliers=new Set(fresh.map(p=>p.supplierId));
  const kept=previous?.uid===user.id?previous.products.filter(p=>!freshSuppliers.has(p.supplierId)):[];
- return {version:1,savedAt:now.toISOString(),uid:user.id,profile:user,branches:state.branches.map(slim),suppliers:state.suppliers.map(slim),categories:state.categories,products:[...fresh,...kept],...(state.rolePermissions?{rolePermissions:state.rolePermissions}:{})};
+ // Categories load per supplier too: keep the names of suppliers not opened this time, for ordering with no internet.
+ const categoryIds=new Set(state.categories.map(c=>c.id)),categorySuppliers=new Set(state.categories.map(c=>c.supplierId).filter(Boolean));
+ const keptCategories=previous?.uid===user.id?previous.categories.filter(c=>!categoryIds.has(c.id)&&!(c.supplierId&&categorySuppliers.has(c.supplierId))):[];
+ return {version:1,savedAt:now.toISOString(),uid:user.id,profile:user,branches:state.branches.map(slim),suppliers:state.suppliers.map(slim),categories:[...state.categories,...keptCategories],products:[...fresh,...kept],...(state.rolePermissions?{rolePermissions:state.rolePermissions}:{})};
 }
 
 export function saveOrderPack(store:KeyValueStore,pack:OrderPack){

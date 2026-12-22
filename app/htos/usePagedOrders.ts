@@ -2,6 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {collection,doc,getDocs,limit,onSnapshot,orderBy,query,startAfter,where,type QueryConstraint} from 'firebase/firestore';
 import {db} from '../../firebase-config';
 import {countedSnapshot,tally} from '../../shared/read-tally';
+import {changeAffects,changedAction} from '../../shared/change-impact';
 import {reportDatabaseError} from '../../hooks/databaseStatus';
 import type {OrderRecord} from '../../types';
 
@@ -76,7 +77,8 @@ export function usePagedOrders(enabled:boolean,filters:PagedFilters){
  // older orders already on screen once more, in one query, so they show the change.
  useEffect(()=>{
   if(!enabled)return;
-  const refresh=()=>{
+  const refresh=(event?:Event)=>{
+   if(!changeAffects('orders',changedAction(event)))return;
    const list=[...olderRef.current.values()];if(!list.length)return;
    const newest=list.reduce((max,o)=>o.createdAt>max?o.createdAt:max,list[0].createdAt),oldest=list.reduce((min,o)=>o.createdAt<min?o.createdAt:min,list[0].createdAt),run=generation.current;
    getDocs(query(collection(db,'orders'),...constraints(),where('createdAt','>=',oldest),where('createdAt','<=',newest),orderBy('createdAt','desc'))).then(snap=>{

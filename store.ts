@@ -1,3 +1,4 @@
+import {announceChange} from './shared/change-impact.ts';
 import { clearOrderPack } from './shared/order-pack';
 import {canApproveInvoiceCredits,canReviewInvoices} from './shared/invoice-case';
 import {moduleDecision} from './shared/workspace-access.ts';
@@ -484,7 +485,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     const token=await auth?.currentUser?.getIdToken();
     if(!token)throw new Error('Please sign in again.');
     const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'create',order,...(offline?{offline}:{})})});
-    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Order could not be saved.');
+    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Order could not be saved.');announceChange('order-save');
     set(state=>{
       const _liveOrders=[result.order,...state._liveOrders.filter(o=>o.id!==order.id)];
       return {_liveOrders,orders:mergeOrders(_liveOrders,state._incomingOrders,state._archivedOrders)};
@@ -497,7 +498,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       const token=await auth?.currentUser?.getIdToken();
       if(!token)throw new Error('Please sign in again.');
       const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'order-save',mode:'edit',expectedRevision:(existing as any)._entryRevision||0,order:{...existing,...updates}})});
-      const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Draft could not be saved.');
+      const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Draft could not be saved.');announceChange('order-save');
       set(state=>{
         const replace=(list:OrderRecord[])=>list.map(o=>o.id===orderId?result.order:o);
         const _liveOrders=state._liveOrders.some(o=>o.id===orderId)?replace(state._liveOrders):[result.order,...state._liveOrders];
@@ -517,7 +518,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     if(!token)throw new Error('Please sign in again.');
     const order=get().orders.find(o=>o.id===orderId);
     const response=await fetch('/api/admin/workspace',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'fulfillment',orderId,expectedProcessedAt:order?.processedAt||'',updates})});
-    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Dispatch could not be saved.');
+    const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'Dispatch could not be saved.');announceChange('fulfillment');
     if(result.order){
       set(state=>{
         const replace=(list:OrderRecord[])=>list.map(o=>o.id===orderId?result.order:o);

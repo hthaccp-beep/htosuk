@@ -17,7 +17,7 @@ function syncHarness(){
  state.setProducts=(products:any[])=>state.products=products;
  const requests:any={requests:{}},status={quotaMessage:''};const useAppStore:any=(select:any)=>select(state);useAppStore.getState=()=>state;
  const react={useMemo:(fn:any)=>fn(),useEffect:(run:any,deps:any[])=>{const i=index++;const prev=effects[i];if(!prev||deps.some((v,j)=>v!==prev.deps[j]))pending.push(()=>{prev?.stop?.();effects[i]={deps,stop:run()};});}};
- const modules:any={'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../utils/secureRead':{subscribeProtectedRecords:()=>{throw Error('Unexpected restricted read in priced fixture');}},react,'../firebase-config':{db:{}},'../store':{useAppStore,can:(user:any,permission:string)=>checkUserActionPermission(user,permission,state.rolePermissions)},'../shared/sync-demand':{syncDemand},'./databaseStatus':{reportDatabaseError:()=>{},useDatabaseStatus:(select:any)=>select(status)},'./syncRequests':{useSyncRequests:(select:any)=>select(requests)},'./sharedFirestore':{shareFirestore:(_:any,key:any,start:any,next:any,error:any)=>start(next,error)},'../shared/database-errors':{isDatabaseQuotaError},'../constants':{LIVE_SYNC_DAYS:45},'../utils/orderLifecycle':{shouldRetainInLiveSync:()=>true},'../logger':{addLog:()=>{}},'../shared/order-scope.ts':scope,
+ const modules:any={'../shared/read-tally':{countedSnapshot:(_:any,h:any)=>h,tally:()=>{}},'../utils/secureRead':{subscribeProtectedRecords:()=>{throw Error('Unexpected restricted read in priced fixture');}},react,'../firebase-config':{db:{}},'../store':{useAppStore,can:(user:any,permission:string)=>checkUserActionPermission(user,permission,state.rolePermissions)},'../shared/sync-demand':{syncDemand},'./databaseStatus':{reportDatabaseError:()=>{},useDatabaseStatus:(select:any)=>select(status)},'./syncRequests':{useSyncRequests:(select:any)=>select(requests)},'./sharedFirestore':{shareFirestore:(_:any,key:any,start:any,next:any,error:any)=>start(next,error)},'../shared/database-errors':{isDatabaseQuotaError},'../constants':{LIVE_SYNC_DAYS:45,OPEN_ORDER_DAYS:90},'../utils/orderLifecycle':{inWorkingWindow:()=>true,shouldRetainInLiveSync:()=>true},'../logger':{addLog:()=>{}},'../shared/order-scope.ts':scope,
  'firebase/firestore':{collection:(_:any,name:string)=>({name}),doc:(_:any,...parts:string[])=>({name:parts.join('/')}),query:(ref:any,...constraints:any[])=>({...ref,constraints}),where:(field:string,op:string,value:any)=>({field,op,value}),limit:(count:number)=>({limit:count}),onSnapshot:(ref:any,next:any)=>{const record={ref:ref.name,constraints:ref.constraints||[],next,stopped:false};records.push(record);return()=>{record.stopped=true;};}},
  '../utils/orderQueries.ts':{subscribeOrderPartitions:(_:any,partitions:any[])=>{const group=partitions.map(p=>({ref:'partition',partition:p,stopped:false}));records.push(...group);return()=>group.forEach(r=>r.stopped=true);}}};
  modules['../shared/product-snapshot']={mergeProductSnapshot};
@@ -28,7 +28,7 @@ function syncHarness(){
 }
 const user={id:'u',active:true,role:'STAFF',branchId:'b',allSuppliers:true};
 test('blank order form avoids products, order history and unrelated settings',()=>{
- const h=syncHarness();h.render(user,'/new-order');assert.deepEqual(h.active().map(r=>r.ref).sort(),['branches','categories','settings/role_permissions','suppliers']);h.stop();assert.ok(h.records.every(r=>r.stopped));
+ const h=syncHarness();h.render(user,'/new-order');assert.deepEqual(h.active().map(r=>r.ref).sort(),['branches','settings/role_permissions','suppliers']);h.stop();assert.ok(h.records.every(r=>r.stopped));
 });
 test('supplier selection loads only its products and changing supplier releases the old query',()=>{
  const h=syncHarness();h.render(user,'/new-order');h.requests.requests={composer:{supplierId:'s1',sourceOrderId:''}};h.render(user,'/new-order');
@@ -108,10 +108,8 @@ test('opening product editing, suppliers and backup never subscribes to every pr
  for(const path of ['/settings?tab=products','/settings?tab=products&view=bulk','/settings?tab=suppliers','/settings?tab=system']){const h=syncHarness();h.render({...user,role:'CREATOR'},path);assert.equal(h.active().some(r=>['products','new_item_notices','price_history'].includes(r.ref)),false,path);h.stop();}
 });
 
-test('standalone checklists request categories without broad product or order reads',()=>{
- const demand=syncDemand('/checklists');
- assert.equal(demand.categories,true);
- for(const field of ['products','productExists','orders','users','priceHistory','priceNotices'] as const)assert.equal(demand[field],false,field);
+test('Place order and checklists load no list of every category, product or order',()=>{
+ for(const path of ['/checklists','/new-order']){const demand=syncDemand(path);for(const field of ['categories','products','productExists','orders','users','priceHistory','priceNotices'] as const)assert.equal(demand[field],false,path+' '+field);}
 });
 test('price approvals read the last 90 days of price history, not the whole history',()=>{
  const h=syncHarness();h.render({...user,role:'CREATOR'},'/catalogue-prices');const history=h.active().find(r=>r.ref==='price_history');
@@ -126,4 +124,9 @@ test('owner Order history, Accounts checks and Insights do not keep the 45-day o
  const legacy=syncHarness();legacy.render(owner,'/checks',false);assert.ok(orderRefs(legacy).length>0);legacy.stop();
  // Branch users keep their small live branch list on Order history.
  const branch=syncHarness();branch.render(user,'/orders');assert.ok(orderRefs(branch).length>0);branch.stop();
+});
+test('the whole-group list reads the last 90 days once, with no second waiting list',()=>{
+ const h=syncHarness();h.render({...user,role:'CREATOR',allBranches:true},'/checks',false);
+ const lists=h.active().filter(r=>r.ref==='orders');assert.equal(lists.length,1);assert.equal(lists[0].constraints[0].field,'createdAt');
+ const days=(Date.now()-Date.parse(lists[0].constraints[0].value))/86400000;assert.ok(days>=90&&days<91);h.stop();
 });

@@ -1,3 +1,4 @@
+import {changeAffects,changedAction} from '../../shared/change-impact';
 import {countedSnapshot} from '../../shared/read-tally';
 import {usePhoneLayout} from './usePhoneLayout';
 import {HtosRouter} from './HtosRouter';
@@ -183,8 +184,9 @@ function useOverviewData(enabled:boolean){
     const load=()=>{last=Date.now();api('/api/admin/workspace',{action:'overview-dashboard'}).then(d=>{if(live){setData(d as OverviewData);setError('');}}).catch(e=>{if(live)setError(e instanceof Error?e.message:String(e));});};
     // Again after your own saves, and on return to the window at most every 5 minutes. No polling.
     const focus=()=>{if(document.visibilityState==='visible'&&Date.now()-last>=5*60*1000)load();};
-    load();window.addEventListener('htos-data-changed',load);window.addEventListener('focus',focus);
-    return()=>{live=false;window.removeEventListener('htos-data-changed',load);window.removeEventListener('focus',focus);};
+    const changed=(event:Event)=>{if(changeAffects('orders',changedAction(event)))load();};
+    load();window.addEventListener('htos-data-changed',changed);window.addEventListener('focus',focus);
+    return()=>{live=false;window.removeEventListener('htos-data-changed',changed);window.removeEventListener('focus',focus);};
   },[enabled]);
   return {data,error};
 }

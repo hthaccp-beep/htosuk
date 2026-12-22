@@ -48,6 +48,11 @@ export function isTerminalOrder(order: Partial<OrderRecord>): boolean {
   return !isOpenOrActionable(order);
 }
 
+/** The lists show orders made since the cutoff, plus older ones still waiting to be received. */
+export function inWorkingWindow(order: Partial<OrderRecord>, cutoffDateIso: string): boolean {
+  return (order.createdAt || '') >= cutoffDateIso || order.receivedStatus === 'NEW';
+}
+
 /**
  * Determines whether an order should be retained in the active live view.
  * All open/actionable orders are retained regardless of how old they are.

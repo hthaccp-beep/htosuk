@@ -21,8 +21,11 @@ export function createSummaryCache(now = () => Date.now()) {
 export type SummaryCache = ReturnType<typeof createSummaryCache>;
 export const invoiceSummaryCache = createSummaryCache();
 const INVOICE_ACTION = /^(invoice-|case-)/;
+const ONE_CASE_ACTION = /^invoice-case-(upload|command|reading-(retry|recover))$/;
 if (typeof window !== 'undefined') window.addEventListener('htos-data-changed', event => {
- const action = (event as CustomEvent<{action?: string}>).detail?.action;
+ const {action, caseId} = (event as CustomEvent<{action?: string; caseId?: unknown}>).detail || {};
+ // An invoice save names its order: forget that status only (22 Dec 2026: every status was read again after each one).
+ if (ONE_CASE_ACTION.test(action || '') && typeof caseId === 'string' && caseId) { invoiceSummaryCache.forget([caseId]); return; }
  // A save we cannot name could have touched an invoice, so forget everything; HACCP and menu saves keep the statuses.
  if (!action || INVOICE_ACTION.test(action)) invoiceSummaryCache.forget();
 });
