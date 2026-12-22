@@ -285,8 +285,8 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
      {caseId:'trial-2',model:'gemini-3.5-flash-lite',supplier:'T&S Enterprise',branch:'HT2',reference:'',costPence:2.9,seconds:11,failed:true,reason:'1 of 5 parts failed',code:'429 RESOURCE_EXHAUSTED'}];
     if(action==='invoice-case-ai-trial-run')return {result:results[0],spentPence:63,capPence:500,hint:null};
     return {invoices:[{caseId:'trial-1',supplier:'Tazaki Foods',branch:'HT4',date:'2026-12-12',reference:'TZ-88120',checked:true,openaiRead:true},{caseId:'trial-3',supplier:'JFC',branch:'HT1',date:'2026-12-15',reference:'JF-55120',checked:true,openaiRead:true},{caseId:'trial-2',supplier:'T&S Enterprise',branch:'HT2',date:'2026-12-16',reference:'',checked:false,openaiRead:false}],
-     results,summary:[{model:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)',tested:2,failed:1,againstChecked:1,geminiPercent:100,openaiPercent:86,avgCostPence:3.2,avgSeconds:13}],
-     models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)'},{id:'gemini-3.8-flash',label:'Gemini 3.8 Flash (stronger)'}],spentPence:63,capPence:500,keyReady:true};
+     results,summary:[{model:'gpt-6-luna',label:'OpenAI GPT-6 Luna (cheapest)',tested:1,failed:0,againstChecked:1,geminiPercent:86,openaiPercent:86,avgCostPence:0.9,avgSeconds:9},{model:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)',tested:2,failed:1,againstChecked:1,geminiPercent:100,openaiPercent:86,avgCostPence:3.2,avgSeconds:13}],
+     models:[{id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite (cheaper)',ready:true},{id:'gemini-3.8-flash',label:'Gemini 3.8 Flash (stronger)',ready:true},{id:'gpt-6-luna',label:'OpenAI GPT-6 Luna (cheapest)',ready:true}],spentPence:63,capPence:500,keyReady:true};
    }
    if(action==='invoice-case-ai-allowance'||action==='invoice-case-ai-allowance-save'){
     if(action==='invoice-case-ai-allowance-save')previewAllowanceLimit=Number(body.monthlyLimitPence);
