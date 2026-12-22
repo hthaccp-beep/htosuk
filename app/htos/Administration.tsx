@@ -55,11 +55,11 @@ export function Administration(){
  const groups=[...new Set(allowed.map(s=>s.group))];
  const components:Record<string,React.ReactNode>={users:<Users/>,roles:<Roles/>,branches:<Branches/>,departments:<Departments/>,suppliers:<Suppliers/>,categories:<Categories/>,products:<ProductsSection/>,approvals:<Approvals/>,accounts:<Accounts/>,email:<EmailSettings/>,square:<SquareSettings/>,audit:<AuditHistory/>,system:<BackupSettings/>};
  const focusedEditor=false; // Products, Bulk edit and Categories are one screen now, so the Settings heading stays put.
- return <>{!focusedEditor&&<><Heading eyebrow="WORKSPACE SETTINGS" title="Settings">Manage users, branches, suppliers and your catalogue.</Heading>
+ return <div className="h-settings-page">{!focusedEditor&&<><Heading eyebrow="WORKSPACE SETTINGS" title="Settings">Manage users, branches, suppliers and your catalogue.</Heading>
  <nav className="h-settings-groups" aria-label="Settings groups">{groups.map(group=><button key={group} aria-current={current?.group===group?'page':undefined} className={current?.group===group?'active':''} onClick={()=>setParams({tab:allowed.find(s=>s.group===group)!.id})}>{group}</button>)}</nav>
  <nav className="h-tabs" aria-label="Administration sections">{allowed.filter(s=>s.group===current?.group).map(s=><button key={s.id} aria-current={s.id===tab?'page':undefined} className={s.id===tab?'active':''} onClick={()=>setParams({tab:s.id})}>{s.label}</button>)}</nav></>}
  {current?<Suspense fallback={<p role="status">Loading {current.label.toLowerCase()}…</p>}><div className={['email','system','import','products','approvals','square','accounts','departments'].includes(current.id)?'':'h-admin'} key={current.id}>{components[current.id]}</div></Suspense>:<Empty title="Choose an available settings group"/>}
- <div className="h-admin"><ToastContainer/></div></>;
+ <div className="h-admin"><ToastContainer/></div></div>;
 }
 function EmailSettings(){
  const [,setParams]=useSearchParams();

@@ -85,11 +85,12 @@ const sentence=(text:string)=>text.charAt(0).toLocaleUpperCase()+text.slice(1);
  * Shows what is still needed before a button can be used (owner, 13 Dec 2026: one clear amber box,
  * "Before you continue, please:" with a list, and the "* Required field" key inside the box).
  * tried: the person already pressed the button, so the box turns red.
+ * onPick: each line becomes a button that takes the person to that box (short, one-row layout).
  */
-export function StillToDo({items,required,tried}:{items:Array<string|false|undefined|null>;required?:boolean;tried?:boolean}){
+export function StillToDo({items,required,tried,onPick}:{items:Array<string|false|undefined|null>;required?:boolean;tried?:boolean;onPick?:(item:string)=>void}){
   const m=items.filter(Boolean) as string[];
   if(!m.length)return null;
-  return <div className={`h-still-todo${tried?' tried':''}`} role={tried?'alert':'status'}><TriangleAlert size={18} aria-hidden="true"/><div><strong>{tr('Before you continue, please:')}</strong><ul>{m.map(x=><li key={x}>{sentence(tr(x))}</li>)}</ul>{required&&<small><b className="h-required-star" aria-hidden="true">*</b> {tr('Required field')}</small>}</div></div>;
+  return <div className={`h-still-todo${tried?' tried':''}${onPick?' can-pick':''}`} role={tried?'alert':'status'}><TriangleAlert size={18} aria-hidden="true"/><div><strong>{tr('Before you continue, please:')}</strong><ul>{m.map(x=><li key={x}>{onPick?<button type="button" onClick={()=>onPick(x)}>{sentence(tr(x))} <ArrowRight size={14} aria-hidden="true"/></button>:sentence(tr(x))}</li>)}</ul>{required&&<small><b className="h-required-star" aria-hidden="true">*</b> {tr('Required field')}</small>}</div></div>;
 }
 /** "write a reason (4 more characters)" while text is shorter than min, else false. */
 export const needChars=(text:string,what:string,min=10)=>{const n=min-text.trim().length;return n>0&&`write ${what} (${n} more character${n===1?'':'s'})`;};

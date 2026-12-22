@@ -18,6 +18,7 @@ export interface ViewerDocument {url:string;name:string;mime:string;alt:string}
  */
 export function InvoiceViewer({doc,onClose,choices}:{doc:ViewerDocument;onClose:()=>void;choices?:React.ReactNode}){
  const [zoom,setZoom]=useState(1),[turn,setTurn]=useState(0);
+ const touch=typeof window!=='undefined'&&!!window.matchMedia?.('(pointer:coarse)').matches;
  const area=useRef<HTMLDivElement>(null),closeButton=useRef<HTMLButtonElement>(null),drag=useRef<{x:number;y:number;left:number;top:number}|null>(null);
  const pdf=doc.mime==='application/pdf';
  const zoomBy=useCallback((direction:1|-1)=>setZoom(z=>nextZoom(z,direction)),[]);
@@ -71,7 +72,7 @@ export function InvoiceViewer({doc,onClose,choices}:{doc:ViewerDocument;onClose:
      <img src={doc.url} alt={doc.alt} draggable={false} referrerPolicy="no-referrer" style={{transform:turn?`rotate(${turn}deg)`:undefined,...(sideways?{margin:'12% 0'}:{})}}/>
     </div>
    </div>}
-  {!pdf&&<p className="ic-viewer-hint">Scroll or press + / − to zoom. Drag to move. Double-click to zoom in or back to fit.</p>}
+  {!pdf&&<p className="ic-viewer-hint">{touch?'Tap + or − to zoom. Drag with one finger to move. Tap the % to fit the width again.':'Scroll or press + / − to zoom. Drag to move. Double-click to zoom in or back to fit.'}</p>}
  </div>,document.body);
 }
 

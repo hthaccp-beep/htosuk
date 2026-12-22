@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {useCheckWorkflow} from './CheckWorkflow';
 import {Button} from './ui';
+import {usePhoneLayout} from './usePhoneLayout';
 import {InvoiceAiTrial} from './InvoiceAiTrial';
 
 type Allowance={configured:false;canEdit?:boolean}|{configured:true;month:string;limitPence:number;usedPence:number;leftPence:number;canEdit:boolean};
@@ -16,7 +17,7 @@ export function nextAllowanceStart(month:string){
  * Check invoices and in Settings > Accounts). Accounts see used / left; only the owner changes the limit.
  */
 export function InvoiceAiAllowance({settingsPage=false}:{settingsPage?:boolean}){
- const request=useCheckWorkflow();
+ const request=useCheckWorkflow(),phone=usePhoneLayout();
  const [state,setState]=useState<Allowance|null>(null),[open,setOpen]=useState(false),[input,setInput]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  useEffect(()=>{let active=true;request({action:'invoice-case-ai-allowance'}).then(r=>{if(active)setState(r);}).catch(()=>{if(active)setState(null);});return()=>{active=false;};},[request]);
  if(!state)return null;
@@ -28,7 +29,7 @@ export function InvoiceAiAllowance({settingsPage=false}:{settingsPage?:boolean})
    AI reading this month: <strong>{pounds(state.usedPence)}</strong> used of {pounds(state.limitPence)} (<strong>{pounds(state.leftPence)} left</strong>). It starts again on {nextAllowanceStart(state.month)}.
    {low&&<> {state.leftPence<=0?'Used up: the AI stops reading new invoices until then.':'Nearly used up.'}{!state.canEdit&&' Ask the owner to raise it.'}</>}
    {state.canEdit&&settingsPage&&<> <button type="button" className="ic-simple-inline-action" aria-expanded={open} onClick={()=>{setOpen(v=>!v);setInput((state.limitPence/100).toFixed(2));}}>{open?'Close':'Change monthly limit'}</button></>}
-   {state.canEdit&&!settingsPage&&<> <a className="ic-simple-inline-action" href="#/settings?tab=accounts">Change in Settings</a></>}
+   {state.canEdit&&!settingsPage&&!phone&&<> <a className="ic-simple-inline-action" href="#/settings?tab=accounts">Change in Settings</a></>}
   </p>
   {open&&state.canEdit&&settingsPage&&<form className="ic-check-rules-form" onSubmit={e=>{e.preventDefault();const pence=Math.round(Number(input)*100);setBusy(true);setError('');setMessage('');
    request({action:'invoice-case-ai-allowance-save',monthlyLimitPence:pence}).then(r=>{setState(r);setOpen(false);setMessage('Monthly AI allowance saved. It applies straight away.');}).catch(err=>setError((err as Error).message)).finally(()=>setBusy(false));}}>

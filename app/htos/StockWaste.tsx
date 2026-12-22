@@ -62,7 +62,7 @@ export default function StockWaste(){
    :!branchId?<Empty title="Choose a branch">Pick the branch you are working in.</Empty>
    :!data?<>{load.feedback}{!load.error&&<p role="status">Loading {title}…</p>}{load.error&&<Button onClick={refresh}>Try again</Button>}</>
    :<>
-    <nav className="h-tabs" aria-label={title+' sections'}>{tabs.filter(t=>(!t.permission||can(t.permission))&&!(moved&&t.id==='waste')).map(t=><button key={t.id} type="button" aria-current={t.id===tab?'page':undefined} className={t.id===tab?'active':''} onClick={()=>go({tab:t.id})}>{t.label}</button>)}</nav>
+    <nav className="h-tabs sw-tabs" aria-label={title+' sections'}>{tabs.filter(t=>(!t.permission||can(t.permission))&&!(moved&&t.id==='waste')).map(t=><button key={t.id} type="button" aria-current={t.id===tab?'page':undefined} className={t.id===tab?'active':''} onClick={()=>go({tab:t.id})}>{t.label}</button>)}</nav>
     {tab==='overview'&&<OverviewTab data={data} can={can} go={go}/>}
     {tab==='count'&&<CountTab key={branchId} branchId={branchId} data={data} can={can} onChanged={refresh}/>}
     {tab==='waste'&&!moved&&<WasteTab key={branchId} branchId={branchId} can={can} onChanged={refresh}/>}
@@ -110,8 +110,8 @@ function CountTab({branchId,data,can,onChanged}:{branchId:string;data:Overview;c
    :count.status==='DRAFT'?(can('count_stock')?<CountSheet branchId={branchId} count={count} areas={data.settings.areas} productAreas={data.settings.productAreas} onSaved={c=>{setCount(c);if(c.status!=='DRAFT')onChanged();}}/>:<Panel title="Stock take in progress"><p className="sw-pad">Counting is under way.</p></Panel>)
    :<CountReview branchId={branchId} count={count} can={can} onDecided={c=>{setCount(c.status==='APPROVED'?null:c);onChanged();}}/>}
   <Panel title="Recent stock takes">
-   {history.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>Started</th><th>Status</th><th className="number">Products</th>{can('view_prices')&&<th className="number">Value</th>}<th>Approved by</th></tr></thead>
-    <tbody>{history.map(h=><tr key={h.id}><td>{ukDateTime(h.startedAt)}<small>{h.startedByName}</small></td><td><Tag tone={h.status==='APPROVED'?'green':h.status==='SUBMITTED'?'amber':''}>{countStatusLabels[h.status as StockCount['status']]}</Tag></td><td className="number">{h.products}</td>{can('view_prices')&&<td className="number">{pounds(h.valuePence)}</td>}<td>{h.approvedByName||'—'}</td></tr>)}</tbody></table></div>
+   {history.length?<div className="h-table-wrap sw-cards"><table className="h-table"><thead><tr><th>Started</th><th>Status</th><th className="number">Products</th>{can('view_prices')&&<th className="number">Value</th>}<th>Approved by</th></tr></thead>
+    <tbody>{history.map(h=><tr key={h.id}><td>{ukDateTime(h.startedAt)}<small>{h.startedByName}</small></td><td data-label="Status"><Tag tone={h.status==='APPROVED'?'green':h.status==='SUBMITTED'?'amber':''}>{countStatusLabels[h.status as StockCount['status']]}</Tag></td><td data-label="Products" className="number">{h.products}</td>{can('view_prices')&&<td data-label="Value" className="number">{pounds(h.valuePence)}</td>}<td data-label="Approved by">{h.approvedByName||'—'}</td></tr>)}</tbody></table></div>
     :<p className="sw-pad">No stock takes yet.</p>}
   </Panel>
  </>;
@@ -136,10 +136,10 @@ function CountSheet({branchId,count,areas,productAreas,onSaved}:{branchId:string
   {save.feedback}
   <div className="h-toolbar sw-toolbar" data-update-safe><input type="search" aria-label="Find a product" placeholder="Find a product in any area" value={search} onChange={e=>setSearch(e.target.value)}/></div>
   {!term&&<nav className="h-tabs sw-areas" aria-label="Storage areas">{tabsList.map(a=><button key={a} type="button" className={a===area?'active':''} aria-current={a===area?'true':undefined} onClick={()=>setArea(a)}>{a} <small>{list.filter(p=>areaOf(p)===a&&lines().some(l=>l.productId===p.id)).length}/{list.filter(p=>areaOf(p)===a).length}</small></button>)}</nav>}
-  {shown.length?<div className="h-table-wrap"><table className="h-table sw-count"><thead><tr><th>Product</th><th>Cases</th><th>Units</th></tr></thead><tbody>
+  {shown.length?<div className="h-table-wrap sw-cards"><table className="h-table sw-count"><thead><tr><th>Product</th><th>Cases</th><th>Units</th></tr></thead><tbody>
    {shown.map(p=>{const e=entries[p.id]||{cases:'',packs:''};return <tr key={p.id}><td><strong>{p.name}</strong><small>{p.supplierName}{p.packSize?` · ${p.packSize}`:''}{term?` · ${areaOf(p)}`:''}</small></td>
-    <td>{isCaseQtyAllowed(p)?<label className="sw-qty"><input inputMode="decimal" type="number" min="0" step="any" aria-label={`${p.name} ${getCaseUnitLabel(p)}`} value={e.cases} onChange={x=>set(p.id,'cases',x.target.value)}/><span>{getCaseUnitLabel(p)}</span></label>:<small>—</small>}</td>
-    <td>{isPackQtyAllowed(p)?<label className="sw-qty"><input inputMode="decimal" type="number" min="0" step="any" aria-label={`${p.name} ${getPackUnitLabel(p)}`} value={e.packs} onChange={x=>set(p.id,'packs',x.target.value)}/><span>{getPackUnitLabel(p)}</span></label>:<small>—</small>}</td></tr>;})}
+    <td data-label="Cases">{isCaseQtyAllowed(p)?<label className="sw-qty"><input inputMode="decimal" type="number" min="0" step="any" aria-label={`${p.name} ${getCaseUnitLabel(p)}`} value={e.cases} onChange={x=>set(p.id,'cases',x.target.value)}/><span>{getCaseUnitLabel(p)}</span></label>:<small>—</small>}</td>
+    <td data-label="Units">{isPackQtyAllowed(p)?<label className="sw-qty"><input inputMode="decimal" type="number" min="0" step="any" aria-label={`${p.name} ${getPackUnitLabel(p)}`} value={e.packs} onChange={x=>set(p.id,'packs',x.target.value)}/><span>{getPackUnitLabel(p)}</span></label>:<small>—</small>}</td></tr>;})}
   </tbody></table></div>:<p className="sw-pad">{term?'No products match.':'No products in this area yet. A manager can place products in Storage areas.'}</p>}
   {confirm&&<Modal title="Submit this stock take?" onClose={()=>setConfirm(false)}>
    <p>{counted} of {list.length} products counted. Products you leave blank are treated as <strong>none in stock</strong> once a manager approves this count.</p>
@@ -171,11 +171,11 @@ function CountReview({branchId,count,can,onDecided}:{branchId:string;count:Stock
   {firstCount?<div className="h-notice" role="status">This is the first stock take, so there is nothing to compare against. Once approved it becomes the starting point.</div>
    :<p className="sw-pad sw-lead">Expected = last approved count + deliveries since − waste since. Biggest differences first.</p>}
   {prices&&<div className="h-mini-stats sw-stats"><div><span>Counted value (current approved prices)</span><strong>{pounds(total)}</strong></div>{!firstCount&&<div><span>Difference from expected</span><strong className={totalDiff<0?'sw-neg':''}>{pounds(totalDiff)}</strong></div>}</div>}
-  <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Product</th><th className="number">Counted</th>{!firstCount&&<><th className="number">Expected</th><th className="number">Difference</th></>}{prices&&!firstCount&&<th className="number">Difference £</th>}</tr></thead><tbody>
+  <div className="h-table-wrap sw-cards"><table className="h-table"><thead><tr><th>Product</th><th className="number">Counted</th>{!firstCount&&<><th className="number">Expected</th><th className="number">Difference</th></>}{prices&&!firstCount&&<th className="number">Difference £</th>}</tr></thead><tbody>
    {rows.map(r=><tr key={r.id} className={!r.counted?'sw-missing':''}><td><strong>{r.p?.name||'Product no longer listed'}</strong>{!r.counted&&<small>Not counted: will be treated as none in stock</small>}</td>
-    <td className="number">{r.counted?qtyLabel(r.p,r.got):'—'}</td>
-    {!firstCount&&<><td className="number">{qtyLabel(r.p,r.exp)}</td><td className={`number ${r.diff.cases<0||r.diff.packs<0?'sw-neg':''}`}>{r.diff.cases||r.diff.packs?[r.diff.cases?`${r.diff.cases>0?'+':''}${r.diff.cases} ${getCaseUnitLabel(r.p).toLowerCase()}`:'',r.diff.packs?`${r.diff.packs>0?'+':''}${r.diff.packs} ${getPackUnitLabel(r.p).toLowerCase()}`:''].filter(Boolean).join(', '):'—'}</td></>}
-    {prices&&!firstCount&&<td className={`number ${(r.dv||0)<0?'sw-neg':''}`}>{r.dv?pounds(r.dv):'—'}</td>}
+    <td data-label="Counted" className="number">{r.counted?qtyLabel(r.p,r.got):'—'}</td>
+    {!firstCount&&<><td data-label="Expected" className="number">{qtyLabel(r.p,r.exp)}</td><td data-label="Difference" className={`number ${r.diff.cases<0||r.diff.packs<0?'sw-neg':''}`}>{r.diff.cases||r.diff.packs?[r.diff.cases?`${r.diff.cases>0?'+':''}${r.diff.cases} ${getCaseUnitLabel(r.p).toLowerCase()}`:'',r.diff.packs?`${r.diff.packs>0?'+':''}${r.diff.packs} ${getPackUnitLabel(r.p).toLowerCase()}`:''].filter(Boolean).join(', '):'—'}</td></>}
+    {prices&&!firstCount&&<td data-label="Difference £" className={`number ${(r.dv||0)<0?'sw-neg':''}`}>{r.dv?pounds(r.dv):'—'}</td>}
    </tr>)}
   </tbody></table></div>
   {sending&&<Modal title="Send back for recounting" onClose={()=>setSending(false)}>
@@ -209,10 +209,10 @@ function WasteTab({branchId,can,onChanged}:{branchId:string;can:(p:string)=>bool
    {data&&<>
     <div className="h-mini-stats sw-stats"><div><span>Entries</span><strong>{data.summary.entries}</strong></div>{prices&&<div><span>Waste cost</span><strong>{pounds(data.summary.valuePence)}</strong></div>}{data.summary.unpriced>0&&<div><span>Without a price</span><strong>{data.summary.unpriced}</strong></div>}</div>
     {prices&&data.summary.top.length>0&&<div className="sw-pad"><h3 className="sw-h3">Most wasted by cost</h3><ol className="sw-top">{data.summary.top.slice(0,5).map(t=><li key={t.name}><span>{t.name}</span><span>{pounds(t.valuePence)} · {t.entries}×</span></li>)}</ol></div>}
-    {data.entries.length?<div className="h-table-wrap"><table className="h-table"><thead><tr><th>When</th><th>Item</th><th>Amount</th><th>Reason</th>{prices&&<th className="number">Cost</th>}<th>By</th><th/></tr></thead><tbody>
+    {data.entries.length?<div className="h-table-wrap sw-cards"><table className="h-table"><thead><tr><th>When</th><th>Item</th><th>Amount</th><th>Reason</th>{prices&&<th className="number">Cost</th>}<th>By</th><th/></tr></thead><tbody>
      {data.entries.map(w=><tr key={w.id} className={w.cancelled?'sw-cancelled':''}><td>{ukDateTime(w.at)}</td><td><strong>{w.name}</strong><small>{w.item==='DISH'?'Prepared dish':'Product'}{w.notes?` · ${w.notes}`:''}</small></td>
-      <td>{w.item==='DISH'?`${w.portions||0} portion${w.portions===1?'':'s'}`:qtyLabel(byId.get(w.productId||''),w)}{w.weightKg!=null&&<small>{w.weightKg} kg</small>}</td>
-      <td>{wasteReasons[w.reason]}</td>{prices&&<td className="number">{pounds(w.valuePence)}{w.costBasis==='ESTIMATE'&&<small>Estimate</small>}</td>}<td>{w.byName}</td>
+      <td data-label="Amount">{w.item==='DISH'?`${w.portions||0} portion${w.portions===1?'':'s'}`:qtyLabel(byId.get(w.productId||''),w)}{w.weightKg!=null&&<small>{w.weightKg} kg</small>}</td>
+      <td data-label="Reason">{wasteReasons[w.reason]}</td>{prices&&<td data-label="Cost" className="number">{pounds(w.valuePence)}{w.costBasis==='ESTIMATE'&&<small>Estimate</small>}</td>}<td data-label="By">{w.byName}</td>
       <td>{w.cancelled?<small>Cancelled by {w.cancelled.byName}: {w.cancelled.reason}</small>:(can('record_waste')&&(w.by===user?.id||can('approve_stock_counts')))&&<Button variant="quiet" onClick={()=>setCancelling(w)}>Cancel entry</Button>}</td></tr>)}
     </tbody></table></div>:<p className="sw-pad">No waste recorded in these dates.</p>}
    </>}
@@ -296,8 +296,8 @@ function SetupTab({branchId,data,onSaved}:{branchId:string;data:Overview;onSaved
   <div className="sw-pad"><div className="sw-area-list">{areas.map(a=><span key={a} className="h-tag">{a}<button type="button" aria-label={`Remove ${a}`} onClick={()=>setAreas(x=>x.filter(y=>y!==a))}>×</button></span>)}</div>
    <div className="sw-add"><input value={newArea} maxLength={40} placeholder="Add an area, for example Sushi counter" onChange={e=>setNewArea(e.target.value)}/><Button variant="secondary" disabled={!newArea.trim()||areas.some(a=>a.toLowerCase()===newArea.trim().toLowerCase())||areas.length>=12} onClick={()=>{setAreas(x=>[...x,newArea.trim()]);setNewArea('');}}>Add</Button></div></div>
   <div className="h-toolbar"><select aria-label="Supplier" value={supplier} onChange={e=>setSupplier(e.target.value)}><option value="">All suppliers</option>{suppliers.map(s=><option key={s}>{s}</option>)}</select></div>
-  <div className="h-table-wrap"><table className="h-table"><thead><tr><th>Product</th><th>Kept in</th></tr></thead><tbody>
-   {shown.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.supplierName}</small></td><td><select aria-label={`Where ${p.name} is kept`} value={areas.includes(placed[p.id])?placed[p.id]:''} onChange={e=>setPlaced(x=>{const n={...x};if(e.target.value)n[p.id]=e.target.value;else delete n[p.id];return n;})}><option value="">{NOT_PLACED}</option>{areas.map(a=><option key={a}>{a}</option>)}</select></td></tr>)}
+  <div className="h-table-wrap sw-cards"><table className="h-table"><thead><tr><th>Product</th><th>Kept in</th></tr></thead><tbody>
+   {shown.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.supplierName}</small></td><td data-label="Kept in"><select aria-label={`Where ${p.name} is kept`} value={areas.includes(placed[p.id])?placed[p.id]:''} onChange={e=>setPlaced(x=>{const n={...x};if(e.target.value)n[p.id]=e.target.value;else delete n[p.id];return n;})}><option value="">{NOT_PLACED}</option>{areas.map(a=><option key={a}>{a}</option>)}</select></td></tr>)}
   </tbody></table></div>
  </Panel>;
 }
