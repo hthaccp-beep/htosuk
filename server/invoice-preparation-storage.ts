@@ -42,7 +42,10 @@ export async function moveSealedPreparationToStorage(db:any,documentId:string,pr
  for(const s of stored.sections){
   const base64=await sectionBase64(db,stored,s),bytes=Buffer.from(base64,'base64');
   if(base64.length!==s.length||await sectionDigest(bytes)!==s.sha256)return false;
-  const path=invoiceSectionPath(stored.caseId,documentId,preparationId,s.id);await store.save(path,bytes,bytes[0]===0x89?'image/png':'image/jpeg');paths[s.id]=path;
+  const path=invoiceSectionPath(stored.caseId,documentId,preparationId,s.id);await store.save(path,bytes,bytes[0]===0x89?'image/png':'image/jpeg');
+  // 9.113: read the copy back; the database parts are only removed once every copy matches.
+  if(await sectionDigest(await store.load(path))!==s.sha256)return false;
+  paths[s.id]=path;
  }
  await ref.set({...stored,storagePaths:paths});
  const batch=db.batch();for(const s of stored.sections)for(let i=0;i<s.parts;i++)batch.delete(ref.collection('parts').doc(s.id+'-'+i));

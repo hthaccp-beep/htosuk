@@ -53,7 +53,7 @@ export function CompleteBackupPanel(){
  },'Complete backup downloaded.');
  return <Panel title="Download a complete backup" subtitle="Every area: orders, HACCP, invoices, prices, menu, stock and settings">
   <div className="h-settings-body">
-   <p>Saves every HTOS record, including HACCP photos and invoice scans, as one file on this computer.</p>
+   <p>Saves every HTOS record, including HACCP photos and invoice scans still kept in the database, as one file on this computer. Invoice files in Firebase Storage are kept there and are not in this file.</p>
    <dl className="h-backup-scope"><div><dt>Excluded</dt><dd>Passwords, mailbox credentials and other secrets.</dd></div><div><dt>Database use</dt><dd>Reads every record once. Best done outside service hours.</dd></div></dl>
    <p className="h-muted">The file can be large. Keep it somewhere private. Keep this page open until it finishes.</p>
    <Button busy={action.busy} onClick={download}>Download complete backup</Button>
@@ -91,6 +91,46 @@ export function DriveBackupPanel(){
    {status?.configured&&<Button busy={action.busy} onClick={runNow}>Save to Drive now</Button>}
    <Field label={status?.configured?'Change Drive folder':'Drive folder link'}><input value={folder} onChange={e=>setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…"/></Field>
    <Button variant="secondary" disabled={!folder.trim()} busy={action.busy} onClick={save}>Save folder</Button>
+   {action.feedback}
+  </div>
+ </Panel>;
+}
+
+type FileMoveState={moved:number;alreadyInStorage:number;pictures:number;freedBytes:number;problems:{documentId:string;caseId:string;reason:string}[];cursor:string|null;done:boolean;startedAt?:string;finishedAt?:string};
+type FileMoveStatus={storage:{working:boolean;reason?:string};state:FileMoveState;left:number|null};
+
+/** 9.113 (owner, 23 Dec 2026): move invoice files saved inside the database before 9.111 into Firebase Storage. */
+export function InvoiceFilesPanel(){
+ const action=useAction(),[status,setStatus]=useState<FileMoveStatus|null>(null),[running,setRunning]=useState(''),stop=React.useRef(false);
+ const check=()=>action.run(async()=>setStatus(await call({action:'invoice-case-files-status'})),'Checked.');
+ useEffect(()=>{void check();},[]);// eslint-disable-line react-hooks/exhaustive-deps
+ const move=()=>action.run(async()=>{
+  stop.current=false;let restart=!status?.state||status.state.done;
+  for(let round=0;round<500&&!stop.current;round++){
+   const r:{state:FileMoveState;left:number|null}=await call({action:'invoice-case-files-move',restart});restart=false;
+   setStatus(s=>s?{...s,state:r.state,left:r.left??s.left}:s);
+   setRunning(`Moved ${r.state.moved.toLocaleString('en-GB')} files so far. Keep this page open.`);
+   if(r.state.done)break;
+  }
+  setRunning('');
+ },'Finished moving.');
+ const st=status?.state,working=!!status?.storage.working;
+ return <Panel title="Invoice files in Firebase Storage" subtitle="New invoices are saved in Storage. Older ones can be moved there to free the database.">
+  <div className="h-settings-body">
+   {status&&<dl className="h-backup-scope">
+    <div><dt>Firebase Storage</dt><dd>{working?<Tag tone="green">Working</Tag>:<Tag tone="amber">Not working</Tag>}</dd></div>
+    {status.left!=null&&<div><dt>Still in the database</dt><dd>{status.left.toLocaleString('en-GB')} files</dd></div>}
+    {st&&(st.moved>0||st.done)&&<div><dt>Moved</dt><dd>{st.moved.toLocaleString('en-GB')} files and {st.pictures.toLocaleString('en-GB')} sets of AI pictures · {mb(st.freedBytes)} freed{st.finishedAt?' · finished '+when(st.finishedAt):''}</dd></div>}
+   </dl>}
+   {status&&!working&&<div className="h-notice">{status.storage.reason} Switch it on in the <a href="https://console.firebase.google.com/project/htos-a00f0/storage" target="_blank" rel="noreferrer">Firebase console</a> (Storage → Get started), then press Check again.</div>}
+   <p className="h-muted">Each file is copied, read back and checked against its fingerprint before the database copy is removed. A file that does not match stays where it is and is listed below. Invoices open the same way wherever they are kept.</p>
+   <p className="h-muted">Files in Storage are not in the complete backup download or the Google Drive copy.</p>
+   <div className="h-actions">
+    <Button busy={action.busy&&!!running} disabled={!working||action.busy} onClick={move}>{st&&!st.done&&st.cursor?'Carry on moving':'Move older invoice files'}</Button>
+    {running?<Button variant="secondary" onClick={()=>{stop.current=true;}}>Pause</Button>:<Button variant="secondary" busy={action.busy&&!running} onClick={check}>Check again</Button>}
+   </div>
+   {running&&<p className="h-muted" role="status">{running}</p>}
+   {!!st?.problems.length&&<details><summary>{st.problems.length} files stayed in the database</summary><ul>{st.problems.map(p=><li key={p.documentId}>{p.caseId?'Order '+p.caseId+': ':''}{p.reason}</li>)}</ul></details>}
    {action.feedback}
   </div>
  </Panel>;
