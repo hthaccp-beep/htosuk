@@ -218,29 +218,78 @@ test('CREATOR accounts are strictly protected from modification or deletion', as
   assert.strictEqual(r3.status, 400); // Self delete forbidden
 });
 
-test('Assigning the CREATOR role through user administration is forbidden for everyone', async () => {
-  const h = makeHarness(SEED);
+// Main Admin and other Admins (owner, 23 Dec 2026)
+const ADMINS: Record<string, UserDoc> = {
+  ...SEED,
+  admin2: { ...SEED.creator1, id: 'admin2', username: 'admin2@test-com.example', displayName: 'Admin Two', addedAdmin: true },
+  admin3: { ...SEED.creator1, id: 'admin3', username: 'admin3@test-com.example', displayName: 'Admin Three', addedAdmin: true },
+};
+const newPerson = { email: 'new.person@example.test', password: 'Example-pass-1', displayName: 'New Person', workspaces: ['orders'] };
 
-  const r1 = await h.invoke({ token: 'creator1', body: { action: 'update', data: { id: 'gm1', role: 'CREATOR' } } });
-  assert.strictEqual(r1.status, 403);
-
-  const r2 = await h.invoke({ token: 'gm1', body: { action: 'update', data: { id: 'staff_branchA', role: 'CREATOR' } } });
-  assert.strictEqual(r2.status, 403);
-});
-
-test('Every role the Staff form offers is accepted by the server, and Admin is never offered for a new person (9.112)', async () => {
-  for (const actor of ['creator1', 'gm1', 'manager_branchA']) {
-    const offered = assignableRoleIds(SEED[actor]);
-    assert.ok(offered.length && !offered.includes('CREATOR'));
+test('Every role the Staff form offers is accepted by the server, and no other role is (9.112)', async () => {
+  for (const actor of ['creator1', 'admin2', 'gm1', 'manager_branchA']) {
+    const offered = assignableRoleIds(ADMINS[actor]);
     for (const role of ['CREATOR', 'GM', 'MANAGER', 'STAFF']) {
-      const h = makeHarness(SEED);
-      const branchId = SEED[actor].branchId || 'branchA';
-      const r = await h.invoke({ token: actor, body: { action: 'create', data: { email: 'new.person@example.test', password: 'Example-pass-1', displayName: 'New Person', role, branchId, branchIds: [branchId], workspaces: ['orders'] } } });
+      const h = makeHarness(ADMINS);
+      const branchId = ADMINS[actor].branchId || 'branchA';
+      const r = await h.invoke({ token: actor, body: { action: 'create', data: { ...newPerson, role, branchId, branchIds: [branchId], confirmAdmin: true } } });
       assert.strictEqual(r.status === 200 || r.status === 201, offered.includes(role), `${actor} creating ${role}: ${r.status} ${JSON.stringify(r.body)}`);
     }
   }
-  assert.deepEqual(assignableRoleIds(SEED.creator1, { id: 'creator1', role: 'CREATOR' }), ['CREATOR']);
+  assert.deepEqual(assignableRoleIds(ADMINS.admin2, ADMINS.admin2), ['CREATOR']);
   assert.deepEqual(assignableRoleIds({ ...SEED.creator1, active: false }), []);
+});
+
+test('The main Admin can add an Admin, or make an existing person one, only with the confirmation', async () => {
+  const h = makeHarness(ADMINS);
+  const refused = await h.invoke({ token: 'creator1', body: { action: 'create', data: { ...newPerson, role: 'CREATOR' } } });
+  assert.strictEqual(refused.status, 400);
+  const made = await h.invoke({ token: 'creator1', body: { action: 'create', data: { ...newPerson, role: 'CREATOR', confirmAdmin: true } } });
+  const profile = h.users.get(made.body.uid)!;
+  assert.deepEqual([profile.role, profile.addedAdmin, 'confirmAdmin' in profile], ['CREATOR', true, false]);
+
+  assert.strictEqual((await h.invoke({ token: 'creator1', body: { action: 'update', data: { id: 'gm1', role: 'CREATOR' } } })).status, 400);
+  assert.strictEqual((await h.invoke({ token: 'creator1', body: { action: 'update', data: { id: 'gm1', role: 'CREATOR', confirmAdmin: true } } })).status, 200);
+  assert.deepEqual([h.users.get('gm1')!.role, h.users.get('gm1')!.addedAdmin], ['CREATOR', true]);
+
+  for (const token of ['admin2', 'gm2', 'manager_branchA']) {
+    assert.strictEqual((await h.invoke({ token, body: { action: 'update', data: { id: 'staff_branchA', role: 'CREATOR', confirmAdmin: true } } })).status, 403);
+  }
+});
+
+test('The main Admin can switch off, switch on, change the role of and remove another Admin', async () => {
+  const h = makeHarness(ADMINS);
+  const update = (data: object) => h.invoke({ token: 'creator1', body: { action: 'update', data: { id: 'admin2', ...data } } });
+  assert.strictEqual((await update({ active: false })).status, 200);
+  assert.strictEqual(h.users.get('admin2')!.active, false);
+  assert.strictEqual(h.authUsers.get('admin2')!.disabled, true);
+  assert.strictEqual((await update({ active: true })).status, 200);
+  assert.strictEqual((await update({ role: 'GM' })).status, 200);
+  assert.deepEqual([h.users.get('admin2')!.role, h.users.get('admin2')!.addedAdmin], ['GM', false]);
+  assert.strictEqual((await h.invoke({ token: 'creator1', body: { action: 'delete', data: { id: 'admin3' } } })).status, 200);
+  assert.ok(!h.users.has('admin3') && !h.authUsers.has('admin3'));
+});
+
+test("No other Admin can touch the main Admin's account or another Admin, or clear their own mark", async () => {
+  const h = makeHarness(ADMINS);
+  const send = (action: string, data: object) => h.invoke({ token: 'admin2', body: { action, data } });
+  for (const id of ['creator1', 'admin3']) {
+    for (const change of [{ password: 'Example-pass-2' }, { displayName: 'Changed' }, { active: false }, { role: 'STAFF' }, { loginName: 'taken.over' }]) {
+      assert.strictEqual((await send('update', { id, ...change })).status, 403, `${id} ${JSON.stringify(change)}`);
+    }
+    assert.strictEqual((await send('delete', { id })).status, 403);
+    assert.deepEqual(h.users.get(id), ADMINS[id]);
+  }
+  assert.strictEqual((await send('update', { id: 'admin2', addedAdmin: false })).status, 400);
+  assert.strictEqual((await send('update', { id: 'admin2', displayName: 'My New Name' })).status, 200);
+  assert.strictEqual(h.users.get('admin2')!.addedAdmin, true);
+  assert.strictEqual((await send('update', { id: 'gm1', displayName: 'GM Renamed' })).status, 200);
+});
+
+test('Two Admin accounts without a mark cannot touch each other', async () => {
+  const h = makeHarness({ ...SEED, old2: { ...SEED.creator1, id: 'old2', username: 'old2@test-com.example' } });
+  assert.strictEqual((await h.invoke({ token: 'old2', body: { action: 'delete', data: { id: 'creator1' } } })).status, 403);
+  assert.strictEqual((await h.invoke({ token: 'creator1', body: { action: 'update', data: { id: 'old2', active: false } } })).status, 403);
 });
 
 test('GM may manage MANAGER and STAFF accounts across branches', async () => {

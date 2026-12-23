@@ -16,7 +16,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { MODULE_IDS, MODULE_LABELS, currentTicks, moduleOpen, type ModuleId } from '../../shared/workspace-access';
 import { loginLabel, passwordProblem, pinAllowed, usernameProblem } from '../../shared/login-rules';
 import { auth } from '../../firebase-config';
-import { assignableRoleIds } from '../../shared/assignable-roles';
+import { assignableRoleIds, canManageAdmin, isMainAdmin } from '../../shared/assignable-roles';
 import { canReorderUser, planUserMove } from '../../shared/user-order';
 import { beginPendingWork } from '../../shared/pending-work';
 
@@ -28,7 +28,7 @@ function canManageTarget(actor: User | null | undefined, target: User): boolean 
   if (actor.id === target.id) return true; // Self-management of details/password
 
   if (actor.role === 'CREATOR') {
-    return ['CREATOR', 'GM', 'MANAGER', 'STAFF'].includes(target.role);
+    return ['GM', 'MANAGER', 'STAFF'].includes(target.role) || canManageAdmin(actor, target);
   }
   if (actor.role === 'GM') {
     return ['MANAGER', 'STAFF'].includes(target.role);
@@ -70,7 +70,7 @@ function accessGaps(u: {role?: string; allBranches?: boolean; branchIds?: string
   if (!enterprise && !u.allBranches && !branchCount) warnings.push({text: 'No branch is ticked, so this person cannot see or place any orders.', tab: 'locations'});
   if (!enterprise && (u.workspaces || []).includes('orders') && u.allSuppliers === false && !supplierCount) warnings.push({text: 'No supplier is ticked, so this person cannot place orders.', tab: 'suppliers'});
   return {
-    workspaces: (u.workspaces || []).map(w => names[w] || w).join(', ') || 'no workspace',
+    workspaces: (u.role === 'CREATOR' ? MODULE_IDS : u.workspaces || []).map(w => names[w] || w).join(', ') || 'no workspace',
     branches: enterprise || u.allBranches ? 'all branches' : `${branchCount} ${branchCount === 1 ? 'branch' : 'branches'}`,
     suppliers: enterprise || u.allSuppliers !== false ? 'all suppliers' : `${supplierCount} ${supplierCount === 1 ? 'supplier' : 'suppliers'}`,
     warnings,
@@ -87,6 +87,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const [loginInput, setLoginInput] = useState('');
   const [initialTicks, setInitialTicks] = useState<ModuleId[] | null>(null);
   const [isSavingUser, setIsSavingUser] = useState(false);
+  const [adminConfirmed, setAdminConfirmed] = useState(false);
   // Why the last save did not work, shown beside the Save button.
   const [saveError, setSaveError] = useState('');
   const saveRowRef = React.useRef<HTMLDivElement>(null);
@@ -136,10 +137,14 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     return [...list].sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
   }, [users, isCreatorOrGM, isManager, currentUser]);
 
+  // The account as saved, before any change made in the form. Null for a new person.
+  const savedUser = (editingUser?.id && users.find(u => u.id === editingUser.id)) || null;
   const availableRoles = useMemo(() => {
-    const allowed = assignableRoleIds(currentUser, editingUser);
+    const allowed = assignableRoleIds(currentUser, savedUser);
     return roles.filter(role => allowed.includes(role.id));
-  }, [currentUser, roles, editingUser?.id, editingUser?.role]);
+  }, [currentUser, roles, savedUser]);
+  // This save would give someone full Admin access, so the form asks for a tick first.
+  const becomingAdmin = editingUser?.role === 'CREATOR' && savedUser?.role !== 'CREATOR';
 
   const isEditingSelf = Boolean(editingUser && editingUser.id && editingUser.id === currentUser?.id);
   // PINs (owner, 7 Dec 2026): only for people who cannot approve, manage or open Settings once the form is saved.
@@ -266,12 +271,13 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
       permissionMode: user.permissionMode || 'INHERITED',
       customPermissions: user.customPermissions || [],
     };
+    if (user.role === 'CREATOR' && adminConfirmed) payload.confirmAdmin = true;
     const res = await callUserAdminApi('create', payload);
     return res.uid;
   };
 
   // A failed account update must not fall back to a partial profile-only save.
-  const updateExistingUserAccount = async (user: User, newPassword?: string, form?: {ticks: ModuleId[] | null; signIn: string}) => {
+  const updateExistingUserAccount = async (user: User, newPassword?: string, form?: {ticks: ModuleId[] | null; signIn: string; wasAdmin?: boolean}) => {
     const isEnterprise = user.role === 'CREATOR' || user.role === 'GM';
     const patchData: Record<string, unknown> = {
       id: user.id,
@@ -296,7 +302,9 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     // Only the Staff settings form sends these (CSV imports leave them alone).
     if (form) {
       const ticks = user.workspaces || [];
-      if (!form.ticks || ticks.length !== form.ticks.length || ticks.some(t => !form.ticks!.includes(t))) patchData.workspaces = ticks;
+      if (user.role === 'CREATOR' && !form.wasAdmin && adminConfirmed) patchData.confirmAdmin = true;
+      // An Admin moved to another role gets the ticks shown in the form; Admins themselves have none saved.
+      if ((form.wasAdmin && user.role !== 'CREATOR') || !form.ticks || ticks.length !== form.ticks.length || ticks.some(t => !form.ticks!.includes(t))) patchData.workspaces = ticks;
       const typed = form.signIn.trim().toLowerCase();
       if (typed && !typed.includes('@') && typed !== loginLabel(user)) patchData.loginName = typed;
     }
@@ -481,6 +489,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
     const secretProblem = passwordInput.trim() ? passwordProblem(passwordInput, pinOk) : null;
     if (secretProblem) { setActiveModalTab('details'); return setSaveError(secretProblem); }
     if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') { setActiveModalTab('details'); return setSaveError('Tick at least one workspace: Orders, HACCP or Menu.'); }
+    if (becomingAdmin && !adminConfirmed) { setActiveModalTab('details'); return setSaveError('Tick the box under Primary role to confirm this person should be an Admin.'); }
     const noBranch = accessGaps(editingUser).warnings.find(w => w.tab === 'locations');
     if (noBranch) { setActiveModalTab('locations'); return setSaveError(noBranch.text); }
 
@@ -509,7 +518,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         await createNewUserAccount(userToSave, passwordInput, loginInput);
         showToast('success', `User ${editingUser.displayName} created successfully!`);
       } else {
-        await updateExistingUserAccount(userToSave, passwordInput || undefined, {ticks: initialTicks, signIn: loginInput});
+        await updateExistingUserAccount(userToSave, passwordInput || undefined, {ticks: initialTicks, signIn: loginInput, wasAdmin: savedUser?.role === 'CREATOR'});
         showToast('success', `User ${editingUser.displayName} updated successfully!`);
       }
 
@@ -606,6 +615,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const handleOpenEdit = (user: User) => {
     setActiveModalTab('details');
     setSaveError('');
+    setAdminConfirmed(false);
     setPasswordInput('');
     setReauthAttempts(0);
     setLoginInput(loginLabel(user));
@@ -640,6 +650,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const handleOpenNew = () => {
     setActiveModalTab('details');
     setSaveError('');
+    setAdminConfirmed(false);
     setPasswordInput('');
     setReauthAttempts(0);
     setLoginInput('');
@@ -712,13 +723,11 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
             {(provided) => (
               <div {...provided.droppableProps} ref={provided.innerRef} className="divide-y divide-gray-100">
                 {visibleUsers.map((u, index) => {
-                  const isTargetCreator = u.role === 'CREATOR';
                   const isSelf = u.id === currentUser?.id;
-                  const isActorCreator = currentUser?.role === 'CREATOR';
                   const canManage = canManageTarget(currentUser, u);
                   const canDrag = canReorderUser(currentUser, u) && isOnline && !isReordering;
-                  const canEdit = isActorCreator || (!isTargetCreator && (canManage || isSelf));
-                  const canDelete = !isTargetCreator && canManage && !isSelf;
+                  const canEdit = canManage || isSelf;
+                  const canDelete = canManage && !isSelf;
 
                   // Compute location badges
                   let locationLabel = 'No branch';
@@ -752,7 +761,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="font-bold text-gray-900 truncate">{u.displayName}</h4>
                                 <span className="text-[10px] font-bold uppercase tracking-wide bg-gray-100 text-gray-600 px-2 py-0.5 rounded-lg flex-shrink-0">
-                                  {u.role === 'CREATOR' ? 'Admin' : (roles.find(r => r.id === u.role)?.name || u.role)}
+                                  {u.role === 'CREATOR' ? (u.addedAdmin ? 'Admin' : 'Main admin') : (roles.find(r => r.id === u.role)?.name || u.role)}
                                 </span>
                                 {isSelf && <span className="text-[10px] font-bold uppercase bg-brand-50 text-brand-700 px-2 py-0.5 rounded-lg">You</span>}
                                 {u.active === false && <span className="text-[10px] font-bold uppercase bg-red-50 text-red-600 px-2 py-0.5 rounded-lg">Inactive</span>}
@@ -900,7 +909,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                         </label>
                       ))}
                     </div>
-                    <p className="text-xs text-gray-500 mt-1">{editingUser.role === 'CREATOR' ? 'The workspace owner always opens everything.' : 'With one tick they go straight into that workspace. HACCP lets them record checks; Menu lets them read recipes. Reviews, setup and approvals still follow their role.'}</p>
+                    <p className="text-xs text-gray-500 mt-1">{editingUser.role === 'CREATOR' ? 'An Admin always opens everything.' : 'With one tick they go straight into that workspace. HACCP lets them record checks; Menu lets them read recipes. Reviews, setup and approvals still follow their role.'}</p>
                   </fieldset>
 
                   <div>
@@ -909,6 +918,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                       value={editingUser.role} 
                       onChange={e => {
                         const newRole = e.target.value;
+                        setAdminConfirmed(false);
                         const rolePerms = rolePermissions[newRole] || DEFAULT_ROLE_PERMISSIONS[newRole] || ['create_orders', 'edit_drafts', 'submit_orders', 'view_order_history', 'view_prices'];
                         const isEnterprise = newRole === 'GM' || newRole === 'CREATOR';
                         setEditingUser({
@@ -928,7 +938,11 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                       <option value="" disabled>Select role</option>
                       {availableRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
-                    {currentUser?.role === 'CREATOR' && editingUser.role !== 'CREATOR' && <p className="text-xs text-gray-500 mt-1">Admin is the owner's own role and cannot be given to anyone else. For a senior person choose {roles.find(r => r.id === 'GM')?.name || 'General Manager'}, who works across all branches and suppliers.</p>}
+                    {becomingAdmin && <label className="mt-2 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 cursor-pointer">
+                      <input type="checkbox" className="mt-1" aria-label="Yes, make this person an Admin" checked={adminConfirmed} onChange={e => setAdminConfirmed(e.target.checked)} />
+                      <span><strong>Yes, make this person an Admin.</strong> They get the same access as you, including backups, roles and prices. Only you can switch them off or remove them, and they cannot change your account.</span>
+                    </label>}
+                    {currentUser?.role === 'CREATOR' && !isMainAdmin(currentUser) && !isEditingSelf && <p className="text-xs text-gray-500 mt-1">Only the main Admin can make someone an Admin.</p>}
                   </div>
 
                   <div className="pt-2">
@@ -937,12 +951,12 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                         type="checkbox" 
                         checked={editingUser.active ?? true} 
                         onChange={e => setEditingUser({ ...editingUser, active: e.target.checked })} 
-                        disabled={isEditingSelf || editingUser.role === 'CREATOR'}
+                        disabled={isEditingSelf}
                         className="rounded border-gray-300 text-brand-600 focus:ring-brand-500 h-4 w-4"
                       />
                       <span className="text-sm font-medium text-gray-700">Account active</span>
                     </label>
-                    {(isEditingSelf || editingUser.role === 'CREATOR') && <p className="text-[10px] text-gray-400 mt-0.5">Administrator accounts cannot be deactivated.</p>}
+                    {isEditingSelf && <p className="text-xs text-gray-500 mt-0.5">You cannot switch off your own account.</p>}
                   </div>
                 </div>
               )}
