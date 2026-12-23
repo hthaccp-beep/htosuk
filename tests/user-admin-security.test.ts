@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {assignableRoleIds} from '../shared/assignable-roles.ts';
 import {canReorderUser, planUserMove} from '../shared/user-order.ts';
 import {
   createUserAdminHandler,
@@ -225,6 +226,21 @@ test('Assigning the CREATOR role through user administration is forbidden for ev
 
   const r2 = await h.invoke({ token: 'gm1', body: { action: 'update', data: { id: 'staff_branchA', role: 'CREATOR' } } });
   assert.strictEqual(r2.status, 403);
+});
+
+test('Every role the Staff form offers is accepted by the server, and Admin is never offered for a new person (9.112)', async () => {
+  for (const actor of ['creator1', 'gm1', 'manager_branchA']) {
+    const offered = assignableRoleIds(SEED[actor]);
+    assert.ok(offered.length && !offered.includes('CREATOR'));
+    for (const role of ['CREATOR', 'GM', 'MANAGER', 'STAFF']) {
+      const h = makeHarness(SEED);
+      const branchId = SEED[actor].branchId || 'branchA';
+      const r = await h.invoke({ token: actor, body: { action: 'create', data: { email: 'new.person@example.test', password: 'Example-pass-1', displayName: 'New Person', role, branchId, branchIds: [branchId], workspaces: ['orders'] } } });
+      assert.strictEqual(r.status === 200 || r.status === 201, offered.includes(role), `${actor} creating ${role}: ${r.status} ${JSON.stringify(r.body)}`);
+    }
+  }
+  assert.deepEqual(assignableRoleIds(SEED.creator1, { id: 'creator1', role: 'CREATOR' }), ['CREATOR']);
+  assert.deepEqual(assignableRoleIds({ ...SEED.creator1, active: false }), []);
 });
 
 test('GM may manage MANAGER and STAFF accounts across branches', async () => {

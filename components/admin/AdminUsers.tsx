@@ -2,7 +2,7 @@ import {notify} from './notify';
 import {useEditorClose} from '../useEditorClose';
 import React, { useState, useMemo } from 'react';
 import { can, useAppStore } from '../../store';
-import { User, RoleDefinition, Permission } from '../../types';
+import { User, Permission } from '../../types';
 import { DEFAULT_ROLE_PERMISSIONS } from '../../constants';
 import Papa from 'papaparse';
 import { 
@@ -16,6 +16,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { MODULE_IDS, MODULE_LABELS, currentTicks, moduleOpen, type ModuleId } from '../../shared/workspace-access';
 import { loginLabel, passwordProblem, pinAllowed, usernameProblem } from '../../shared/login-rules';
 import { auth } from '../../firebase-config';
+import { assignableRoleIds } from '../../shared/assignable-roles';
 import { canReorderUser, planUserMove } from '../../shared/user-order';
 import { beginPendingWork } from '../../shared/pending-work';
 
@@ -36,22 +37,6 @@ function canManageTarget(actor: User | null | undefined, target: User): boolean 
     return target.role === 'STAFF' && target.branchId === actor.branchId;
   }
   return false;
-}
-
-/**
- * Returns permitted assignable roles for the given actor.
- */
-function getAssignableRoles(actor: User | null | undefined, allRoles: RoleDefinition[]): RoleDefinition[] {
-  if (!actor || actor.active !== true) return [];
-  let allowedRoleIds: string[] = [];
-  if (actor.role === 'CREATOR') {
-    allowedRoleIds = ['CREATOR', 'GM', 'MANAGER', 'STAFF'];
-  } else if (actor.role === 'GM') {
-    allowedRoleIds = ['MANAGER', 'STAFF'];
-  } else if (actor.role === 'MANAGER') {
-    allowedRoleIds = ['STAFF'];
-  }
-  return allRoles.filter(r => allowedRoleIds.includes(r.id));
 }
 
 const ACTION_PERMISSION_DEFS: { id: Permission; label: string; description: string }[] = [
@@ -102,6 +87,10 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const [loginInput, setLoginInput] = useState('');
   const [initialTicks, setInitialTicks] = useState<ModuleId[] | null>(null);
   const [isSavingUser, setIsSavingUser] = useState(false);
+  // Why the last save did not work, shown beside the Save button.
+  const [saveError, setSaveError] = useState('');
+  const saveRowRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => { if (saveError) saveRowRef.current?.scrollIntoView({ block: 'end' }); }, [saveError]);
   const [isReordering, setIsReordering] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const reorderInFlight = React.useRef(false);
@@ -148,8 +137,9 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   }, [users, isCreatorOrGM, isManager, currentUser]);
 
   const availableRoles = useMemo(() => {
-    return getAssignableRoles(currentUser, roles);
-  }, [currentUser, roles]);
+    const allowed = assignableRoleIds(currentUser, editingUser);
+    return roles.filter(role => allowed.includes(role.id));
+  }, [currentUser, roles, editingUser?.id, editingUser?.role]);
 
   const isEditingSelf = Boolean(editingUser && editingUser.id && editingUser.id === currentUser?.id);
   // PINs (owner, 7 Dec 2026): only for people who cannot approve, manage or open Settings once the form is saved.
@@ -482,14 +472,17 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   const handleUserSave = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!editingUser || isSavingUser) return;
-    if (!isOnline) return notify("You're offline. Connect to the internet to save this person.");
+    setSaveError('');
+    if (!isOnline) return setSaveError("You're offline. Connect to the internet to save this person.");
     const loginProblem = signInProblem();
-    if (loginProblem) return notify(loginProblem);
+    if (loginProblem) { setActiveModalTab('details'); return setSaveError(loginProblem); }
+    if (!editingUser.displayName.trim()) { setActiveModalTab('details'); return setSaveError('Enter a display name.'); }
+    if (!editingUser.id && !passwordInput.trim()) { setActiveModalTab('details'); return setSaveError('Enter a password for this person.'); }
     const secretProblem = passwordInput.trim() ? passwordProblem(passwordInput, pinOk) : null;
-    if (secretProblem) return notify(secretProblem);
-    if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') return notify('Tick at least one workspace: Orders, HACCP or Menu.');
+    if (secretProblem) { setActiveModalTab('details'); return setSaveError(secretProblem); }
+    if (!editingUser.workspaces?.length && editingUser.role !== 'CREATOR') { setActiveModalTab('details'); return setSaveError('Tick at least one workspace: Orders, HACCP or Menu.'); }
     const noBranch = accessGaps(editingUser).warnings.find(w => w.tab === 'locations');
-    if (noBranch) { setActiveModalTab('locations'); return notify(noBranch.text); }
+    if (noBranch) { setActiveModalTab('locations'); return setSaveError(noBranch.text); }
 
     setIsSavingUser(true);
     try {
@@ -533,7 +526,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         err?.message?.includes('quota limit');
 
       if (isQuota) {
-        notify('The database is busy, so this person was not saved. Your details are still in the form. Try again in a few minutes.');
+        setSaveError('The database is busy. Your details are still in the form. Try again in a few minutes.');
         return;
       }
 
@@ -554,7 +547,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
         return;
       }
 
-      notify('Could not save this person: ' + (err.message || 'please try again'));
+      setSaveError(err.message || 'Please try again.');
     } finally {
       setIsSavingUser(false);
     }
@@ -612,6 +605,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
   // Helper to open edit modal with complete initialized access fields
   const handleOpenEdit = (user: User) => {
     setActiveModalTab('details');
+    setSaveError('');
     setPasswordInput('');
     setReauthAttempts(0);
     setLoginInput(loginLabel(user));
@@ -645,6 +639,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
 
   const handleOpenNew = () => {
     setActiveModalTab('details');
+    setSaveError('');
     setPasswordInput('');
     setReauthAttempts(0);
     setLoginInput('');
@@ -933,6 +928,7 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                       <option value="" disabled>Select role</option>
                       {availableRoles.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
+                    {currentUser?.role === 'CREATOR' && editingUser.role !== 'CREATOR' && <p className="text-xs text-gray-500 mt-1">Admin is the owner's own role and cannot be given to anyone else. For a senior person choose {roles.find(r => r.id === 'GM')?.name || 'General Manager'}, who works across all branches and suppliers.</p>}
                   </div>
 
                   <div className="pt-2">
@@ -1128,7 +1124,8 @@ export const AdminUsers: React.FC<{transferOnly?: boolean}> = ({transferOnly=fal
                   {check.warnings.map(w => <p key={w.text} className="m-0 mt-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-800">{w.text} <button type="button" className="font-bold underline" onClick={() => setActiveModalTab(w.tab)}>Open {w.tab === 'locations' ? 'Location access' : 'Supplier access'}</button></p>)}
                 </div>;
               })()}
-              <div className="flex justify-between items-center pt-4 border-t border-gray-100 mt-4">
+              {saveError && <p role="alert" className="m-0 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>Not saved. {saveError}</span></p>}
+              <div ref={saveRowRef} className="flex justify-between items-center pt-4 border-t border-gray-100 mt-4">
                 <button 
                   type="button" 
                   onClick={editorClose.requestClose} 
