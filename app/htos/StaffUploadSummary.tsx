@@ -2,7 +2,7 @@ import React from 'react';
 import {tr} from './i18n';
 import type {OrderRecord} from '../../types';
 import type {InvoiceCase} from '../../shared/invoice-case';
-import {staffInvoiceStatus,type InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
+import {staffInvoiceStatus,processingStep,processingSummaries,type InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
 import {Button,Tag,day,shortId} from './ui';
 import './staff-upload-summary.css';
 import {UPLOAD_PAGE,staffUploadOrders} from './staffUploadOrders';
@@ -27,5 +27,27 @@ export function StaffUploadList({orders,summaries,busy,error,onOpen,onRetry,filt
  {busy&&<p role="status">{tr('Loading upload statuses…')}</p>}
  <div className="ic-staff-upload-list">{visible.map(o=>{const s=summaries[o.id],count=s?.documents||0;return <article key={o.id}><div><strong>{o.supplierNameSnapshot}</strong><small>{o.branchNameSnapshot} · {day(o.deliveryDate)} · #{shortId(o.id)}{s?.checkedBy?` · Checked by ${s.checkedBy}`:''}</small><div className="ic-staff-upload-tags"><Tag>{tr(busy?'Loading…':!s?'Status unavailable':count===1?'1 document saved':count?'{n} documents saved':'Not uploaded',{n:count})}</Tag>{s&&<Tag>{s.receipt==='SUBMITTED'?tr('Report submitted'):s.receipt==='DRAFT'?tr('Report draft'):tr('Report needed')}</Tag>}{(s?.receipt==='SUBMITTED'||s?.sentBack)&&<Tag tone={staffInvoiceStatus(s).tone}>{staffInvoiceStatus(s).label}</Tag>}</div></div><Button variant="secondary" onClick={()=>onOpen(o)}>{s?.receipt==='SUBMITTED'?tr('View summary'):tr('Upload / report')}</Button></article>;})}</div>
  {!visible.length&&!busy&&<p>{tr('No orders in this view.')}</p>}{pages>1&&<nav className="h-history-pager" aria-label={tr('Upload pages')}><Button variant="secondary" disabled={current===0} onClick={()=>onPage(current-1)}>{tr('Newer')}</Button><span role="status">{tr('Page {page} of {pages}',{page:current+1,pages})}</span><Button variant="secondary" disabled={current>=pages-1} onClick={()=>onPage(current+1)}>{tr('Older')}</Button></nav>}<a className="h-button quiet" href="#/orders">{tr('Older orders in Order history')}</a>
+ </section>;
+}
+
+/**
+ * Processing list (owner, 22 Dec 2026, Dext-style option 4): invoices sent in the last day and where each one is:
+ * Uploaded, Reading, Done. Staff can leave the screen after Send; the AI keeps reading on the server.
+ */
+export function StaffProcessingList({orders,summaries,onOpen}:{orders:OrderRecord[];summaries:Record<string,InvoiceReceiptSummary>;onOpen:(order:OrderRecord)=>void}){
+ const sent=processingSummaries(Object.values(summaries)).map(s=>({s,o:orders.find(o=>o.id===s.id)})).filter((x):x is {s:InvoiceReceiptSummary;o:OrderRecord}=>!!x.o).slice(0,8);
+ if(!sent.length)return null;
+ const steps=(s:InvoiceReceiptSummary)=>{const step=processingStep(s);return [
+  {label:tr('Uploaded'),state:'done'},
+  {label:step==='READING'?tr('Reading…'):step==='WITH_ACCOUNTS'?tr('Accounts reads it'):tr('Read'),state:step==='READING'?'now':step==='WITH_ACCOUNTS'?'todo':'done'},
+  {label:tr('Sent to Accounts'),state:step==='READING'?'todo':'done'},
+ ];};
+ return <section className="ic-processing" aria-label={tr('Sent today')}>
+  <h2>{tr('Sent today')}</h2>
+  <ul>{sent.map(({s,o})=><li key={o.id}>
+   <button type="button" onClick={()=>onOpen(o)}><strong>{o.supplierNameSnapshot}</strong><small>{o.branchNameSnapshot} · #{shortId(o.id)}{s.submittedAt?' · '+new Date(s.submittedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'}):''}</small></button>
+   <ol className="ic-processing-steps" aria-label={tr('Progress')}>{steps(s).map((x,i)=><li key={i} className={'is-'+x.state}>{x.state==='done'?'✓ ':x.state==='now'?'⏳ ':''}{x.label}</li>)}</ol>
+  </li>)}</ul>
+  <small>{tr('You can close HTOS after Send. The AI reads the invoice on the server, and Accounts checks it.')}</small>
  </section>;
 }

@@ -68,6 +68,7 @@
     "lucide-react": "^0.368.0",
     "nodemailer": "^10.1.0",
     "papaparse": "^5.5.3",
+    "pdfjs-dist": "^5.7.284",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.4",

@@ -1,2 +1,47 @@
 .ic-staff-upload-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:16px}.ic-staff-upload-heading h1{font-size:28px;margin:0 0 6px}.ic-staff-upload-heading p{margin:0}.ic-staff-upload-heading select{font:inherit;padding:10px;min-height:44px;border:1px solid #ccd6c3;border-radius:7px;background:#fff}.ic-staff-upload-list{border:1px solid #ccd6c3;border-radius:8px;background:#fff;overflow:hidden}.ic-staff-upload-list article{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px;border-bottom:1px solid #d7dfd0}.ic-staff-upload-list article:last-child{border:0}.ic-staff-upload-list small{display:block;margin:4px 0;color:#52634b}.ic-staff-upload-tags,.ic-staff-summary-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.ic-staff-summary{border:1px solid #ccd6c3;border-radius:8px;background:#f3f5ee;padding:12px;margin:12px 0}.ic-staff-summary p{margin:8px 0}.ic-staff-summary ul{padding-left:20px;margin:8px 0}.ic-staff-summary li{margin:5px 0}.ic-staff-summary small{color:#52634b}@media(max-width:640px){.ic-staff-upload-list article{align-items:flex-start;flex-direction:column;gap:10px}.ic-staff-upload-list article>.h-button{width:100%}.ic-staff-upload-heading h1{font-size:24px}.ic-staff-summary{font-size:14px}}
 .ic-staff-uploads .h-history-pager{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:16px 0;color:#52634b;font-size:14px}
+
+/* Snap first (22 Dec 2026): photo before choosing the order. */
+.ic-snap-first{margin:0 0 14px;padding:14px;border:1px solid #d7e3da;border-radius:12px;background:#f4f8f3}
+.ic-snap-start{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ic-snap-start .h-button{min-height:48px;font-size:16px}
+.ic-snap-start small{color:#4d5f56}
+.ic-snap-panel{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:start}
+.ic-snap-thumb{width:120px;max-height:170px;object-fit:cover;border-radius:6px;border:1px solid #d8ded5;background:#fff}
+.ic-snap-choice{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ic-snap-choice p{margin:0}
+.ic-snap-suggest>p{font-weight:700;font-size:15px}
+.ic-snap-order{display:flex;flex-direction:column;gap:2px;margin:6px 0 10px;padding:10px 12px;border-radius:8px;background:#fff;border:2px solid #2d6a4f}
+.ic-snap-order small,.ic-snap-list small{color:#5b6b63}
+.ic-snap-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ic-snap-list button{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border:1px solid #d8ded5;border-radius:8px;background:#fff;text-align:left;cursor:pointer;min-height:48px}
+.ic-snap-list button:hover{border-color:#2d6a4f;background:#f7faf6}
+@media(max-width:520px){.ic-snap-panel{grid-template-columns:72px minmax(0,1fr)}.ic-snap-thumb{width:72px;max-height:110px}.ic-snap-start .h-button{width:100%;justify-content:center}}
+
+/* Processing list (22 Dec 2026): Uploaded, Reading, Done for invoices sent in the last day. */
+.ic-processing{margin:0 0 14px;padding:12px 14px;border:1px solid #e4e8df;border-radius:12px;background:#fff}
+.ic-processing h2{margin:0 0 8px;font-size:15px}
+.ic-processing>ul{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:6px}
+.ic-processing>ul>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0;border-top:1px solid #f0f2ec}
+.ic-processing>ul>li:first-child{border-top:0}
+.ic-processing button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;border:0;background:none;padding:0;text-align:left;cursor:pointer}
+.ic-processing small{color:#5b6b63}
+.ic-processing-steps{display:flex;gap:4px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.ic-processing-steps li{padding:3px 8px;border-radius:999px;font-size:12px;font-weight:600;background:#eef1ec;color:#6b7a72}
+.ic-processing-steps li.is-done{background:#e3f1e7;color:#1f6b3f}
+.ic-processing-steps li.is-now{background:#fff4d6;color:#8a5a00}
+@media(max-width:520px){.ic-snap-panel{grid-template-columns:minmax(0,1fr)}.ic-snap-thumb{width:96px;max-height:120px}.ic-snap-choice .ic-row{flex-direction:column;align-items:stretch}.ic-snap-choice .ic-row .h-button{width:100%;justify-content:center}}
+/* Several invoices in one go (22 Dec 2026). */
+.ic-snap-heading{margin:0 0 4px;font-size:16px}
+.ic-snap-many{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ic-snap-many>li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:start;padding:8px;border-radius:8px;background:#fff;border:1px solid #e4e8df}
+.ic-snap-thumb.small{width:64px;max-height:90px}
+.ic-snap-select{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:#33443c}
+.ic-snap-select select{min-height:44px;font-size:14px;width:100%}
+.ic-snap-select select[aria-invalid="true"]{border-color:#b42318}
+.ic-snap-many small[role=alert]{color:#b42318}
+.ic-snap-many-actions{flex-wrap:wrap;gap:8px}
+.ic-queue-note{margin-bottom:8px}
+@media(max-width:520px){.ic-snap-many>li{grid-template-columns:56px minmax(0,1fr)}.ic-snap-thumb.small{width:56px}.ic-snap-many-actions{flex-direction:column;align-items:stretch}}
+.ic-snap-many .ic-snap-choice>.h-button{align-self:flex-start;min-height:36px;padding:4px 6px}
+@media(max-width:520px){.ic-snap-many-actions .h-button{width:100%;justify-content:center}}

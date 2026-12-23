@@ -35,7 +35,7 @@ test('a genuine checked zero remains valid, with approval still separate',()=>{
 });
 test('permission-scoped summary exposes only safe progress, never prices or raw reading',()=>{
  const r=sampleReviewed(),before=structuredClone(r),summary=invoiceReceiptSummary(r.id,r);
- assert.deepEqual(Object.keys(summary).sort(),['documents','id','progress','receipt','status']);
+ assert.deepEqual(Object.keys(summary).sort(),['documents','id','progress','receipt','status','submittedAt']);
  assert.deepEqual(Object.keys(summary.progress!).sort(),['stage']);
  assert.deepEqual(r,before);assert.equal(JSON.stringify(summary).includes('expectedPrice'),false);
 });

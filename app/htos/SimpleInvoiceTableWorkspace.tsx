@@ -13,7 +13,7 @@ import {activeDocuments} from '../../shared/invoice-case';
 import {InvoiceClaimEmail} from './InvoiceClaimEmail';
 import {InvoiceReadingPanel} from './InvoiceReadingPanel';
 import {InvoiceAutoRead} from './InvoiceAutoRead';
-import {InvoiceViewer,EnlargeButton} from './InvoiceViewer';
+import {InvoicePages} from './InvoiceViewer';
 import {aiFieldMarks,aiFieldHint} from '../../shared/invoice-ai-fields';
 import {invoiceIssueList,type InvoiceIssueItem} from '../../shared/invoice-issue-list';
 import {branchNames,isWeightUnit,supplierMemory,supplierNames} from '../../shared/invoice-supplier-memory';
@@ -24,7 +24,7 @@ import {invoiceLevelChecks} from '../../shared/invoice-level-checks';
 import {useInvoiceUploadPending} from './InvoiceUploadPreview';
 import {LaterDeliveries} from './LaterDeliveries';
 import {Button,Heading,Tag,api,day,money} from './ui';
-import {Check,ChevronDown,ChevronUp,Copy,FileText,PanelRightClose,PanelRightOpen,X} from 'lucide-react';
+import {Check,ChevronDown,ChevronUp,FileText,PanelRightClose,PanelRightOpen,X} from 'lucide-react';
 import './invoice-cases.css';
 import {documentDisplayName,documentDownloadName} from '../../shared/invoice-document-name';
 import {InvoiceCodeUpdate} from './InvoiceCodeUpdate';
@@ -134,10 +134,10 @@ export function SimpleInvoiceTableWorkspace({
  // Cleaned-up scan the AI read (cropped + enhanced). Shown first; the original stays one click away.
  const [docScan,setDocScan]=useState<{id:string;url:string}|null>(null);
  const [docView,setDocView]=useState<'scan'|'original'>('scan');
- const [viewerOpen,setViewerOpen]=useState(false);
+ // Enlarge widens the invoice panel in place (22 Dec 2026), instead of opening a full-screen window.
+ const [docWide,setDocWide]=useState(false);
  const scanUrlRef=useRef('');
  const [docError,setDocError]=useState('');
- const [copiedRef,setCopiedRef]=useState(false);
  const [readingOpen,setReadingOpen]=useState(false);
  const [uploadOpen,setUploadOpen]=useState(false);
  const [showAllChecks,setShowAllChecks]=useState(false);
@@ -611,17 +611,6 @@ export function SimpleInvoiceTableWorkspace({
   }
  };
 
- const copyRefToClipboard=async()=>{
-  const value=invoiceRef.trim()||record.invoiceReference;
-  if(!value)return;
-  try{
-   await navigator.clipboard?.writeText(value);
-   setCopiedRef(true);
-   window.setTimeout(()=>setCopiedRef(false),1800);
-  }catch{
-   setNotice(`Invoice ref: ${value}`);
-  }
- };
 
  /** After a wrong upload is removed: forget it as the invoice file; Replace opens the upload straight away. */
  const afterRemove=(id:string,replace:boolean)=>{
@@ -1046,7 +1035,7 @@ export function SimpleInvoiceTableWorkspace({
   {alertMessage&&<p role="alert" className="h-notice error">{alertMessage}</p>}
   {notice&&<p role="status" className="h-notice success">{notice}</p>}
 
-  <div className={`ic-simple-split ${showDocPane?'has-doc':''}`}>
+  <div className={`ic-simple-split ${showDocPane?'has-doc':''}${showDocPane&&docWide?' doc-wide':''}`}>
    <div className="ic-simple-main">
     <div className="ic-simple-tabs" role="tablist" aria-label="Invoice workspace sections">
      <button
@@ -1183,7 +1172,7 @@ export function SimpleInvoiceTableWorkspace({
        <div className="h-panel-head ic-simple-card-head">
         <div>
          <h2>1. Invoice details &amp; totals</h2>
-         <p>{hasDraft?'The AI filled these from the invoice. Check each box marked "Filled by AI" against the scan.':'The AI has not read this invoice. Type the invoice number, date and totals from the scan (press Enlarge on the scan to read it).'}</p>
+         <p>{hasDraft?'The AI filled these from the invoice. Check each box marked "Filled by AI" against the scan.':'The AI has not read this invoice. Type the invoice number, date and totals from the scan (zoom in on the invoice beside this to read it).'}</p>
         </div>
         <div className="ic-simple-head-controls">
          <span className={`ic-simple-math-status ${totalsCheck.linesPlusAdjustmentMatchesNet?'ok':'warn'}`}>
@@ -1934,75 +1923,38 @@ export function SimpleInvoiceTableWorkspace({
     )}
    </div>
 
-   {showDocPane&&(()=>{const hasScan=!!docScan&&docScan.id===docPreview?.id&&docPreview?.mime!=='application/pdf';const scanShown=hasScan&&docView==='scan';return(
-    <aside className="ic-simple-doc-pane" aria-label="Invoice document preview">
+   {showDocPane&&(()=>{const hasScan=!!docScan&&docScan.id===docPreview?.id&&docPreview?.mime!=='application/pdf';const scanShown=hasScan&&docView==='scan';const docs=activeDocuments(record);return(
+    <aside className={`ic-simple-doc-pane${docWide?' is-wide':''}`} aria-label="Invoice document preview">
      <div className="ic-simple-doc-head">
       <div className="ic-simple-doc-title">
        <FileText size={16} aria-hidden="true"/>
        <strong title={primaryDoc?.name}>{primaryDoc?documentDisplayName(record,primaryDoc):'Uploaded document'}</strong>
       </div>
       <div className="ic-simple-doc-actions">
-       {(invoiceRef.trim()||record.invoiceReference)&&(
-        <button type="button" className="ic-simple-doc-btn" onClick={()=>void copyRefToClipboard()}>
-         <Copy size={13} aria-hidden="true"/>
-         {copiedRef?'Copied':'Copy ref'}
-        </button>
-       )}
-       {docPreview&&!docLoading&&!docError&&<EnlargeButton onClick={()=>setViewerOpen(true)}/>}
-       <button type="button" className="ic-simple-doc-close" aria-label="Close document preview" onClick={()=>setShowDocPane(false)}>
+       <button type="button" className="ic-simple-doc-close" aria-label="Close document preview" onClick={()=>{setShowDocPane(false);setDocWide(false);}}>
         <X size={16}/>
        </button>
       </div>
      </div>
 
-     {activeDocuments(record).length>1&&(
+     {/* One row of choices (22 Dec 2026): which file, and for an older photo, the cleaned-up scan or the photo. */}
+     {(docs.length>1||hasScan)&&(
       <div className="ic-simple-doc-switcher" role="group" aria-label="Switch document">
-       {activeDocuments(record).map(doc=>(
-        <button
-         key={doc.id}
-         type="button"
-         className={doc.id===activeDocId?'active':''}
-         onClick={()=>setSelectedDocId(doc.id)}>
+       {docs.length>1&&docs.map(doc=>(
+        <button key={doc.id} type="button" className={doc.id===activeDocId?'active':''} aria-pressed={doc.id===activeDocId} onClick={()=>setSelectedDocId(doc.id)}>
          {documentDisplayName(record,doc)}
         </button>
        ))}
-      </div>
-     )}
-
-     {hasScan&&(
-      <div className="ic-simple-doc-switcher" role="group" aria-label="Which picture to show">
-       <button type="button" className={scanShown?'active':''} aria-pressed={scanShown} onClick={()=>setDocView('scan')}>Cleaned-up scan</button>
-       <button type="button" className={!scanShown?'active':''} aria-pressed={!scanShown} onClick={()=>setDocView('original')}>Original photo</button>
+       {hasScan&&<button type="button" className="ic-simple-doc-scan-toggle" onClick={()=>setDocView(scanShown?'original':'scan')}>{scanShown?'Show original photo':'Show cleaned-up scan'}</button>}
       </div>
      )}
 
      <div className="ic-simple-doc-body">
       {docLoading&&<p role="status" className="h-muted" style={{padding:16}}>Loading document…</p>}
       {docError&&<p role="alert" className="h-notice error" style={{margin:12}}>{docError}</p>}
-      {!docLoading&&!docError&&docPreview&&(
-       docPreview.mime==='application/pdf'
-        ? <iframe title={docPreview.name} src={docPreview.url} className="ic-simple-doc-frame"/>
-        : (scanShown
-         ? <button type="button" className="ic-simple-doc-zoom" onClick={()=>setViewerOpen(true)} aria-label="Enlarge the cleaned-up scan"><img alt={`Cleaned-up scan of ${docPreview.name}`} src={docScan!.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/></button>
-         : <button type="button" className="ic-simple-doc-zoom" onClick={()=>setViewerOpen(true)} aria-label="Enlarge the invoice"><img alt={docPreview.name} src={docPreview.url} className="ic-simple-doc-img" referrerPolicy="no-referrer"/></button>)
-      )}
+      {!docLoading&&!docError&&docPreview&&<InvoicePages wide={docWide} onWide={setDocWide}
+       doc={scanShown?{url:docScan!.url,name:docPreview.name,mime:'image/jpeg',alt:`Cleaned-up scan of ${docPreview.name}`}:{url:docPreview.url,name:docPreview.name,mime:docPreview.mime,alt:docPreview.name}}/>}
      </div>
-
-     {docPreview&&(
-      <div className="ic-simple-doc-foot">
-       <button type="button" className="h-text-link ic-simple-doc-enlarge" onClick={()=>setViewerOpen(true)}>Enlarge to read</button>
-       <span aria-hidden="true"> · </span>
-       <a className="h-text-link" href={docPreview.url} download={docPreview.name}>Download original file</a>
-      </div>
-     )}
-     {viewerOpen&&docPreview&&<InvoiceViewer
-      doc={scanShown?{url:docScan!.url,name:docPreview.name,mime:'image/jpeg',alt:`Cleaned-up scan of ${docPreview.name}`}:{url:docPreview.url,name:docPreview.name,mime:docPreview.mime,alt:docPreview.name}}
-      onClose={()=>setViewerOpen(false)}
-      choices={<div className="ic-viewer-choices" role="group" aria-label="Which document to show">
-       {activeDocuments(record).length>1&&activeDocuments(record).map(doc=><button key={doc.id} type="button" className={doc.id===activeDocId?'active':''} aria-pressed={doc.id===activeDocId} onClick={()=>setSelectedDocId(doc.id)}>{documentDisplayName(record,doc)}</button>)}
-       {hasScan&&<><button type="button" className={scanShown?'active':''} aria-pressed={scanShown} onClick={()=>setDocView('scan')}>Cleaned-up scan</button><button type="button" className={!scanShown?'active':''} aria-pressed={!scanShown} onClick={()=>setDocView('original')}>Original photo</button></>}
-      </div>}
-     />}
     </aside>
    );})()}
   </div>

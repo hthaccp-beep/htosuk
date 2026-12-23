@@ -26,14 +26,15 @@ export function jpegUnder(c:Pick<HTMLCanvasElement,'toDataURL'>,maxBytes:number,
  for(const q of qualities){const url=c.toDataURL('image/jpeg',q);if(!url.startsWith('data:image/jpeg;base64,'))continue;const base64=url.slice(23),bytes=bytesOf(base64);if(bytes.length<=maxBytes)return {base64,bytes};}
  throw new Error('This page is still too large. Take the photo a little further from the page.');
 }
-export interface ScanUpload {pdf:File;plan:PreparedInvoiceJob;colourCopies:File[]}
+/** 9.111 (owner, 22 Dec 2026): one file per invoice. The colour copy of each photo is no longer made or saved. */
+export interface ScanUpload {pdf:File;plan:PreparedInvoiceJob}
 /** Build one PDF and the AI reading sections from the cleaned pages, in page order. */
 export async function buildScanUpload(pages:PreparedPhoto[],name:string):Promise<ScanUpload>{
  if(!pages.length)throw new Error('Take a photo of the first page.');
  if(pages.length>scanPdfLimits.pages)throw new Error(`Up to ${scanPdfLimits.pages} pages at a time. Upload the rest as a separate document.`);
  const {jsPDF}=await import('jspdf');
  let pdf:InstanceType<typeof jsPDF>|null=null;
- const sections:PreparedInvoiceSection[]=[],colourCopies:File[]=[];
+ const sections:PreparedInvoiceSection[]=[];
  const add=async(id:string,kind:PreparedInvoiceSection['kind'],page:number,c:HTMLCanvasElement)=>{
   const {base64,bytes}=jpegUnder(c,scanPdfLimits.sectionBytes,[.85,.78,.7,.6]);
   sections.push({id,kind,page,sha256:await digest(bytes),base64,width:c.width,height:c.height,reservePence:60});
@@ -53,13 +54,9 @@ export async function buildScanUpload(pages:PreparedPhoto[],name:string):Promise
   const bands=page.bands.length?page.bands:[{top:0,bottom:img.height}];
   for(const [b,band] of bands.entries()){const c=grey(img,scanPdfLimits.aiWidth,band.top,band.bottom);try{if(c.height>=16)await add(`p${n}-rows-${b+1}`,'rows',n,c);}finally{release(c);}}
   if(index===pages.length-1){const c=grey(img,scanPdfLimits.aiWidth);try{await add('totals','totals',n,c);}finally{release(c);}}
-  // Evidence: a small colour copy of the original photo.
-  const original=await loadImage(page.originalUrl),cc=document.createElement('canvas'),s=Math.min(1,scanPdfLimits.colourWidth/Math.max(original.width,original.height));
-  cc.width=Math.round(original.width*s);cc.height=Math.round(original.height*s);
-  try{const ctx=cc.getContext('2d');if(!ctx)throw new Error('Unable to prepare the scan in this browser.');ctx.drawImage(original,0,0,cc.width,cc.height);const {bytes}=jpegUnder(cc,scanPdfLimits.colourBytes,[.72,.62,.52]);colourCopies.push(new File([bytes],`${name} original page ${n}.jpg`,{type:'image/jpeg'}));}finally{release(cc);}
  }
  if(sections.length>40)throw new Error('These pages are too long to read in one go. Upload fewer pages at a time.');
  const pdfBytes=new Uint8Array(pdf!.output('arraybuffer'));
  const file=new File([pdfBytes],name+'.pdf',{type:'application/pdf'});
- return {pdf:file,plan:{documentHash:await digest(pdfBytes),revision:'photo-sections-v1',sections,confirmed:true},colourCopies};
+ return {pdf:file,plan:{documentHash:await digest(pdfBytes),revision:'photo-sections-v1',sections,confirmed:true}};
 }
