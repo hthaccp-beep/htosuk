@@ -8,9 +8,6 @@ export const scanPdfLimits = {
   /** AI reading sections: greyscale JPEG, sharp enough for small print. */
   aiWidth: 2200,
   sectionBytes: 900 * 1024,
-  /** Small colour copy of each original photo, kept as evidence. */
-  colourWidth: 1600,
-  colourBytes: 400 * 1024,
 };
 /** Scanned PDF pages are read through prepared sections, one section page number per PDF page. */
 export const maxPreparedPage = scanPdfLimits.pages;

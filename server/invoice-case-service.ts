@@ -3,6 +3,7 @@ import {invoiceReceiptSummary} from '../shared/invoice-receipt-summary.ts';
 import {invoiceCaseRead,invoiceCaseReadingState,type InvoiceReadGate} from './invoice-case-reader.ts';
 import {invoicePreparationAction} from './invoice-preparation-storage.ts';
 import {laterDeliveryAction} from './later-delivery-service.ts';
+import {invoiceFileStore,invoiceDocumentPath,pauseInvoiceFileStore,loadInvoiceDocumentBase64,InvoiceFileError} from './invoice-file-store.ts';
 import {createHash} from 'node:crypto';
 import {FieldPath} from 'firebase-admin/firestore';
 import {emptyInvoiceCase,canReviewInvoices,invoiceScope,filterInvoiceCases,invoiceTodoStatuses,type InvoiceCase,type InvoiceDocument} from '../shared/invoice-case.ts';
@@ -128,10 +129,9 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
   const snap=await ref.get();if(!snap.exists)throw new InvoiceCaseError('Invoice record not found.',404);
   const record=snap.data() as InvoiceCase;access(user,roles,record);
   const document=record.documents.find(d=>d.id===body.documentId);if(!document||(document.kind==='CREDIT'&&!isInvoiceAccounts(user,roles)&&!isInvoiceApprover(user,roles)))throw new InvoiceCaseError('Document not available.',404);
-  const docRef=db.collection('_invoice_case_documents').doc(id(document.id)),manifest=await docRef.get();if(manifest.data()?.caseId!==caseId)throw new InvoiceCaseError('Document not available.',404);
-  const chunks=await Promise.all(Array.from({length:manifest.data().parts},(_,i)=>docRef.collection('parts').doc(String(i)).get()));
-  const base64=chunks.map((d:any)=>d.data()?.base64||'').join('');if(createHash('sha256').update(Buffer.from(base64,'base64')).digest('hex')!==document.sha256)throw new InvoiceCaseError('Document integrity check failed.',503);
-  return {mime:document.mime,name:document.name,base64};
+  // 9.111: the file may be in Firebase Storage (new uploads) or in the database (older uploads).
+  try{const base64=await loadInvoiceDocumentBase64(db,id(document.id),{caseId,sha256:document.sha256});return {mime:document.mime,name:document.name,base64};}
+  catch(e){if(e instanceof InvoiceFileError)throw new InvoiceCaseError(e.message,e.status);throw e;}
  }
  return db.runTransaction(async(tx:any)=>{
   const [snap,orderSnap,freshUser,freshRoles]=await Promise.all([tx.get(ref),tx.get(db.collection('orders').doc(caseId)),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);
@@ -158,8 +158,13 @@ export async function invoiceCaseAction(db:any,uid:string,body:any,enabled=false
     tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,next);return {record:view(u,p,next),documentId};}
    const at=new Date().toISOString(),document:InvoiceDocument={id:documentId,kind:body.kind,name:body.name,mime:upload.mime,size:upload.bytes.length,sha256:upload.sha256,uploadedAt:at,uploadedBy:uid,...(body.lineId?{lineId:body.lineId}:{})};
    const next=clean({...record,documents:[...record.documents,document],version:record.version+1,updatedAt:at,audit:[...record.audit,{at,by:uid,action:'upload-document',details:document.kind}]});
-   const docRef=db.collection('_invoice_case_documents').doc(documentId),parts=body.base64.match(/.{1,700000}/g);
-   tx.set(docRef,{caseId,parts:parts.length,document});parts.forEach((base64:string,i:number)=>tx.set(docRef.collection('parts').doc(String(i)),{base64}));
+   const docRef=db.collection('_invoice_case_documents').doc(documentId);
+   // 9.111 (owner, 22 Dec 2026): new files go to Firebase Storage; the database keeps only where it is.
+   // If Storage is not set up or the save fails, the file is saved in the database as before.
+   const store=await invoiceFileStore();let storagePath='';
+   if(store){const path=invoiceDocumentPath(caseId,documentId);try{await store.save(path,upload.bytes,upload.mime);storagePath=path;}catch{pauseInvoiceFileStore();}}
+   if(storagePath)tx.set(docRef,{caseId,parts:0,storagePath,document});
+   else{const parts=body.base64.match(/.{1,700000}/g);tx.set(docRef,{caseId,parts:parts.length,document});parts.forEach((base64:string,i:number)=>tx.set(docRef.collection('parts').doc(String(i)),{base64}));}
    tx.set(ref.collection('revisions').doc(String(record.version)),clean(record));tx.set(ref,next);return {record:view(u,p,next),documentId};
   }
   if(body.action!=='invoice-case-command')throw new InvoiceCaseError('Unknown invoice action.');

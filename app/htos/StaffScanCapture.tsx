@@ -32,7 +32,7 @@ const kb=(n:number)=>n<1024*1024?Math.max(1,Math.round(n/1024))+' KB':(n/1024/10
  * Uploading runs in the background while staff fill in the rest of the report.
  * Reuses InvoicePhotoPreparation (crop and clean-up) and the existing upload and preparation commands.
  */
-export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kind:'INVOICE'|'DELIVERY';label:string;disabled?:boolean;onRecord:(record:InvoiceCase)=>void;onDocument:(documentId:string)=>void;onState:(state:ScanState)=>void;onPages?:(photos:PreparedPhoto[])=>void}>(function StaffScanCapture({record,kind,label,disabled=false,onRecord,onDocument,onState,onPages},ref){
+export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kind:'INVOICE'|'DELIVERY';label:string;disabled?:boolean;onRecord:(record:InvoiceCase)=>void;onDocument:(documentId:string)=>void;onState:(state:ScanState)=>void;onPages?:(photos:PreparedPhoto[])=>void;initialPhoto?:File}>(function StaffScanCapture({record,kind,label,disabled=false,onRecord,onDocument,onState,onPages,initialPhoto},ref){
  const request=useCheckWorkflow();
  const [pages,setPages]=useState<Page[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[opening,setOpening]=useState(false);
  const [saved,setSaved]=useState<{documentId:string;pages:number;bytes:number;prepared:boolean}|null>(null);
@@ -72,9 +72,8 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
    const scan=await buildScanUpload(current.map(p=>p.photo!),name);
    setMessage(`Uploading the scanned PDF (${current.length} ${current.length===1?'page':'pages'}, ${kb(scan.pdf.size)})… you can carry on below.`);
    const documentId=await upload(scan.pdf,kind);onDocument(documentId);
-   // Small colour copies for disputes, then the AI's reading sections. Both are optional extras:
-   // the PDF above is already saved for Accounts.
-   for(const [i,copy] of scan.colourCopies.entries()){setMessage(`Saving the colour copy of page ${i+1}…`);await upload(copy,'ORIGINAL');}
+   // Then the AI's reading pictures, an optional extra: the PDF above is already saved for Accounts.
+   // 9.111 (owner, 22 Dec 2026): one file per invoice, so no colour copy of the photo is saved any more.
    let prepared=false;
    try{
     await uploadInvoicePreparation(send,{caseId:record.id,documentId,expectedVersion:version.current},scan.plan,(done,total)=>setMessage(`Getting the scan ready for the AI: ${done} of ${total}…`));
@@ -86,6 +85,9 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
   }catch(e){setError((e as Error).message+' Your pages are still here. Press Try again.');setMessage('');return false;}
   finally{setBusy(false);}
  };
+ // Snap first (22 Dec 2026): the photo staff took before choosing the order becomes page 1, once.
+ const startedWith=useRef<File|null>(null);
+ useEffect(()=>{if(initialPhoto&&startedWith.current!==initialPhoto&&!record.receipt.submittedAt){startedWith.current=initialPhoto;void addPhoto(initialPhoto);}},[initialPhoto]);// eslint-disable-line react-hooks/exhaustive-deps
  const run=()=>{if(!running.current)running.current=save().finally(()=>{running.current=null;});return running.current;};
  useImperativeHandle(ref,()=>({
   finish:async()=>{if(running.current&&!await running.current)return false;return pagesRef.current.length?run():true;},

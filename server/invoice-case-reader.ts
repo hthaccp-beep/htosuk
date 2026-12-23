@@ -1,5 +1,6 @@
 import {readSupplierMemory,withSupplierMemory} from './invoice-supplier-memory-store.ts';
 import {createHash} from 'node:crypto';
+import {loadInvoiceDocumentBase64,InvoiceFileError} from './invoice-file-store.ts';
 import {attachInvoiceExtraction} from '../shared/invoice-extraction.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
 import {assertInvoiceScanAccess,InvoiceCaseError} from './invoice-case-validation.ts';
@@ -118,11 +119,10 @@ export async function invoiceCaseRead(db:any,uid:string,body:any,gate?:InvoiceRe
  });
  let result:InvoiceReaderResult|undefined;
  try {
-  const docRef=db.collection('_invoice_case_documents').doc(started.document.id),manifest=await docRef.get(),data=manifest.data();
-  if(data?.caseId!==body.caseId||!Number.isInteger(data.parts)||data.parts<1||data.parts>6)throw new Error('Document unavailable.');
-  const chunks=await Promise.all(Array.from({length:data.parts},(_,i)=>docRef.collection('parts').doc(String(i)).get()));
-  const base64=chunks.map((s:any)=>s.data()?.base64||'').join('');
-  if(createHash('sha256').update(Buffer.from(base64,'base64')).digest('hex')!==started.document.sha256)throw new Error('Document integrity failure.');
+  // 9.111: Firebase Storage (new files) or database parts (older files).
+  let base64:string;
+  try{base64=await loadInvoiceDocumentBase64(db,started.document.id,{caseId:body.caseId,sha256:started.document.sha256,maxParts:6});}
+  catch(e){throw new Error(e instanceof InvoiceFileError&&/integrity/.test(e.message)?'Document integrity failure.':'Document unavailable.');}
   result=await gate.read([{id:started.document.id,name:started.document.name,mime:started.document.mime,sha256:started.document.sha256,base64}],started.jobId);
   return await db.runTransaction(async(tx:any)=>{
    const [snapshot,profile,roles]=await Promise.all([tx.get(ref),tx.get(db.collection('users').doc(uid)),tx.get(db.collection('settings').doc('role_permissions'))]);

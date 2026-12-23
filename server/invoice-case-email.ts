@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {assertInvoiceAccess,applyInvoiceCommand,InvoiceCaseError} from './invoice-case-validation.ts';
+import {loadInvoiceDocumentBase64,InvoiceFileError} from './invoice-file-store.ts';
 import {branchSmtpConfig,orderEmailRouting,type Mail,type SmtpConfig} from './email-service.ts';
 import type {InvoiceCase,InvoiceEmailApproval} from '../shared/invoice-case.ts';
 
@@ -83,11 +84,11 @@ export async function invoiceEmailAction(deps:InvoiceEmailDependencies,uid:strin
  if(!previous?.approvedAt||previous.fingerprint!==envelope.fingerprint)fail('Recipients or evidence changed. Review and approve the email again.');
  const attachments:Mail['attachments']=[];
  for(const d of envelope.attachments){
-  const docRef=deps.db.collection('_invoice_case_documents').doc(d.id),manifest=(await docRef.get()).data();
-  if(manifest?.caseId!==ctx.record.id||!Number.isInteger(manifest.parts)||manifest.parts<1||manifest.parts>6)fail('Claim attachment is unavailable.',503);
-  const parts=await Promise.all(Array.from({length:manifest.parts},(_,i)=>docRef.collection('parts').doc(String(i)).get()));
-  const content=Buffer.from(parts.map((p:any)=>p.data()?.base64||'').join(''),'base64');
-  if(content.length!==d.size||createHash('sha256').update(content).digest('hex')!==d.sha256)fail('Claim attachment failed its integrity check.',503);
+  // 9.111: Firebase Storage (new files) or database parts (older files); the hash must match either way.
+  let content:Buffer=Buffer.alloc(0);
+  try{content=Buffer.from(await loadInvoiceDocumentBase64(deps.db,d.id,{caseId:ctx.record.id,sha256:d.sha256,maxParts:6}),'base64');}
+  catch(e){fail(e instanceof InvoiceFileError&&e.status===503&&/integrity/.test(e.message)?'Claim attachment failed its integrity check.':'Claim attachment is unavailable.',503);}
+  if(content.length!==d.size)fail('Claim attachment failed its integrity check.',503);
   const extension=d.mime==='application/pdf'?'pdf':d.mime==='image/png'?'png':'jpg';
   attachments.push({filename:`Claim-document-${attachments.length+1}.${extension}`,content,contentType:d.mime});
  }

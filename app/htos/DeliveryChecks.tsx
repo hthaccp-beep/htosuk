@@ -1,11 +1,13 @@
-import {StaffUploadList} from './StaffUploadSummary';
+import {StaffUploadList,StaffProcessingList} from './StaffUploadSummary';
+import {processingStep,processingSummaries} from '../../shared/invoice-receipt-summary';
 import {tr} from './i18n';
 import {UPLOAD_PAGE,staffUploadOrders} from './staffUploadOrders';
 import {invoiceSummaryCache,loadInvoiceSummaries} from './loadInvoiceSummaries';
 import {receiptSummaryLabels,type InvoiceReceiptSummary} from '../../shared/invoice-receipt-summary';
 import {AccountsInvoices} from './AccountsInvoices';
 import {StaffDeliveryReport} from './StaffDeliveryReport';
-import React,{useEffect,useState} from 'react';
+import {SnapFirstInvoice} from './SnapFirstInvoice';
+import React,{useEffect,useRef,useState} from 'react';
 import {Link,useSearchParams} from 'react-router-dom';
 import {can,canApproveCredits,useAppStore} from '../../store';
 import {useOrderDataRequest} from '../../hooks/syncRequests';
@@ -35,6 +37,9 @@ function LegacyDeliveryChecks({currentReceipts=false}:{currentReceipts?:boolean}
  const orders=store.orders.filter(o=>(o.status==='PLACED'||!!o.supplierCase)&&hasBranchScope(store.currentUser!,o.branchId)&&hasSupplierScope(store.currentUser!,o.supplierId));
  const request=useCheckWorkflow(),[summaries,setSummaries]=useState<Record<string,InvoiceReceiptSummary>>({}),[summaryError,setSummaryError]=useState(''),[summariesBusy,setSummariesBusy]=useState(false),[refresh,setRefresh]=useState(0);
  const [uploadFilter,setUploadFilter]=useState('all'),[uploadPage,setUploadPage]=useState(0);
+ // Snap first (22 Dec 2026): photos taken before choosing the order go straight into step 1 of each report.
+ // Several invoices in one go: the reports open one after another (queue).
+ const [snapQueue,setSnapQueue]=useState<{orderId:string;file:File}[]>([]),[snapTotal,setSnapTotal]=useState(0),snapPhoto=snapQueue[0];
  const isCurrent=(o:OrderRecord)=>currentReceipts&&!o.invoiceVerification&&!o.deliveryCheck&&!o.supplierCase;
  // Upload statuses cost two reads per order. Read them for the 25 orders on screen only (all of them when a status filter
  // needs them), and reuse statuses this device already read in the last 10 minutes (10 Dec 2026).
@@ -48,11 +53,19 @@ function LegacyDeliveryChecks({currentReceipts=false}:{currentReceipts?:boolean}
    .catch(e=>{if(!controller.signal.aborted)setSummaryError(e.message);}).finally(()=>{if(!controller.signal.aborted)setSummariesBusy(false);});
   return()=>controller.abort();
  },[request,idsKey,currentReceipts,selectedId,refresh]);
+ // Processing list (22 Dec 2026): while an invoice sent in the last day is being read, check it again every
+ // 20 seconds, at most 12 times per visit, and only those orders (two small reads each).
+ const readingIds=processingSummaries(Object.values(summaries)).filter(s=>processingStep(s)==='READING').map(s=>s.id).join(','),polls=useRef(0);
+ useEffect(()=>{
+  if(!currentReceipts||selectedId||!readingIds||polls.current>=12)return;
+  const timer=window.setTimeout(()=>{polls.current++;const ids=readingIds.split(',');invoiceSummaryCache.forget(ids);loadInvoiceSummaries(request,ids,new AbortController().signal,progress=>setSummaries(previous=>({...previous,...progress.summaries})),15000,invoiceSummaryCache).catch(()=>{});},20000);
+  return()=>window.clearTimeout(timer);
+ },[readingIds,currentReceipts,selectedId,request,summaries]);
  const retrySummaries=()=>{invoiceSummaryCache.forget(JSON.parse(idsKey));setRefresh(v=>v+1);};
  const matchesStatus=(o:OrderRecord)=>{if(!isCurrent(o))return filter==='all'||filter==='unchecked'&&!o.invoiceVerification&&!o.deliveryCheck||filter==='open'&&!!o.supplierCase&&!o.supplierCase.resolvedAt||filter==='resolved'&&!!o.supplierCase?.resolvedAt;const s=summaries[o.id];return filter==='all'||filter==='unchecked'&&!!s&&s.receipt!=='SUBMITTED'||filter==='open'&&!!s&&['CLAIM_DRAFT','WAITING_CREDIT','CREDIT_REVIEW'].includes(s.status||'')||filter==='resolved'&&s?.status==='APPROVED';};
  const filtered=orders.filter(o=>matchesStatus(o)&&`${o.branchNameSnapshot} ${o.supplierNameSnapshot} ${shortId(o.id)}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
  const selected=orders.find(o=>o.id===params.get('order'));
- if(currentReceipts)return <><StaffUploadList orders={current} summaries={summaries} busy={summariesBusy} error={summaryError} onRetry={retrySummaries} onOpen={o=>setParams({order:o.id})} filter={uploadFilter} onFilter={setUploadFilter} page={uploadPage} onPage={setUploadPage}/>{selected&&isCurrent(selected)&&<StaffDeliveryReport order={selected} onClose={()=>{invoiceSummaryCache.forget([selected.id]);setParams({});setRefresh(v=>v+1);}}/>}</>;
+ if(currentReceipts)return <>{!selectedId&&<SnapFirstInvoice orders={current.filter(o=>summaries[o.id]?.receipt!=='SUBMITTED').slice(0,40)} onStart={queue=>{if(!queue.length)return;setSnapQueue(queue.map(q=>({orderId:q.order.id,file:q.file})));setSnapTotal(queue.length);setParams({order:queue[0].order.id});}}/>}{!selectedId&&<StaffProcessingList orders={current} summaries={summaries} onOpen={o=>setParams({order:o.id})}/>}<StaffUploadList orders={current} summaries={summaries} busy={summariesBusy} error={summaryError} onRetry={retrySummaries} onOpen={o=>setParams({order:o.id})} filter={uploadFilter} onFilter={setUploadFilter} page={uploadPage} onPage={setUploadPage}/>{selected&&isCurrent(selected)&&<StaffDeliveryReport order={selected} initialPhoto={snapPhoto?.orderId===selected.id?snapPhoto.file:undefined} queueNote={snapTotal>1&&snapPhoto?.orderId===selected.id?tr(snapQueue.length>1?'Invoice {i} of {n}. The next report opens when you close this one.':'Invoice {i} of {n}, the last one.',{i:snapTotal-snapQueue.length+1,n:snapTotal}):''} onClose={()=>{invoiceSummaryCache.forget([selected.id]);const rest=snapPhoto?.orderId===selected.id?snapQueue.slice(1):[];setSnapQueue(rest);setParams(rest.length?{order:rest[0].orderId}:{});setRefresh(v=>v+1);}}/>}</>;
  return <><Heading eyebrow={tr('RECEIVE · CHECK · RESOLVE')} title={tr('Delivery & Invoice Check')} scope={<select data-update-safe aria-label={tr('Check status')} value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">{tr('All checks')}</option><option value="unchecked">{tr('Not checked')}</option><option value="open">{tr('Open supplier requests')}</option><option value="resolved">{tr('Resolved')}</option></select>}>{tr('Check what arrived, compare the invoice and follow supplier credits through to resolution.')}</Heading><div className="h-check-steps"><span>{tr('1 · Choose an order')}</span><span>{tr('2 · Check delivery / invoice')}</span><span>{tr('3 · Contact supplier')}</span><span>{tr('4 · Record credit & resolve')}</span></div><Panel title={tr('Order checks')} subtitle="Uses orders already loaded in your workspace. Load older orders from Order history."><div className="h-toolbar"><input aria-label={tr('Search order checks')} placeholder={tr('Search branch, supplier or order')} value={search} onChange={e=>setSearch(e.target.value)}/><Link className="h-button quiet" to="/orders">{tr('Order history')}</Link></div>{summaryError&&<p role="alert" className="h-notice error">{tr('Delivery statuses could not be loaded.')} {summaryError} <Button variant="secondary" onClick={()=>setRefresh(v=>v+1)}>{tr('Retry statuses')}</Button></p>}{summariesBusy&&<p role="status">{tr('Loading delivery statuses…')}</p>}{filtered.length?<div className="h-table-wrap"><table className="h-table h-check-list"><thead><tr><th>{tr('Order / branch')}</th><th>{tr('Supplier / delivery')}</th><th>{tr('Delivery')}</th><th>{tr('Invoice')}</th><th>{tr('Credit request')}</th><th/></tr></thead><tbody>{filtered.map(o=><tr key={o.id}><td data-label={tr('Order / branch')}><strong>#{shortId(o.id)}</strong><small>{o.branchNameSnapshot}</small></td><td data-label={tr('Supplier / delivery')}>{o.supplierNameSnapshot}<small>{withDeliverySlot(day(o.deliveryDate),o.deliverySlot)}</small></td><td data-label={tr('Delivery')}><Tag>{isCurrent(o)?summariesBusy?tr('Loading…'):receiptSummaryLabels(summaries[o.id]).delivery:!o.deliveryCheck?'Not checked':o.deliveryCheck.draft?'Draft':o.deliveryCheck.partial?tr('Partial · balance due'):'Checked'}</Tag></td><td data-label={tr('Invoice')}><Tag>{isCurrent(o)?summariesBusy?tr('Loading…'):!summaries[o.id]?'Status unavailable':receiptSummaryLabels(summaries[o.id]).invoice:o.invoiceVerification?.reviewStatus?.replaceAll('_',' ')||'Not checked'}</Tag></td><td data-label={tr('Credit request')}>{isCurrent(o)?tr('Handled by Accounts'):caseStatus(o.supplierCase)}{o.supplierCase&&<small>{money(o.supplierCase.credits.reduce((s,c)=>s+c.amount,0))} credit recorded</small>}</td><td><Button variant="secondary" onClick={()=>setParams({order:o.id})}>{tr('Open check')}</Button></td></tr>)}</tbody></table></div>:<Empty title={tr('No orders in this view')}>{tr('Placed orders available to your account appear here.')}</Empty>}</Panel>{selected&&<OrderCheck order={selected} onClose={()=>setParams({})}/>}</>;
 }
 export function OrderCheck({order:initial,onClose}:{order:OrderRecord;onClose:()=>void}){

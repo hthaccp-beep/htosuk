@@ -6,11 +6,12 @@ import {assertInvoiceScanAccess,InvoiceCaseError} from './invoice-case-validatio
 import {invoiceReadJobId} from './invoice-case-reader.ts';
 import type {InvoiceCase} from '../shared/invoice-case.ts';
 import {maxPreparedPage} from '../shared/scan-pdf.ts';
+import {invoiceFileStore,invoiceSectionPath} from './invoice-file-store.ts';
 
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
 const id=(v:unknown)=>typeof v==='string'&&/^[\w-]{1,128}$/.test(v)?v:(()=>{throw new InvoiceCaseError('Invalid preparation reference.');})();
 function fail(message:string):never{throw new InvoiceCaseError(message);}
-interface StoredPreparation extends PreparationManifest {caseId:string;documentId:string;id:string;state:'UPLOADING'|'READY';received:string[];createdAt:string;createdBy:string;confirmedAt?:string;confirmedBy?:string}
+interface StoredPreparation extends PreparationManifest {caseId:string;documentId:string;id:string;state:'UPLOADING'|'READY';received:string[];createdAt:string;createdBy:string;confirmedAt?:string;confirmedBy?:string;/** 9.111: sections moved to Firebase Storage after sealing (section id to file path). */storagePaths?:Record<string,string>}
 export function validatePreparationManifest(input:any):PreparationManifest {
  if(!input||input.confirmed!==true||input.revision!==preparationRevision||!/^[a-f0-9]{64}$/.test(input.documentHash)||!Array.isArray(input.sections)||input.sections.length<3||input.sections.length>40)fail('Confirm the prepared page and all sections.');
  const sections=input.sections.map((s:any)=>{
@@ -21,12 +22,37 @@ export function validatePreparationManifest(input:any):PreparationManifest {
  return {documentHash:input.documentHash,revision:preparationRevision,confirmed:true,sections};
 }
 const preparationRef=(db:any,documentId:string,preparationId:string)=>db.collection('_invoice_case_documents').doc(documentId).collection('preparations').doc(preparationId);
+/** One section's bytes as base64: from Firebase Storage once moved there (9.111), otherwise from the database parts. */
+async function sectionBase64(db:any,stored:StoredPreparation,s:{id:string;parts:number}):Promise<string>{
+ const path=stored.storagePaths?.[s.id];
+ if(path){const store=await invoiceFileStore();if(!store)fail('The invoice file store is unavailable. Try again shortly.');return (await store.load(path)).toString('base64');}
+ const ref=preparationRef(db,stored.documentId,stored.id),parts=await Promise.all(Array.from({length:s.parts},(_,i)=>ref.collection('parts').doc(s.id+'-'+i).get()));
+ return parts.map((p:any)=>p.data()?.base64||'').join('');
+}
+/**
+ * 9.111 (owner, 22 Dec 2026): once a preparation is sealed, its AI pictures move from the database to Firebase
+ * Storage, which is far cheaper. They are kept (the AI test and "Try again" need them). Best effort: if anything
+ * fails, the pictures simply stay in the database, which still works.
+ */
+export async function moveSealedPreparationToStorage(db:any,documentId:string,preparationId:string){
+ const store=await invoiceFileStore();if(!store)return false;
+ const ref=preparationRef(db,documentId,preparationId),stored=(await ref.get()).data() as StoredPreparation|undefined;
+ if(!stored||stored.state!=='READY'||stored.storagePaths)return false;
+ const paths:Record<string,string>={};
+ for(const s of stored.sections){
+  const base64=await sectionBase64(db,stored,s),bytes=Buffer.from(base64,'base64');
+  if(base64.length!==s.length||await sectionDigest(bytes)!==s.sha256)return false;
+  const path=invoiceSectionPath(stored.caseId,documentId,preparationId,s.id);await store.save(path,bytes,bytes[0]===0x89?'image/png':'image/jpeg');paths[s.id]=path;
+ }
+ await ref.set({...stored,storagePaths:paths});
+ const batch=db.batch();for(const s of stored.sections)for(let i=0;i<s.parts;i++)batch.delete(ref.collection('parts').doc(s.id+'-'+i));
+ await batch.commit();return true;
+}
 async function assemble(db:any,stored:StoredPreparation):Promise<PreparedInvoiceJob>{
- const manifest=validatePreparationManifest(stored),ref=preparationRef(db,stored.documentId,stored.id);
+ const manifest=validatePreparationManifest(stored);
  const sections=[];
  for(const s of manifest.sections){
-  const parts=await Promise.all(Array.from({length:s.parts},(_,i)=>ref.collection('parts').doc(s.id+'-'+i).get()));
-  const base64=parts.map(p=>p.data()?.base64||'').join('');
+  const base64=await sectionBase64(db,stored,s);
   if(base64.length!==s.length||Buffer.from(base64,'base64').toString('base64')!==base64)fail('A prepared section is missing or corrupt. No reading was started.');
   sections.push({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64,reservePence:SECTION_RESERVE_PENCE});
  }
@@ -49,8 +75,7 @@ export async function storedInvoicePreparationLoader(db:any,documentId:string,do
  const plan:PreparedInvoiceJob={documentHash,revision:stored.revision,confirmed:true,sections:stored.sections.map(s=>({id:s.id,kind:s.kind,page:s.page,width:s.width,height:s.height,sha256:s.sha256,base64:'',reservePence:SECTION_RESERVE_PENCE}))};
  return {plan,async section(requested:PreparedInvoiceSection){
   const s=stored.sections.find(s=>s.id===requested.id);if(!s||s.sha256!==requested.sha256)fail('Stored section identity changed.');
-  const ref=preparationRef(db,documentId,stored.id),parts=await Promise.all(Array.from({length:s.parts},(_,i)=>ref.collection('parts').doc(s.id+'-'+i).get()));
-  const base64=parts.map(p=>p.data()?.base64||'').join(''),bytes=Buffer.from(base64,'base64');
+  const base64=await sectionBase64(db,stored,s),bytes=Buffer.from(base64,'base64');
   if(base64.length!==s.length||bytes.toString('base64')!==base64||await sectionDigest(bytes)!==s.sha256)fail('Stored section integrity failed. No AI request was made.');
   // Pixels were validated at sealing, are immutable, and must still match that exact hash.
   return {...requested,base64};
@@ -62,8 +87,7 @@ async function readPreparedScan(db:any,documentId:string,source:any):Promise<{sc
  const ref=preparationRef(db,documentId,id(source.preparedId)),stored=(await ref.get()).data() as StoredPreparation|undefined;
  if(!stored||stored.state!=='READY'||stored.documentHash!==source.document?.sha256)return {scan:null};
  const page=stored.sections.find(s=>s.kind==='header');if(!page)return {scan:null};
- const parts=await Promise.all(Array.from({length:page.parts},(_,i)=>ref.collection('parts').doc(page.id+'-'+i).get()));
- const base64=parts.map((p:any)=>p.data()?.base64||'').join(''),bytes=Buffer.from(base64,'base64');
+ const base64=await sectionBase64(db,stored,page),bytes=Buffer.from(base64,'base64');
  if(base64.length!==page.length||createHash('sha256').update(bytes).digest('hex')!==page.sha256)fail('The cleaned-up scan failed its integrity check. Use the original photo.');
  const mime=bytes[0]===0x89&&bytes[1]===0x50?'image/png':'image/jpeg';
  return {scan:{mime,base64,width:page.width,height:page.height}};
@@ -120,11 +144,13 @@ export async function invoicePreparationAction(db:any,uid:string,body:any){
  // First authorise; verify immutable parts outside the final short transaction.
  const stored=await db.runTransaction(async(tx:any)=>{await authorise(tx);const s=(await tx.get(ref)).data() as StoredPreparation;if(!s||s.caseId!==caseId||s.documentId!==documentId)fail('Preparation not found.');return s;});
  await assemble(db,stored);
- return db.runTransaction(async(tx:any)=>{
+ const sealed=await db.runTransaction(async(tx:any)=>{
   const {source,document}=await authorise(tx),fresh=(await tx.get(ref)).data() as StoredPreparation;
   if(fresh.documentHash!==document.sha256||fresh.received.length!==fresh.sections.reduce((n,s)=>n+s.parts,0))fail('Photo upload is incomplete.');
   if(source.preparedId&&source.preparedId!==preparationId)fail('Another preparation is already confirmed. Reload the saved view.');
   tx.set(ref,{...fresh,state:'READY',confirmedAt:fresh.confirmedAt||new Date().toISOString(),confirmedBy:fresh.confirmedBy||uid});
   tx.set(docRef,{...source,preparedId:preparationId});return {ready:true,preparationId};
  });
+ try{await moveSealedPreparationToStorage(db,documentId,preparationId);}catch{/* stays in the database, which still works */}
+ return sealed;
 }
