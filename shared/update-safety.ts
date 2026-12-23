@@ -52,3 +52,7 @@ export function updateHold(state: UpdateSafety): string {
   if (state.signedIn && !readyTeamList) return 'Save your work, then return to Overview to update safely.';
   return '';
 }
+
+/** Upload & delivery with no report open (23 Dec 2026): a waiting update goes through after 10 s plus a 10 s warning. */
+export const onUploadList = (at: {path: string; search: string}) => at.path === '/checks' && !new URLSearchParams(at.search).get('order');
+export const UPLOAD_LIST_FORCE_AFTER = 10_000, UPLOAD_LIST_FORCE_SECONDS = 10;

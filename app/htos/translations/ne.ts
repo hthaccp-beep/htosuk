@@ -1,5 +1,14 @@
 /** Nepali screen wording. AI draft (12 Dec 2026), waiting for a bilingual checker. Key = English on screen. */
 const words:Record<string,string>={
+  "Retake":"फेरि खिच्नुहोस्",
+  "This photo may be hard to read.":"यो फोटो पढ्न गाह्रो हुन सक्छ।",
+  "Kept. Finish it later from the list.":"राखियो। पछि सूचीबाट पूरा गर्नुहोस्।",
+  "Keeping your report…":"तपाईंको रिपोर्ट राख्दै…",
+  "The selected photo is not uploaded yet. Close anyway?":"छानिएको फोटो अझै अपलोड भएको छैन। जे भए पनि बन्द गर्ने?",
+  "This report could not be kept (see the message above). Close anyway and lose the changes?":"यो रिपोर्ट राख्न सकिएन (माथिको सन्देश हेर्नुहोस्)। जे भए पनि बन्द गरेर परिवर्तनहरू हराउने?",
+  "Close (kept for later)":"बन्द गर्नुहोस् (पछिका लागि राखियो)",
+  "Not sent yet":"अझै पठाइएको छैन",
+  "Finish and send":"पूरा गरेर पठाउनुहोस्",
   "Maximum {n} per quantity field. The quantity has been set to {n}.":"प्रत्येक परिमाण बाकसमा बढीमा {n}। परिमाण {n} मा राखिएको छ।",
   "Type your name in \"Your name\" so everyone can see whose order this is.":"यो अर्डर कसको हो सबैले थाहा पाउन \"तपाईंको नाम\" मा आफ्नो नाम लेख्नुहोस्।",
   "Your name must be at most 80 characters.":"तपाईंको नाम बढीमा ८० अक्षरको हुनुपर्छ।",

@@ -35,7 +35,24 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
  const prepDirty=scan.pending,scanBusy=scan.busy;
  useInvoiceDraftGuard(dirty||uploadPending||prepDirty,busy||uploadBusy||scanBusy);
  const change=(update:Partial<ReceiptReport>)=>{setDraft(d=>({...d!,...update}));setDirty(true);setSaved('');};
- const close=()=>{if(!busy&&!uploadBusy&&(!scanBusy||window.confirm(tr('The scan is still uploading. Close anyway? Pages not saved yet will be lost.')))&&(!(dirty||uploadPending||prepDirty)||window.confirm(tr('Discard unsaved delivery report changes?'))))onClose();};
+ // No Save draft button (owner, 23 Dec 2026): Close keeps the report (photos, choices, typed temperatures) and the list shows
+ // "Not sent yet". Only if keeping fails does it ask before throwing work away.
+ const [closing,setClosing]=useState(false),[closeWhenKept,setCloseWhenKept]=useState(false);
+ // Close only after the kept report has rendered as saved, so the "leave this screen?" guard no longer asks.
+ useEffect(()=>{if(closeWhenKept&&!dirty&&!prepDirty&&!scanBusy&&!busy){setCloseWhenKept(false);onClose();}},[closeWhenKept,dirty,prepDirty,scanBusy,busy,onClose]);
+ const close=async()=>{
+  if(busy||uploadBusy||closing)return;
+  if(locked||!(dirty||prepDirty||scanBusy||checksRef.current?.hasEntries())){if(!uploadPending||window.confirm(tr('The selected photo is not uploaded yet. Close anyway?')))onClose();return;}
+  setClosing(true);setSaved(tr('Keeping your report…'));
+  try{
+   let kept=true;
+   if(checksRef.current?.hasEntries())kept=await checksRef.current.save();
+   if(kept&&(dirty||prepDirty||scanBusy))kept=await save(false);
+   if(kept)setCloseWhenKept(true);
+   else if(window.confirm(tr('This report could not be kept (see the message above). Close anyway and lose the changes?')))onClose();
+   else setSaved('');
+  }finally{setClosing(false);}
+ };
  /** After Submit (9.85): the server reads the scan in the background, so staff can close the screen. Staff never see invoice figures. */
  const readInBackground=async(submitted:{id:string;receipt:ReceiptReport},documentId:string|null|undefined)=>{
   if(!documentId||!submitted.receipt.documentIds.includes(documentId))return;
@@ -57,8 +74,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
  const addIssue=(status:ReceiptIssue['kind'])=>{
   const id=crypto.randomUUID();change({issues:[...draft!.issues,{id,kind:status,notes:'',documentIds:[]}]});setOpenItems(old=>new Set([...old,id]));
  };
- const save=async(submit:boolean)=>{
-  if(uploadPending)return;
+ const save=async(submit:boolean):Promise<boolean>=>{
+  if(uploadPending)return false;
   // Checked by is typed every time (owner, 10 Dec 2026), like Ordered by. The server refuses a submit without it.
   const name=checkedBy.trim();
   // Everything still missing is listed at once (10 Dec 2026), not one message per press.
@@ -75,23 +92,24 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
     setTodo(missing.map(m=>m.text));
     if(!name)setNameError(tr('Type your name in "Checked by" so everyone can see who checked this delivery.'));
     const first=missing.find(m=>m.focus);if(first&&missing[0].focus)document.getElementById(missing[0].focus)?.focus();
-    return;
+    return false;
    }
   }
   setTodo([]);setNameError('');
   // Wait for the scan to finish saving (it uploads in the background while staff fill in the report).
-  if(scan.pending||scan.busy){setFinishing(true);const ok=await scanRef.current!.finish().finally(()=>setFinishing(false));if(!ok){setTodo(['finish saving the scanned pages (see the message under step 1)']);return;}}
+  if(scan.pending||scan.busy){setFinishing(true);const ok=await scanRef.current!.finish().finally(()=>setFinishing(false));if(!ok){setTodo(['finish saving the scanned pages (see the message under step 1)']);return false;}}
   // Temperatures typed in step 3 are saved by this same button (owner, 12 Dec 2026), before the report is sent.
-  if(submit&&checksRef.current?.hasEntries()&&!await checksRef.current.save()){setTodo(['fix the delivery check (see the message in step 3)']);return;}
+  if(submit&&checksRef.current?.hasEntries()&&!await checksRef.current.save()){setTodo(['fix the delivery check (see the message in step 3)']);return false;}
   // The scan already warns about blurry or cut-off pages, so staff no longer tick "I can read every page" (owner, 12 Dec 2026).
   const latest={...draft!,documentIds:[...new Set([...draft!.documentIds,...newDocs.current])]};
   // A scan removed with Remove/Replace is never read.
   const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)?ready:null;
   const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,readable:true,checkedByName:name}:latest});
-  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?tr('Sent. Accounts will check it. Keep the paper invoice as usual for now.'):'Draft saved.');if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}}
+  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?tr('Sent. Accounts will check it. Keep the paper invoice as usual for now.'):tr('Kept. Finish it later from the list.'));if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}return true;}
+  return false;
  };
  const locked=!!record?.receipt.submittedAt;
- return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={close}>
+ return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={()=>void close()}>
   <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?tr('Submitted for checking'):tr('Staff delivery report')}</Tag></div>
   {queueNote&&<p role="status" className="h-notice ic-queue-note">{queueNote}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
@@ -161,7 +179,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
    {!locked&&<section className="ic-section ic-checked-by"><h3>{tr('4. Your name')}</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label={tr('Tap your name')}><span>{tr('Tap your name:')}</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field required label={recentNames.length?tr('Or type your name'):tr('Checked by (your name)')} hint={tr('Needed to send. Shown inside HTOS only, never to the supplier.')}><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder={tr('Type your name')} aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    <StillToDo items={todo} required tried/>
-   {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" onClick={close}>{tr('Close')}</Button>{!locked&&<><Button variant="secondary" busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(false)}>{tr('Save draft')}</Button><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):'Send'}</Button></>}</div>
+   {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" busy={closing} onClick={()=>void close()}>{tr(locked?'Close':'Close (kept for later)')}</Button>{!locked&&<><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):'Send'}</Button></>}</div>
   </>}
  </Modal>;
 }

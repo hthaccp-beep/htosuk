@@ -1,5 +1,14 @@
 /** Chinese (simplified) screen wording. AI draft (12 Dec 2026), waiting for a bilingual checker. Key = English on screen. */
 const words:Record<string,string>={
+  "Retake":"重拍",
+  "This photo may be hard to read.":"这张照片可能看不清。",
+  "Kept. Finish it later from the list.":"已保留。稍后可在列表中完成。",
+  "Keeping your report…":"正在保留你的报告…",
+  "The selected photo is not uploaded yet. Close anyway?":"所选照片还没有上传。仍要关闭吗？",
+  "This report could not be kept (see the message above). Close anyway and lose the changes?":"无法保留这份报告（见上方信息）。仍要关闭并放弃更改吗？",
+  "Close (kept for later)":"关闭（稍后继续）",
+  "Not sent yet":"尚未发送",
+  "Finish and send":"完成并发送",
   "Maximum {n} per quantity field. The quantity has been set to {n}.":"每个数量栏最多 {n}。数量已设为 {n}。",
   "Type your name in \"Your name\" so everyone can see whose order this is.":"请在“你的名字”中输入名字，让大家知道这是谁下的订单。",
   "Your name must be at most 80 characters.":"名字最多 80 个字符。",

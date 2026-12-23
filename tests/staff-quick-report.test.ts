@@ -32,3 +32,12 @@ test('recent names: newest first, no duplicates, at most 6, safe without storage
   assert.doesNotThrow(()=>rememberCheckedByName('Mei'));
   delete (globalThis as any).localStorage;
 });
+
+test('a phone on the Upload & delivery list updates sooner, but never with a report open', async () => {
+  const {onUploadList,UPLOAD_LIST_FORCE_AFTER,isOrdersScreen} = await import('../shared/update-safety.ts');
+  assert.equal(onUploadList({path:'/checks',search:''}),true);
+  assert.equal(onUploadList({path:'/checks',search:'?order=o1'}),false,'an open report keeps the normal protection');
+  assert.equal(onUploadList({path:'/new-order',search:''}),false);
+  assert.ok(UPLOAD_LIST_FORCE_AFTER<=10_000);
+  assert.equal(isOrdersScreen('/checks'),true);
+});

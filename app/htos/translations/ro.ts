@@ -1,5 +1,14 @@
 /** Romanian screen wording. AI draft (12 Dec 2026), waiting for a bilingual checker. Key = English on screen. */
 const words:Record<string,string>={
+  "Retake":"Refă poza",
+  "This photo may be hard to read.":"Această poză poate fi greu de citit.",
+  "Kept. Finish it later from the list.":"Păstrat. Termină mai târziu din listă.",
+  "Keeping your report…":"Se păstrează raportul tău…",
+  "The selected photo is not uploaded yet. Close anyway?":"Poza aleasă nu este încă încărcată. Închizi oricum?",
+  "This report could not be kept (see the message above). Close anyway and lose the changes?":"Raportul nu a putut fi păstrat (vezi mesajul de mai sus). Închizi oricum și pierzi modificările?",
+  "Close (kept for later)":"Închide (păstrat pentru mai târziu)",
+  "Not sent yet":"Netrimis încă",
+  "Finish and send":"Termină și trimite",
   "Maximum {n} per quantity field. The quantity has been set to {n}.":"Maximum {n} pe câmp de cantitate. Cantitatea a fost setată la {n}.",
   "Type your name in \"Your name\" so everyone can see whose order this is.":"Scrieți-vă numele la „Numele dvs.” ca toată lumea să vadă a cui este comanda.",
   "Your name must be at most 80 characters.":"Numele poate avea cel mult 80 de caractere.",
