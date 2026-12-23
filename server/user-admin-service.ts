@@ -1,6 +1,7 @@
 import { applyCorsOrigin } from './cors-policy.ts';
 import {menuAccessChangeError} from './menu-access-guard.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
+import {canManageAdmin,isMainAdmin} from '../shared/assignable-roles.ts';
 import {LoginAccessError,checkPassword,checkTicksChange,usernameLogin} from './login-access-guard.ts';
 /**
  * Core User Administration Service & Authorization Engine
@@ -32,6 +33,8 @@ export interface UserDoc {
   loginName?: string;
   workspaces?: string[];
   pinLogin?: boolean;
+  /** True for an Admin added inside HTOS. Written only here; see shared/assignable-roles.ts. */
+  addedAdmin?: boolean;
   updatedAt?: string;
   updatedBy?: string;
   [key: string]: unknown;
@@ -129,6 +132,7 @@ function assertScopeContained(
 
 export interface TargetScopeSnapshot {
   role: string;
+  addedAdmin?: boolean;
   branchId?: string;
   active?: boolean;
   allBranches?: boolean;
@@ -233,30 +237,29 @@ export function checkUserAdminPermission(
     fail(403, 'You do not have permission to administer user accounts.');
   }
 
-  // 3. Target CREATOR Protection
+  // 3. Admin (CREATOR) accounts: only the main Admin manages other Admins, and nobody else touches the main Admin (owner, 23 Dec 2026)
   if (action !== 'create' && currentTarget.role === 'CREATOR') {
-    if (action === 'delete') {
-      fail(403, 'CREATOR accounts cannot be modified or deleted through account administration.');
-    }
     if (requesterRole !== 'CREATOR') {
       fail(403, 'CREATOR accounts cannot be modified or deleted through account administration.');
     }
-    if (newTarget) {
-      if (newTarget.role !== undefined && newTarget.role !== 'CREATOR') {
-        fail(403, 'CREATOR accounts cannot be demoted.');
-      }
-      if (newTarget.active !== undefined && newTarget.active === false) {
-        fail(403, 'CREATOR accounts cannot be deactivated.');
-      }
-    }
-    if (action === 'update' || action === 'reorder') {
+    if (action === 'reorder') {
       return;
     }
+    if (currentTarget.addedAdmin !== true) {
+      fail(403, "Nobody else can change, switch off or remove the main Admin's account.");
+    }
+    if (!canManageAdmin(requester, currentTarget)) {
+      fail(403, 'Only the main Admin can change, switch off or remove another Admin.');
+    }
+    return;
   }
 
-  // 4. Assigning CREATOR Protection
-  if (newTarget?.role === 'CREATOR' && currentTarget.role !== 'CREATOR') {
-    fail(403, 'Assigning the CREATOR role is not permitted through account administration.');
+  // 4. Giving someone the Admin (CREATOR) role
+  if (newTarget?.role === 'CREATOR' && (action === 'create' || currentTarget.role !== 'CREATOR')) {
+    if (!isMainAdmin(requester)) {
+      fail(403, 'Only the main Admin can make someone an Admin.');
+    }
+    return;
   }
 
   // 5. Role Hierarchy Enforcement
@@ -352,6 +355,11 @@ export function checkUserAdminPermission(
   }
 
   fail(403, 'Unauthorized administrative action.');
+}
+
+/** Full Admin access is never given by accident, for example from a CSV file. The form sends this after its tick. */
+function requireAdminConfirmation(data: Record<string, unknown>): void {
+  if (data.confirmAdmin !== true) fail(400, 'Confirm that this person should be an Admin. Admins can only be added in Settings > Staff, not from a file.');
 }
 
 /**
@@ -516,7 +524,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         const allowedKeys = new Set([
           'email', 'password', 'displayName', 'role', 'branchId', 'active', 'displayOrder',
           'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions',
-          'loginName', 'workspaces'
+          'loginName', 'workspaces', 'confirmAdmin'
         ]);
         for (const k of Object.keys(createData)) {
           if (!allowedKeys.has(k)) return fail(400, `Unexpected field in create request: ${k}`);
@@ -562,6 +570,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           rolePermissionsMap
         );
 
+        if (role === 'CREATOR') requireAdminConfirmation(createData);
         const menuAccessError = menuAccessChangeError(requester, null, createData);
         if (menuAccessError) return fail(403, menuAccessError);
         const workspaces = checkTicksChange(requester, null, createData.workspaces);
@@ -603,6 +612,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
             loginName: username?.loginName,
             workspaces,
             pinLogin,
+            addedAdmin: role === 'CREATOR' ? true : undefined,
             updatedAt: timestamp,
             updatedBy: requesterUid,
           };
@@ -640,7 +650,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
         const allowedKeys = new Set([
           'id', 'email', 'password', 'displayName', 'role', 'branchId', 'active', 'displayOrder',
           'allDepartments', 'departmentIds', 'allBranches', 'branchIds', 'allSuppliers', 'supplierIds', 'permissionMode', 'customPermissions',
-          'loginName', 'workspaces'
+          'loginName', 'workspaces', 'confirmAdmin'
         ]);
         for (const k of Object.keys(updateData)) {
           if (!allowedKeys.has(k)) return fail(400, `Unexpected field in update request: ${k}`);
@@ -677,6 +687,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           targetId,
           {
             role: existingTarget.role,
+            addedAdmin: existingTarget.addedAdmin,
             branchId: existingTarget.branchId,
             active: existingTarget.active,
             allBranches: existingTarget.allBranches,
@@ -705,6 +716,8 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           rolePermissionsMap
         );
 
+        const becomesAdmin = newRole === 'CREATOR' && existingTarget.role !== 'CREATOR';
+        if (becomesAdmin) requireAdminConfirmation(updateData);
         const menuAccessError = menuAccessChangeError(requester, existingTarget, updateData);
         if (menuAccessError) return fail(403, menuAccessError);
 
@@ -724,6 +737,8 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           ...(newDisplayName !== undefined ? {displayName: newDisplayName} : {}),
         }, newPassword, rolePermissionsMap);
         const loginPatch: Partial<UserDoc> = {};
+        if (becomesAdmin) loginPatch.addedAdmin = true;
+        else if (newRole !== undefined && newRole !== 'CREATOR' && existingTarget.role === 'CREATOR') loginPatch.addedAdmin = false;
         if (newWorkspaces !== undefined) loginPatch.workspaces = newWorkspaces;
         if (newPinLogin !== undefined) loginPatch.pinLogin = newPinLogin;
         if (newLogin) { loginPatch.loginName = newLogin.loginName; loginPatch.username = newLogin.email; }
@@ -877,6 +892,7 @@ export function createUserAdminHandler(deps: UserAdminDependencies) {
           targetId,
           {
             role: existingTarget.role,
+            addedAdmin: existingTarget.addedAdmin,
             branchId: existingTarget.branchId,
             active: existingTarget.active,
             allBranches: existingTarget.allBranches,

@@ -47,6 +47,8 @@ export interface User {
   workspaces?: ('orders' | 'kitchen' | 'menu')[];
   // Short sign-in name for staff without an email; `username` then holds the hidden sign-in address.
   loginName?: string;
+  // True for an Admin added inside HTOS; the main Admin has no mark (shared/assignable-roles.ts).
+  addedAdmin?: boolean;
   // True when the person signs in with a 6-digit PIN.
   pinLogin?: boolean;
 }
