@@ -4,9 +4,9 @@ import {Loader2} from 'lucide-react';
 import {useLocation} from 'react-router-dom';
 import {useAppStore} from '../../store';
 import {pendingWorkCount} from '../../shared/pending-work';
-import {isOrdersScreen, updateBlockerCount, updateHold} from '../../shared/update-safety';
+import {isOrdersScreen, onUploadList, UPLOAD_LIST_FORCE_AFTER, UPLOAD_LIST_FORCE_SECONDS, updateBlockerCount, updateHold} from '../../shared/update-safety';
 import {setForcedReload} from '../../shared/force-reload';
-import {startSafeUpdates, type UpdateState} from './safe-updates';
+import {startSafeUpdates, FORCE_AFTER, FORCE_SECONDS, type UpdateState} from './safe-updates';
 import './safe-updates.css';
 import release from '../../app-version.json';
 import {UPDATE_REQUIRED_EVENT, WORK_SAVED_EVENT} from '../../shared/version-fetch';
@@ -60,6 +60,10 @@ export function SafeUpdates({ready}: {ready: boolean}) {
     controller.current = startSafeUpdates({loadedVersion: release.version, hold, signedIn: () => !!useAppStore.getState().currentUser,
       pending: pendingWorkCount, forceReload: setForcedReload,
       canForce: () => !useAppStore.getState().currentUser || isOrdersScreen(current.current.path),
+      // Upload & delivery list with no report open (owner, 23 Dec 2026): a phone left on an old version updates within ~20 seconds,
+      // before staff start a new report, instead of after the usual 2 minutes and 30 seconds.
+      forceAfter: () => onUploadList(current.current) ? UPLOAD_LIST_FORCE_AFTER : FORCE_AFTER,
+      forceSeconds: () => onUploadList(current.current) ? UPLOAD_LIST_FORCE_SECONDS : FORCE_SECONDS,
       changed: next => { setState(next); if (next.available || next.applying) setDismissed(false); },
       freeze: active => { frozen.current = active; if (root) root.inert = active || required.current; },
     });

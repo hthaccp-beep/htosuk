@@ -1,6 +1,6 @@
 import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {tr} from './i18n';
-import {Camera,Upload,Plus} from 'lucide-react';
+import {Camera,Upload,Plus,RotateCcw,Trash2} from 'lucide-react';
 import {Button} from './ui';
 import {InvoicePhotoPreparation} from './InvoicePhotoPreparation';
 import type {PreparedPhoto} from './photoPreparation';
@@ -37,7 +37,7 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  const [pages,setPages]=useState<Page[]>([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[opening,setOpening]=useState(false);
  const [saved,setSaved]=useState<{documentId:string;pages:number;bytes:number;prepared:boolean}|null>(null);
  const savedRef=useRef<typeof saved>(null);
- const camera=useRef<HTMLInputElement>(null),picker=useRef<HTMLInputElement>(null),version=useRef(record.version),running=useRef<Promise<boolean>|null>(null),pagesRef=useRef(pages);
+ const retaking=useRef(''),camera=useRef<HTMLInputElement>(null),picker=useRef<HTMLInputElement>(null),version=useRef(record.version),running=useRef<Promise<boolean>|null>(null),pagesRef=useRef(pages);
  version.current=Math.max(version.current,record.version);pagesRef.current=pages;
  const pending=pages.length>0;
  useEffect(()=>{onState({busy:busy||opening,pending,message,error});},[busy,opening,pending,message,error,onState]);
@@ -50,7 +50,10 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
   if(pagesRef.current.length>=scanPdfLimits.pages){setError(`Up to ${scanPdfLimits.pages} pages in one document. Save these pages first.`);return;}
   let file=picked;
   if(needsPhotoShrink(picked)){setOpening(true);try{file=await shrinkPhotoForUpload(picked);}catch(e){setError((e as Error).message);return;}finally{setOpening(false);}}
-  setSaved(null);savedRef.current=null;setPages(old=>[...old,{key:crypto.randomUUID(),file,photo:null}]);
+  setSaved(null);savedRef.current=null;
+  // Retake (owner, 23 Dec 2026): the new photo takes the bad page's place instead of being added at the end.
+  const replace=retaking.current;retaking.current='';
+  setPages(old=>replace&&old.some(x=>x.key===replace)?old.map(x=>x.key===replace?{key:crypto.randomUUID(),file,photo:null}:x):[...old,{key:crypto.randomUUID(),file,photo:null}]);
  };
  /** One request at a time, always with the newest record version. */
  const send=async(body:any)=>{const result=await request({caseId:record.id,...body});if(result?.record){version.current=result.record.version;onRecord(result.record);}return result;};
@@ -108,12 +111,15 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
    <small>{pages.length?tr('Each page is cropped, straightened and cleaned up automatically. Add every page, then press Save pages.'):tr('Take a photo of each page. HTOS turns it into a clean scan and saves all pages as one small PDF.')}</small>
   </div>
   {opening&&<p role="status" className="ic-step-note">{tr('Opening photo…')}</p>}
-  {pages.map((p,i)=><div key={p.key} className="ic-staff-scan ic-scan-page">
-   <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={locked} title={tr('Page {n}',{n:i+1})}
+  {pages.map((p,i)=>{const poor=!!p.photo?.flags.some(f=>['blur','shadow','contrast','small'].includes(f.code));return <div key={p.key} className="ic-staff-scan ic-scan-page">
+   {/* Retake and Remove sit right above the photo, big enough for a thumb (owner, 23 Dec 2026). */}
+   <div className={'ic-page-bar'+(poor?' is-poor':'')}><strong>{tr('Page {n}',{n:i+1})}</strong>{poor&&<span role="alert">{tr('This photo may be hard to read.')}</span>}
+    <Button type="button" variant={poor?'':'secondary'} disabled={locked||opening} onClick={()=>{retaking.current=p.key;camera.current?.click();}}><RotateCcw size={17} aria-hidden="true"/> {tr('Retake')}</Button>
+    <Button type="button" variant="secondary" disabled={locked} onClick={()=>setPages(old=>old.filter(x=>x.key!==p.key))}><Trash2 size={17} aria-hidden="true"/> {tr('Remove')}</Button></div>
+   <InvoicePhotoPreparation autoStart sampleFile={()=>Promise.resolve(p.file)} disabled={locked} title=""
     intro={tr('Scanned automatically. Drag the corners under Adjust photo only if part of the page is cut off.')}
     onPrepared={photo=>setPages(old=>old.map(x=>x.key===p.key?{...x,photo}:x))}/>
-   <div className="ic-row"><Button variant="quiet" disabled={locked} onClick={()=>setPages(old=>old.filter(x=>x.key!==p.key))}>{tr('Remove page {n}',{n:i+1})}</Button></div>
-  </div>)}
+  </div>;})}
   {pages.length>0&&<div className="ic-scan-actions">
    <Button disabled={locked||pages.some(p=>!p.photo)} busy={busy} onClick={()=>void run()}>{error?tr('Try again'):`Save ${pages.length} ${pages.length===1?'page':'pages'}`}</Button>
    <Button variant="secondary" disabled={locked||opening} onClick={()=>camera.current?.click()}><Plus size={17} aria-hidden="true"/> {tr('Add page')}</Button>

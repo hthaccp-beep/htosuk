@@ -42,7 +42,7 @@ export function InvoicePhotoPreparation({sampleFile,sourceLabel='Prepare sample 
   // eslint-disable-next-line react-hooks/exhaustive-deps
  },[autoStart,disabled]);
  return <section className="ic-section ic-scan" aria-label={tr('Document scan preview')}>
-  <div className="ic-scan-heading"><div><h3>{title}</h3><p>{intro??(simple?tr('Cropped and cleaned up automatically for the AI. Your original stays unchanged. Adjust it only if part of the page is cut off.'):tr('Prepared automatically. Check that the whole page is clear. Your original stays unchanged.'))}</p></div>
+  <div className="ic-scan-heading"><div>{title&&<h3>{title}</h3>}<p>{intro??(simple?tr('Cropped and cleaned up automatically for the AI. Your original stays unchanged. Adjust it only if part of the page is cut off.'):tr('Prepared automatically. Check that the whole page is clear. Your original stays unchanged.'))}</p></div>
    {sampleFile?!simple&&<Button busy={busy||loadingOriginal} disabled={disabled||confirmed||!!photo} onClick={load}>{sourceLabel}</Button>:<label className="h-field"><span>{tr('Choose photo · JPEG or PNG, up to 3 MB')}</span><input type="file" accept="image/jpeg,image/png" disabled={locked} onChange={e=>{const f=e.target.files?.[0];if(f)void prepare(f);}}/></label>}
   </div>
   {(busy||loadingOriginal)&&<p role="status">{loadingOriginal&&!busy?tr('Opening saved photo…'):tr('Preparing scan…')}</p>}

@@ -1,5 +1,14 @@
 /** Portuguese (European, also for Timorese staff) screen wording. AI draft (12 Dec 2026), waiting for a bilingual checker. Key = English on screen. */
 const words:Record<string,string>={
+  "Retake":"Tirar de novo",
+  "This photo may be hard to read.":"Esta foto pode ser difícil de ler.",
+  "Kept. Finish it later from the list.":"Guardado. Termine mais tarde a partir da lista.",
+  "Keeping your report…":"A guardar o seu relatório…",
+  "The selected photo is not uploaded yet. Close anyway?":"A foto escolhida ainda não foi enviada. Fechar mesmo assim?",
+  "This report could not be kept (see the message above). Close anyway and lose the changes?":"Não foi possível guardar este relatório (veja a mensagem acima). Fechar mesmo assim e perder as alterações?",
+  "Close (kept for later)":"Fechar (guardado para depois)",
+  "Not sent yet":"Ainda não enviado",
+  "Finish and send":"Terminar e enviar",
   "Maximum {n} per quantity field. The quantity has been set to {n}.":"Máximo de {n} por campo de quantidade. A quantidade foi definida para {n}.",
   "Type your name in \"Your name\" so everyone can see whose order this is.":"Escreva o seu nome em \"O seu nome\" para todos saberem de quem é esta encomenda.",
   "Your name must be at most 80 characters.":"O seu nome pode ter no máximo 80 caracteres.",

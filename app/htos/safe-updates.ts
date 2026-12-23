@@ -17,7 +17,8 @@ type Options = {
   /** True on screens where a waiting update may be forced after a warning (HTOS Orders screens). */
   canForce?: () => boolean;
   /** Tests only: shorter FORCE_AFTER / FORCE_SECONDS. */
-  forceAfter?: number; forceSeconds?: number;
+  /** A number, or read each second (the upload list updates sooner, 23 Dec 2026). */
+  forceAfter?: number | (() => number); forceSeconds?: number | (() => number);
   /** Talks to the other HTOS tabs and installed-app windows on this device. */
   channel?: () => Channel | null;
 };
@@ -359,8 +360,8 @@ export function startSafeUpdates(options: Options) {
     if (!availableSince) availableSince = Date.now();
     if (state.applying || state.preparing || state.checking || countdownRound || following || forcing || !navigator.onLine) return !!selfForceUntil;
     if (!selfForceUntil) {
-      if (Date.now() - availableSince < (options.forceAfter ?? FORCE_AFTER) || !(options.canForce?.() ?? false)) return false;
-      selfForceUntil = Date.now() + (options.forceSeconds ?? FORCE_SECONDS) * 1000;
+      if (Date.now() - availableSince < (typeof options.forceAfter === 'function' ? options.forceAfter() : options.forceAfter ?? FORCE_AFTER) || !(options.canForce?.() ?? false)) return false;
+      selfForceUntil = Date.now() + (typeof options.forceSeconds === 'function' ? options.forceSeconds() : options.forceSeconds ?? FORCE_SECONDS) * 1000;
     }
     const left = Math.max(0, Math.ceil((selfForceUntil - Date.now()) / 1000));
     if (left > 0) publish({forced: true, countdown: left, deferred: false, message: `HTOS will update in ${left} seconds. Save what you are doing now. Your basket is kept.`});
