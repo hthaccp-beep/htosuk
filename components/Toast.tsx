@@ -43,7 +43,8 @@ export const ToastContainer: React.FC = () => {
   const { toasts, removeToast } = useAppStore();
 
   return (
-    <div className="fixed z-[100] bottom-4 left-0 right-0 md:bottom-auto md:top-4 md:right-4 md:left-auto flex flex-col items-center md:items-end gap-3 pointer-events-none px-4">
+    // Above every settings window (Modal 100-110, ConfirmModal 200), so a message is never hidden behind one.
+    <div className="fixed z-[210] bottom-4 left-0 right-0 md:bottom-auto md:top-4 md:right-4 md:left-auto flex flex-col items-center md:items-end gap-3 pointer-events-none px-4">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} {...toast} onClose={removeToast} />
       ))}
