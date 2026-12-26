@@ -61,6 +61,8 @@ export function Field({label, children, hint, required}: {label:string;children:
 export function Empty({title,children,action}: {title:string;children?:React.ReactNode;action?:React.ReactNode}) {
   return <div className="h-empty"><div className="h-empty-icon"><PackageOpen size={28}/></div><h3>{tr(title)}</h3><p>{typeof children==='string'?tr(children):children}</p>{action}</div>;
 }
+/** The group name can be hidden where space is short (controls.css), so a branch fits on one line. */
+export function BranchName({name}:{name:string}){const prefix=/^Hare\s*&\s*Tortoise\s*[–-]\s*/i.exec(name)?.[0]||'';return <>{prefix&&<span className="h-brand-prefix">{prefix}</span>}{name.slice(prefix.length)}</>;}
 export function Tag({children, tone=''}:{children:React.ReactNode;tone?:string}) {return <span className={`h-tag ${tone}`}>{typeof children==='string'?tr(children):children}</span>;}
 export function Panel({title,subtitle,action,children}:{title:string;subtitle?:string;action?:React.ReactNode;children:React.ReactNode}) {
   return <section className="h-panel"><div className="h-panel-head"><div><h2>{tr(title)}</h2>{subtitle && <p>{tr(subtitle)}</p>}</div>{action}</div>{children}</section>;

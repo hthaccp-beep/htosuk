@@ -2,24 +2,17 @@ import React,{useEffect,useState} from 'react';
 import {ArrowRight} from 'lucide-react';
 import {useAppStore,can} from '../../store';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
-import {cutoffCountdown,deliveryDateBounds,friendlyDay,deliverySlotNames,describeSlotCutoff,getLondonDateTime,openDeliverySlots,resolveDeliverySlots,validateBranchDelivery} from '../../utils/deliveryScheduler';
+import {cutoffCountdown,friendlyDay,deliverySlotNames,describeSlotCutoff,openDeliverySlots,resolveDeliverySlots,validateBranchDelivery} from '../../utils/deliveryScheduler';
 import type {OrderItem,ManualOrderItem,Supplier,DeliverySlot} from '../../types';
 import {basketAfterDetailsChange,type OrderDetails} from './orderDetails';
 import {Button,Field,Modal} from './ui';
-import {usePhoneLayout} from './usePhoneLayout';
 import {mobileDeliveryDates} from './mobileDeliveryDates';
-import {useT,type Translate} from './i18n';
-import type {CutoffCountdown} from '../../utils/deliveryScheduler';
+import {useT} from './i18n';
+import {countdownText,orderByText} from './orderByNote';
 
-/** The cut-off countdown in the person's language. Anything not in pieces stays as written. */
-export function countdownText(countdown:CutoffCountdown,t:Translate){
-  const p=countdown.parts;
-  if(!p?.thisDelivery)return t(countdown.text);
-  return t(p.when==='today'?'Order within {left} for this delivery (cut-off {time} today).':p.when==='tomorrow'?'Order within {left} for this delivery (cut-off {time} tomorrow).':'Order within {left} for this delivery (cut-off {time} on {day}).',{left:p.left,time:p.time,day:p.day});
-}
 export function OrderDetailsDialog({current,items,manual,editing,started,onClose,onConfirm}:{current:OrderDetails;items:OrderItem[];manual:ManualOrderItem[];editing:boolean;started:boolean;onClose:()=>void;onConfirm:(details:OrderDetails)=>void}){
   const store=useAppStore(),user=store.currentUser!;
-  const phone=usePhoneLayout(),t=useT();
+  const t=useT();
   const [details,setDetails]=useState(current),[error,setError]=useState('');
   const branches=store.branches.filter(b=>b.active&&isUserAuthorizedForBranch(user,b.id));
   const suppliers=store.suppliers.filter(s=>isSupplierEligibleForOrder(user,s,details.branchId,undefined,can(user,'create_orders')));
@@ -32,6 +25,7 @@ export function OrderDetailsDialog({current,items,manual,editing,started,onClose
   const delivery=supplier&&details.date?validateBranchDelivery(details.date,supplier,branch||{id:details.branchId},now,details.slot):null;
   const needsSlot=slots.length>0&&!details.slot;
   const countdown=supplier?cutoffCountdown(supplier,details.branchId,details.date&&(!slots.length||details.slot)?details.date:undefined,details.slot,now):null;
+  // The same list of open dates on every device (owner, 26 Dec 2026): iPads showed the date box as a small blank box.
   const availableDates=supplier?mobileDeliveryDates(supplier,details.branchId,now,branch):[];
   // Picking a date chooses its first open time (or keeps the chosen one if still open).
   const pickDate=(date:string)=>{const times=supplier?openDeliverySlots(date,supplier,details.branchId,now).map(s=>s.slot):[];change({date,slot:details.slot&&times.includes(details.slot)?details.slot:times[0]});};
@@ -44,14 +38,14 @@ export function OrderDetailsDialog({current,items,manual,editing,started,onClose
       <Field label={'2 · '+t('Supplier')}><select required disabled={editing||!branch} value={details.supplierId} onChange={event=>change({supplierId:event.target.value,date:'',slot:undefined})}><option value="">{t('Select supplier')}</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       {branches.length===0&&<p className="h-notice" role="status">{t('You are not set up for any branch yet. Ask your manager to tick your branch in Settings › Team.')}</p>}
       {branch&&suppliers.length===0&&<p className="h-notice" role="status">{t('No suppliers are set up for you at {branch}. Ask your manager to tick them for you in Settings › Team.',{branch:branch.name})}</p>}
-      <Field label={'3 · '+t('Delivery date')}>{phone?<select required disabled={!supplier} value={details.date} onChange={event=>pickDate(event.target.value)}>
+      <Field label={'3 · '+t('Delivery date')}><select required disabled={!supplier} value={details.date} onChange={event=>pickDate(event.target.value)}>
         <option value="">{t('Select delivery date')}</option>
         {details.date&&!availableDates.some(d=>d.value===details.date)&&<option value={details.date} disabled>{friendlyDay(details.date)}: {t('closed')}</option>}
         {availableDates.map(date=><option key={date.value} value={date.value}>{date.label}</option>)}
-      </select>:<input type="date" required disabled={!supplier} min={getLondonDateTime().dateStr} max={deliveryDateBounds().max} value={details.date} onChange={event=>pickDate(event.target.value)}/>}</Field>
+      </select></Field>
       {slots.length>0&&<fieldset className="h-delivery-slots" disabled={!details.date}><legend>{t('Delivery time')}</legend>{slots.map(rule=>{const isOpen=open.includes(rule.slot);return <label key={rule.slot} className={isOpen?'':'closed'}><input type="radio" name="delivery-slot" value={rule.slot} checked={details.slot===rule.slot} disabled={!isOpen} onChange={()=>change({slot:rule.slot})}/><span><strong>{t(deliverySlotNames[rule.slot])}</strong><small>{details.date&&!isOpen?t('Closed for this date'):t('Order by {time}',{time:describeSlotCutoff(rule)})}</small></span></label>;})}</fieldset>}
       {countdown&&<p className={`h-cutoff-countdown ${countdown.urgency.toLowerCase()}`} role="status">{countdownText(countdown,t)}</p>}
-      {phone&&supplier&&<p className="h-details-help">{t(availableDates.length?'Available dates in the next 7 days.':'No delivery dates are available in the next 7 days. Check the supplier schedule.')}</p>}
+      {supplier&&<p className="h-details-help">{t(availableDates.length?'Available dates in the next 7 days.':'No delivery dates are available in the next 7 days. Check the supplier schedule.')}</p>}
       {supplier?.deliverySchedules&&(supplier.deliverySchedules[details.branchId]||supplier.deliverySchedules.default)&&<p className="h-details-help">{supplier.deliverySchedules[details.branchId]||supplier.deliverySchedules.default}</p>}
       {delivery&&!delivery.valid&&<div className="h-notice error" role="alert">{t(delivery.error||'')}</div>}
       {error&&error!==delivery?.error&&<div className="h-notice error" role="alert">{error}</div>}
@@ -62,11 +56,11 @@ export function OrderDetailsDialog({current,items,manual,editing,started,onClose
   </Modal>;
 }
 
-/** Small live countdown under the chosen delivery on the order screen; quiet until the last two hours. */
+/** Small live order-by note under the chosen delivery on the order screen; quiet until the last two hours. */
 export function CutoffCountdownNote({supplier,branchId,date,slot}:{supplier?:Supplier;branchId:string;date:string;slot?:DeliverySlot}){
   const [now,setNow]=useState(()=>new Date()),t=useT();
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),30000);return()=>window.clearInterval(timer);},[]);
   const countdown=supplier&&date?cutoffCountdown(supplier,branchId,date,slot,now):null;
   if(!countdown)return null;
-  return <small className={`h-cutoff-inline ${countdown.urgency.toLowerCase()}`} role={countdown.urgency==='NORMAL'?undefined:'status'}>{countdownText(countdown,t)}</small>;
+  return <small className={`h-cutoff-inline ${countdown.urgency.toLowerCase()}`} role={countdown.urgency==='NORMAL'?undefined:'status'}>{orderByText(countdown,t)}</small>;
 }

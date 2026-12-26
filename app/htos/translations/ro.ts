@@ -1716,5 +1716,14 @@ const words:Record<string,string>={
   "Finding the orders…": "Se caută comenzile…",
   "Invoice {i} of {n}. The next report opens when you close this one.": "Factura {i} din {n}. Următorul raport se deschide când îl închideți pe acesta.",
   "Invoice {i} of {n}, the last one.": "Factura {i} din {n}, ultima.",
+  "Change": "Modificați",
+  "Order by {time} today": "Comandați până azi la {time}",
+  "Order by {time} tomorrow": "Comandați până mâine la {time}",
+  "Order by {time} {day}": "Comandați până la {time}, {day}",
+  "Upload invoice": "Încarcă factura",
+  "This is a delivery note, not an invoice": "Acesta este un aviz de livrare, nu o factură",
+  "Show older orders": "Arată comenzile mai vechi",
+  "Load orders": "Încarcă comenzile",
+  "The list shows about the last {n} days. Choose older dates to add those orders.": "Lista arată aproximativ ultimele {n} zile. Alegeți date mai vechi pentru a adăuga acele comenzi.",
 };
 export default words;

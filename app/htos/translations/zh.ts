@@ -1716,5 +1716,14 @@ const words:Record<string,string>={
   "Finding the orders…": "正在查找订单…",
   "Invoice {i} of {n}. The next report opens when you close this one.": "第 {i} 张发票，共 {n} 张。关闭这份后会打开下一份报告。",
   "Invoice {i} of {n}, the last one.": "第 {i} 张发票，共 {n} 张，最后一张。",
+  "Change": "更改",
+  "Order by {time} today": "今天 {time} 前下单",
+  "Order by {time} tomorrow": "明天 {time} 前下单",
+  "Order by {time} {day}": "{day} {time} 前下单",
+  "Upload invoice": "上传发票",
+  "This is a delivery note, not an invoice": "这是送货单，不是发票",
+  "Show older orders": "显示更早的订单",
+  "Load orders": "加载订单",
+  "The list shows about the last {n} days. Choose older dates to add those orders.": "列表显示大约最近 {n} 天的订单。选择更早的日期即可加入那些订单。",
 };
 export default words;

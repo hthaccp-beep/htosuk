@@ -10,7 +10,8 @@ import {useCheckWorkflow} from './CheckWorkflow';
 import {StaffScanCapture,type ScanState,type StaffScanHandle} from './StaffScanCapture';
 import type {OrderRecord} from '../../types';
 import {returnLabels,type ReceiptReport,type ReceiptStatus,type ReceiptIssue} from '../../shared/invoice-case';
-import {Button,Modal,Tag,StillToDo} from './ui';
+import {Button,Modal,Tag,StillToDo,day,shortId} from './ui';
+import {withDeliverySlot} from '../../utils/deliveryScheduler';
 import {InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard,DocumentUpload,CaseDocuments,DocumentManager,RemovedDocuments} from './InvoiceCaseCommon';
 import {activeDocuments} from '../../shared/invoice-case';
 import './invoice-cases.css';
@@ -110,7 +111,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
  };
  const locked=!!record?.receipt.submittedAt;
  return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={()=>void close()}>
-  <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · {order.id}</p></div><Tag>{locked?tr('Submitted for checking'):tr('Staff delivery report')}</Tag></div>
+  <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · #{shortId(order.id)} · {tr('Delivery {date}',{date:withDeliverySlot(day(order.deliveryDate),order.deliverySlot)})}</p></div>{locked&&<Tag>{tr('Submitted for checking')}</Tag>}</div>
   {queueNote&&<p role="status" className="h-notice ic-queue-note">{queueNote}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   {saved&&<p role="status" className="h-notice">{saved}</p>}
@@ -121,7 +122,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
     <section className="ic-section">
      <h3>{tr('1. Photo of the invoice')}</h3>
      {!locked&&<div className="ic-upload-grid">
-      <Field label={tr('Document type')}><select value={kind} disabled={uploadPending} onChange={e=>setKind(e.target.value as 'INVOICE'|'DELIVERY')}><option value="INVOICE">{tr('Invoice')}</option><option value="DELIVERY">{tr('Delivery note')}</option></select></Field>
+      {/* Nearly every photo is an invoice, so there is no type list; the invoice price check still needs to know if it is not one (owner, 26 Dec 2026). */}
+      <label className="ic-delivery-note-tick"><input type="checkbox" checked={kind==='DELIVERY'} disabled={uploadPending||scanBusy} onChange={e=>setKind(e.target.checked?'DELIVERY':'INVOICE')}/><span>{tr('This is a delivery note, not an invoice')}</span></label>
       <StaffScanCapture ref={scanRef} record={record} kind={kind} initialPhoto={initialPhoto} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
        onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}

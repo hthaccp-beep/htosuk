@@ -38,6 +38,8 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
  const [saved,setSaved]=useState<{documentId:string;pages:number;bytes:number;prepared:boolean}|null>(null);
  const savedRef=useRef<typeof saved>(null);
  const retaking=useRef(''),camera=useRef<HTMLInputElement>(null),picker=useRef<HTMLInputElement>(null),version=useRef(record.version),running=useRef<Promise<boolean>|null>(null),pagesRef=useRef(pages);
+ // Send saves the pages through a handle made on the first render, so the document type is read from here, never from that old render.
+ const kindRef=useRef(kind);kindRef.current=kind;
  version.current=Math.max(version.current,record.version);pagesRef.current=pages;
  const pending=pages.length>0;
  useEffect(()=>{onState({busy:busy||opening,pending,message,error});},[busy,opening,pending,message,error,onState]);
@@ -68,13 +70,14 @@ export const StaffScanCapture=forwardRef<StaffScanHandle,{record:InvoiceCase;kin
   const current=pagesRef.current;
   if(!current.length)return true;
   if(current.some(p=>!p.photo)){setError(tr('Wait for every page to finish scanning, then try again.'));return false;}
+  const docKind=kindRef.current;
   setBusy(true);setError('');
   try{
    setMessage(tr('Making the PDF…'));
-   const name=`${kind==='INVOICE'?'Invoice':'Delivery note'} ${new Date().toLocaleDateString('en-GB').replace(/\//g,'-')}`;
+   const name=`${docKind==='INVOICE'?'Invoice':'Delivery note'} ${new Date().toLocaleDateString('en-GB').replace(/\//g,'-')}`;
    const scan=await buildScanUpload(current.map(p=>p.photo!),name);
    setMessage(`Uploading the scanned PDF (${current.length} ${current.length===1?'page':'pages'}, ${kb(scan.pdf.size)})… you can carry on below.`);
-   const documentId=await upload(scan.pdf,kind);onDocument(documentId);
+   const documentId=await upload(scan.pdf,docKind);onDocument(documentId);
    // Then the AI's reading pictures, an optional extra: the PDF above is already saved for Accounts.
    // 9.111 (owner, 22 Dec 2026): one file per invoice, so no colour copy of the photo is saved any more.
    let prepared=false;
