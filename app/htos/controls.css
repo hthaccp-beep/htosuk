@@ -1,0 +1,89 @@
+/* 9.115 (owner, 26 Dec 2026): every list and date box is the same height on every device.
+   iPads and iPhones draw their own lists and date boxes unless told not to: short, narrow and blank when empty.
+   The arrow is part of the background, so these parts are !important: many screens set "background" on their lists. */
+.h-app select:not([multiple]):not([size]),.h-dialog select:not([multiple]):not([size]){
+  -webkit-appearance:none;appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23354b2d' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:right 10px center!important;background-size:10px auto!important;
+  padding-right:26px!important;text-overflow:ellipsis;
+}
+/* Only iPad and iPhone understand this test, so computers keep their calendar button. */
+@supports (-webkit-touch-callout:none){
+  .h-app input[type=date],.h-dialog input[type=date],.h-app input[type=time],.h-dialog input[type=time]{-webkit-appearance:none;appearance:none;min-width:120px;min-height:44px;text-align:left}
+  .h-field>input[type=date],.h-field>input[type=time]{width:100%}
+  input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:left;min-height:1.4em}
+}
+
+/* Order history: Branch, Supplier, Status in one row; older orders open under it with From and To side by side. */
+.h-app .h-order-list .h-history-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+.h-app .h-order-list .h-history-range>summary{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:#fff;font-weight:600;color:var(--forest);cursor:pointer;list-style:none}
+.h-app .h-order-list .h-history-range>summary::-webkit-details-marker{display:none}
+.h-app .h-order-list .h-history-range>p{margin:10px 0 8px;font-size:13px}
+.h-app .h-order-list .h-history-range>.h-form-grid{display:grid;grid-template-columns:minmax(0,200px) minmax(0,200px) auto;justify-content:start;align-items:end;gap:12px;padding:0}
+.h-app .h-order-list .h-history-range .h-field{margin:0}
+.h-app .h-order-list .h-history-range input,.h-app .h-order-list .h-history-range .h-button{min-height:44px;width:100%}
+
+@media screen and (min-width:621px) and (min-height:501px){
+  /* The button sits on the same line as the order count. */
+  .h-app .h-order-list .h-history-filter-summary{min-height:54px}
+  .h-app .h-order-list .h-history-filter-summary:has(+.h-history-range){padding-right:220px}
+  .h-app .h-order-list .h-history-filter-summary+.h-history-range{position:relative;padding-bottom:0}
+  .h-app .h-order-list .h-history-filter-summary+.h-history-range[open]{padding-bottom:14px}
+  .h-app .h-order-list .h-history-filter-summary+.h-history-range>summary{position:absolute;right:20px;top:-54px}
+  .h-app .h-order-list .h-history-filter-summary+.h-history-range>p{margin-top:0}
+}
+
+/* Upload window: a tick instead of the type list, and two photo buttons the same size. */
+.ic-staff-report .ic-upload-grid{grid-template-columns:minmax(0,1fr)}
+.ic-delivery-note-tick{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;cursor:pointer;justify-self:start}
+.ic-delivery-note-tick input{width:22px;height:22px;flex:none;margin:0;accent-color:#3f6034}
+.ic-staff-report .ic-upload-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:560px}
+.ic-staff-report .ic-upload-buttons .h-button{min-height:48px;justify-content:center}
+.ic-staff-report .ic-upload-buttons .h-button:only-child{grid-column:1/-1}
+
+/* Place order: search, category and "Show my order only" the same height. */
+.h-app .h-order-toolbar .h-search input,.h-app .h-order-toolbar>select,.h-app .h-order-toolbar>.h-mine-switch{min-height:44px}
+.h-app .h-order-toolbar>.h-mine-switch{border-radius:8px}
+.h-app .h-order-toolbar>select{font-size:14px}
+
+@media screen and (min-width:621px) and (max-width:1100px),screen and (min-width:621px) and (pointer:coarse) and (min-height:501px){
+  .h-app .h-order-toolbar>.h-search{max-width:none;flex:2 1 0}
+  .h-app .h-order-toolbar>select{flex:1 1 0;width:auto;max-width:none}
+  .h-app .h-composer .h-order-details-bar{padding-block:10px;grid-template-columns:minmax(0,1.2fr) minmax(0,.85fr) minmax(0,.95fr) auto;gap:12px;align-items:start}
+  /* Order rows: buttons on the same line. View and Upload keep their words; Print and Delete / Cancel are icons. */
+  .h-app .h-order-list-table.outgoing tr{grid-template-columns:minmax(0,1.1fr) minmax(0,.85fr) minmax(0,1.2fr) minmax(0,1.25fr) 300px;align-items:center;border-top:1px solid #edf1e9}
+  .h-app .h-order-list-table.outgoing th:last-child{display:block}
+  .h-app .h-order-list-table.outgoing td,.h-app .h-order-list-table.outgoing td:last-child{grid-column:auto;border:0;padding:6px 7px}
+  .h-app .h-order-list-table.outgoing th{padding:5px 7px}
+  /* Branch over Supplier in one column, so dates, names and labels stop wrapping. */
+  .h-app .h-order-list-table.outgoing :is(td,th){grid-row:1/3}
+  .h-app .h-order-list-table.outgoing :is(td,th):nth-child(3){grid-column:3;grid-row:1;align-self:end;padding-bottom:1px}
+  .h-app .h-order-list-table.outgoing :is(td,th):nth-child(4){grid-column:3;grid-row:2;align-self:start;padding-top:1px}
+  .h-app .h-order-list-table.outgoing td:nth-child(3){font-weight:600}
+  .h-app .h-order-list-table.outgoing :is(td,th):nth-child(5){grid-column:4}
+  .h-app .h-order-list-table.outgoing :is(td,th):last-child{grid-column:5}
+  .h-app .h-composer .h-order-details-bar .h-order-details-actions{align-self:center}
+  .h-app .h-order-list-table.outgoing th{background:none;border:0}
+  .h-app .h-order-list-table.outgoing .h-minimum-flag{white-space:normal}
+  .h-app .h-order-list-table.outgoing .h-brand-prefix{display:none}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions{flex-wrap:nowrap;justify-content:flex-end;gap:5px}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-history-actions .h-button{white-space:nowrap;padding:6px 9px}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-history-actions .h-button.h-row-icon{width:44px;padding:6px}
+  .h-app .h-order-list-table.outgoing .h-order-list-actions .h-button.h-row-icon .h-history-action-label{display:none}
+}
+/* Place order on touch tablets: shorter product rows so more items fit. The whole quantity box still takes a tap. */
+@media screen and (min-width:621px) and (pointer:coarse) and (min-height:501px){
+  .h-app .h-order-catalogue .h-order-card:not(.h-head-card){min-height:46px;padding:2px 8px 2px 10px}
+  .h-app .h-order-catalogue .h-quantity:not(.h-head-q){min-height:40px;line-height:11px}
+  .h-app .h-order-catalogue .h-quantity input{height:27px;min-height:27px}
+  .h-app .h-order-catalogue .h-order-card:not(.h-head-card) .h-product-description strong{line-height:1.25}
+}
+@media(max-width:620px),screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px){
+  .h-app .h-order-list .h-history-filters{grid-template-columns:1fr}
+  .h-app .h-order-list .h-history-range>.h-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .h-app .h-order-list .h-history-range>.h-form-grid>.h-button{grid-column:1/-1}
+  /* Order details: three short lines with Change beside them, so products start higher up. */
+  .h-app .h-composer .h-order-details-bar{grid-template-columns:minmax(0,1fr) auto}
+  .h-app .h-composer .h-order-details-bar .h-order-details-actions{grid-column:2;grid-row:1/4;margin:0;align-self:center}
+  .h-app .h-composer .h-order-details-bar .h-brand-prefix{display:none}
+}

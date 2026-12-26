@@ -94,7 +94,7 @@
 }
 
 /* Mobile refinements: desktop DOM and layout stay in place. */
-.h-app .h-button.h-phone-filter-toggle,.h-phone-edit-label { display:none; }
+.h-app .h-button.h-phone-filter-toggle { display:none; }
 @media screen and (max-width:620px), screen and (pointer:coarse) and (max-width:1000px) and (max-height:500px) {
   .h-app { --mobile-nav-height:72px; }
   .h-app .h-content { padding:14px max(12px,env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }

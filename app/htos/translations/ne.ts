@@ -1716,5 +1716,14 @@ const words:Record<string,string>={
   "Finding the orders…": "अर्डरहरू खोज्दै…",
   "Invoice {i} of {n}. The next report opens when you close this one.": "{n} मध्ये बिल {i}। यो बन्द गरेपछि अर्को रिपोर्ट खुल्छ।",
   "Invoice {i} of {n}, the last one.": "{n} मध्ये बिल {i}, अन्तिम।",
+  "Change": "परिवर्तन",
+  "Order by {time} today": "आज {time} सम्म अर्डर गर्नुहोस्",
+  "Order by {time} tomorrow": "भोलि {time} सम्म अर्डर गर्नुहोस्",
+  "Order by {time} {day}": "{day} {time} सम्म अर्डर गर्नुहोस्",
+  "Upload invoice": "बिल अपलोड",
+  "This is a delivery note, not an invoice": "यो डेलिभरी नोट हो, बिल होइन",
+  "Show older orders": "पुराना अर्डरहरू देखाउनुहोस्",
+  "Load orders": "अर्डरहरू लोड गर्नुहोस्",
+  "The list shows about the last {n} days. Choose older dates to add those orders.": "सूचीले करिब पछिल्लो {n} दिन देखाउँछ। ती अर्डरहरू थप्न पुराना मितिहरू छान्नुहोस्।",
 };
 export default words;

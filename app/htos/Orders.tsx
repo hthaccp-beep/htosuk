@@ -7,9 +7,9 @@ import type {OrderRecord,OrderItem,ManualOrderItem,Product,DeliverySlot} from '.
 import {getCaseUnitLabel,getPackUnitLabel} from '../../types';
 import {isSupplierEligibleForOrder,isUserAuthorizedForBranch} from '../../utils/accessControl';
 import {calculateOrderTotals} from '../../utils/orderPricing';
-import {resolveDeliverySlots,validateBranchDelivery,withDeliverySlot} from '../../utils/deliveryScheduler';
+import {friendlyDay,resolveDeliverySlots,validateBranchDelivery,withDeliverySlot} from '../../utils/deliveryScheduler';
 import {computeFulfillmentStatus,canUserProcessFulfillment,STANDARD_SHORTAGE_REASONS} from '../../utils/fulfillmentEngine';
-import {Button,Field,Heading,Panel,Modal,money,day,clean,useAction,StillToDo} from './ui';
+import {BranchName,Button,Field,Heading,Panel,Modal,money,day,clean,useAction,StillToDo} from './ui';
 import {captureCurrentPrices,canEditOutgoing,deliveryUpdate} from './orderModel';
 import {orderMinimum} from '../../shared/order-minimum';
 import {BasketTotal} from './OrderMinimum';
@@ -146,11 +146,11 @@ function OrderComposer({sourceSearch}:{sourceSearch:string}){
     {step===0&&!saved&&<section className="h-start-placeholder"><h2>{t('Start with your order details')}</h2><p>{t('Choose the branch, supplier and delivery date, then add products.')}</p><Button disabled={!!sourceId&&!loaded} onClick={()=>setDetailsOpen(true)}>{t('Start your order')} <ArrowRight size={16}/></Button></section>}
     {step>0&&!saved&&<>
       <section className="h-order-details-bar" aria-label={t('Confirmed order details')}>
-        <div><small>{t('Ordering branch')}</small><strong>{branch?.name||t('Branch unavailable')}</strong></div>
+        <div><small>{t('Branch')}</small><strong>{branch?<BranchName name={branch.name}/>:t('Branch unavailable')}</strong></div>
         <div><small>{t('Supplier')}</small><strong>{supplier?.name||t('Supplier unavailable')}</strong></div>
-        <div><small>{t('Delivery date')}</small><strong>{withDeliverySlot(day(date),slot,true)}</strong><CutoffCountdownNote supplier={supplier} branchId={branchId} date={date} slot={slot}/></div>
+        <div><small>{t('Delivery')}</small><strong>{friendlyDay(date).replace(',','')}{slot?', '+slot:''}</strong><CutoffCountdownNote supplier={supplier} branchId={branchId} date={date} slot={slot}/></div>
         <div className="h-order-details-actions">
-        <Button variant="secondary" onClick={()=>{setStep(1);setDetailsOpen(true);}}><span className="h-desktop-edit-label">{t('Change details')}</span><span className="h-phone-edit-label">{t('Change details')}</span></Button>
+        <Button variant="secondary" aria-label={t('Change details')} onClick={()=>{setStep(1);setDetailsOpen(true);}}>{t('Change')}</Button>
         </div>
       </section>
       <div className="h-order-catalogue"><section className="h-panel" aria-label={t('Choose products')}><ProductPicker products={visible} checklistProducts={eligibleProducts} categories={categories} search={search} setSearch={setSearch} category={category} setCategory={setCategory} items={items} manual={manual} setManual={setManual} qty={qty}/></section>

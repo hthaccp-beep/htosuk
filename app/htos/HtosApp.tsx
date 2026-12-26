@@ -49,6 +49,7 @@ import './design5.css';
 import './mobile-usability.css';
 import './checklists.css';
 import './workspaces.css';
+import './controls.css';
 import {openFromOrderPack,scheduleOrderPackSave,useOfflineState} from './offlineMode';
 import {OfflineOrdersPanel} from './OfflineOrders';
 import {LanguagePicker} from './LanguagePicker';

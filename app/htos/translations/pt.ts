@@ -1716,5 +1716,14 @@ const words:Record<string,string>={
   "Finding the orders…": "A procurar as encomendas…",
   "Invoice {i} of {n}. The next report opens when you close this one.": "Fatura {i} de {n}. O próximo relatório abre quando fechar este.",
   "Invoice {i} of {n}, the last one.": "Fatura {i} de {n}, a última.",
+  "Change": "Alterar",
+  "Order by {time} today": "Encomende até às {time} de hoje",
+  "Order by {time} tomorrow": "Encomende até às {time} de amanhã",
+  "Order by {time} {day}": "Encomende até às {time}, {day}",
+  "Upload invoice": "Carregar fatura",
+  "This is a delivery note, not an invoice": "Isto é uma guia de entrega, não uma fatura",
+  "Show older orders": "Mostrar encomendas mais antigas",
+  "Load orders": "Carregar encomendas",
+  "The list shows about the last {n} days. Choose older dates to add those orders.": "A lista mostra cerca dos últimos {n} dias. Escolha datas mais antigas para adicionar essas encomendas.",
 };
 export default words;
