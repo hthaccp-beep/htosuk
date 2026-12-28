@@ -1,3 +1,5 @@
+import {canResetInvoiceCheck,hasCheckWork,resetInvoiceCheck} from '../shared/invoice-check-reset';
+let previewReset:any=null;
 import {applyInvoiceCommand,InvoiceCaseError} from '../server/invoice-case-validation.ts';
 import {attachInvoiceExtraction,type ExtractedInvoice} from '../shared/invoice-extraction.ts';
 import {emptyInvoiceCase,filterInvoiceCases,type DocumentKind,type InvoiceCase} from '../shared/invoice-case.ts';
@@ -217,6 +219,12 @@ export function createInvoicePreviewService(options:{getOrders:()=>OrderRecord[]
    if(action==='invoice-case-check-settings'||action==='invoice-case-check-settings-save'){
     if(action==='invoice-case-check-settings-save')checkSettings={...checkSettings,...body.settings};
     return {settings:checkSettings,canEdit:!options.isStaff()};
+   }
+   if(action.startsWith('invoice-case-reset-')){
+    const open=[...cases.values()].filter(canResetInvoiceCheck),at=new Date().toISOString();
+    if(action==='invoice-case-reset-status')return {toReset:open.filter(hasCheckWork).length,unread:open.filter(c=>!c.extraction.draft).length,skipped:0,last:previewReset};
+    if(action==='invoice-case-reset-run'){let n=0;for(const c of open)if(hasCheckWork(c)){cases.set(c.id,resetInvoiceCheck(c,'qa-owner',at));n++;}previewReset={startedAt:at,done:true,reset:n,undoable:n,undoneAt:null,problems:0};return {done:true,cursor:null,last:previewReset};}
+    const restored=previewReset?.undoable||0;previewReset={...previewReset,undoable:0,undoneAt:at};return {done:true,offset:15,restored,kept:0,last:previewReset};
    }
    if(action==='invoice-case-reference-check')return {duplicate:null};
    if(action==='invoice-case-identify'){

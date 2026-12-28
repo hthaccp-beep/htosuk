@@ -1,20 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import type {InvoiceCase} from '../../shared/invoice-case';
 import {invoiceExtractionDraft,matchInvoiceExtraction} from '../../shared/invoice-extraction';
-import {readInvoiceToEnd} from '../../shared/invoice-auto-read';
+import {autoReadDocumentId,readInvoiceToEnd} from '../../shared/invoice-auto-read';
 import {aiFailureText} from '../../shared/invoice-ai-failure';
 
 type AutoReadView='CHECKING'|'READING'|'BACKGROUND'|'BACKGROUND_SLOW'|'DONE'|'NEEDS_SCAN'|'OFF'|'STOPPED'|'PAUSED'|'NONE';
 
-/** The original invoice (or delivery note) the AI should read for this case. */
-export function autoReadDocumentId(record:InvoiceCase){
- const originals=record.documents.filter(d=>!d.removed&&(d.kind==='INVOICE'||d.kind==='DELIVERY'));
- return (record.invoiceDocumentId&&originals.some(d=>d.id===record.invoiceDocumentId)?record.invoiceDocumentId:'')
-  ||invoiceExtractionDraft(record)?.documentId
-  ||originals.find(d=>record.receipt.documentIds.includes(d.id)&&d.kind==='INVOICE')?.id
-  ||originals.find(d=>record.receipt.documentIds.includes(d.id))?.id
-  ||originals[0]?.id||'';
-}
+export {autoReadDocumentId};
 
 /** True when AI figures exist and Accounts has not entered any invoice figures yet. */
 export function shouldAutoFillFromDraft(record:InvoiceCase){
