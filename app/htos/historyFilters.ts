@@ -23,6 +23,5 @@ export function matchesHistoryFilters(order: OrderRecord, filters:{branchId:stri
     &&isOrderInList(order,filters.status)&&matchesSearch;
 }
 
-/** Rows show only what needs attention: a sent email is not a label, and a low minimum is for managers to follow up (owner, 26 Dec 2026). */
-export const showsEmailLabel=(o:Pick<OrderRecord,'status'|'archived'|'emailStatus'>)=>o.status==='PLACED'&&!o.archived&&o.emailStatus!=='SENT';
-export const followsUpMinimum=(role:string)=>['CREATOR','GM','MANAGER'].includes(role);
+/** Every placed order shows its email status. A low minimum is shown in View order, not on the row (owner, 28 Dec 2026). */
+export const showsEmailLabel=(o:Pick<OrderRecord,'status'|'archived'>)=>o.status==='PLACED'&&!o.archived;

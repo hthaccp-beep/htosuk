@@ -8,7 +8,7 @@ test('saved and draft orders are not falsely reported as emailed and failed orde
   assert.equal(emailState({...order,status:'DRAFT',emailStatus:'SENT'}).label,'Draft');
   assert.equal(emailState({...order,emailStatus:'SENT'}).label,'Email sent');
   assert.equal(emailActionPresentation(order).buttonLabel,'Send email');
-  for(const failedStatus of ['FAILED','UNCERTAIN','PARTIAL','OFFLINE_MANUAL'] as const){
+  for(const failedStatus of ['SENT','FAILED','UNCERTAIN','PARTIAL','OFFLINE_MANUAL'] as const){
     const copy=emailActionPresentation({...order,emailStatus:failedStatus});
     assert.equal(copy.isRetry,true);
     assert.equal(copy.buttonLabel,'Resend email');
@@ -35,4 +35,11 @@ test('accepted email with failed status save never becomes a failed email or res
   let sends=0,saves=0;
   await assert.rejects(()=>sendAndRecordOrderEmail(order,async()=>{sends++;return new Response('{}');},async()=>{saves++;throw new Error('Offline');}),/mail server accepted/);
   assert.equal(sends,1);assert.equal(saves,1);
+});
+test('a second copy that fails leaves a sent order as sent',async()=>{
+  for(const status of [502,503]){
+    const patches:Partial<OrderRecord>[]=[];
+    await assert.rejects(()=>sendAndRecordOrderEmail({...order,emailStatus:'SENT'},async()=>new Response('{}',{status}),async p=>patches.push(p)));
+    assert.equal(patches.length,0);
+  }
 });

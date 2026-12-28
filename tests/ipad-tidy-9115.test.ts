@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {cutoffCountdown} from '../utils/deliveryScheduler.ts';
 import {orderByText} from '../app/htos/orderByNote.ts';
-import {showsEmailLabel,followsUpMinimum} from '../app/htos/historyFilters.ts';
+import {showsEmailLabel} from '../app/htos/historyFilters.ts';
 import {translate} from '../app/htos/i18n.ts';
 
 const supplier:any={id:'s',name:'Supplier',active:true,deliveryRules:{},deliverySlots:{default:{AM:{enabled:true,cutoff:'23:59',daysBefore:1},PM:{enabled:false,cutoff:'11:00',daysBefore:0}}}};
@@ -17,15 +17,10 @@ test('the order-by note is short, and shows the time left only in the last two h
  assert.match(note('2026-12-30','2026-12-29T23:00:00Z'),/^Order within 59m/);
 });
 
-test('order rows label only emails that need attention',()=>{
- const o=(emailStatus:any,status:any='PLACED',archived=false)=>showsEmailLabel({emailStatus,status,archived});
- assert.equal(o('SENT'),false);
- for(const s of ['FAILED','PARTIAL','UNCERTAIN','PENDING','OFFLINE_MANUAL',undefined])assert.equal(o(s),true,String(s));
- assert.equal(o('FAILED','CANCELLED'),false);assert.equal(o('FAILED','PLACED',true),false);
-});
-
-test('minimum follow-up is for managers, not staff',()=>{
- assert.ok(['CREATOR','GM','MANAGER'].every(followsUpMinimum));assert.equal(followsUpMinimum('STAFF'),false);
+test('every placed order row shows its email status, sent ones too',()=>{
+ const o=(status:any,archived=false)=>showsEmailLabel({status,archived});
+ assert.equal(o('PLACED'),true);
+ assert.equal(o('DRAFT'),false);assert.equal(o('CANCELLED'),false);assert.equal(o('PLACED',true),false);
 });
 
 test('a scan sent straight from Send uses the current delivery-note tick, not the first one',()=>{
