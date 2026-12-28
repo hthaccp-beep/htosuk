@@ -13,7 +13,7 @@ export function emailState(order:Pick<OrderRecord,'status'|'emailStatus'|'emailE
   }
 }
 export function emailActionPresentation(order:Pick<OrderRecord,'emailStatus'>){
-  const isRetry=order.emailStatus==='FAILED'||order.emailStatus==='OFFLINE_MANUAL'||order.emailStatus==='UNCERTAIN'||order.emailStatus==='PARTIAL';
+  const isRetry=order.emailStatus==='SENT'||order.emailStatus==='FAILED'||order.emailStatus==='OFFLINE_MANUAL'||order.emailStatus==='UNCERTAIN'||order.emailStatus==='PARTIAL';
   return isRetry
     ? {isRetry:true,buttonLabel:'Resend email',modalTitle:'Resend order email',confirmLabel:'Confirm & resend email'}
     : {isRetry:false,buttonLabel:'Send email',modalTitle:'Send order email',confirmLabel:'Confirm & send email'};
@@ -28,6 +28,8 @@ export async function sendAndRecordOrderEmail(order:OrderRecord,send:()=>Promise
     const response=await send();
     if(!response.ok)throw await readEmailError(response);
   } catch(error) {
+    // The first email still counts: a second copy that fails must not turn a sent order into a failed one.
+    if(order.emailStatus==='SENT')throw error;
     try {await save({emailStatus:emailFailureStatus(error),emailError:error instanceof Error?error.message:'Email could not be confirmed.',emailRetryCount:(order.emailRetryCount||0)+1});}
     catch {throw new Error('Email could not be confirmed, and its status could not be saved. Check the branch inbox before retrying.');}
     throw error;

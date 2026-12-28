@@ -15,8 +15,10 @@ const services:OrderSendServices={
     if(!route.ready)throw new Error(route.error||'Email is not ready.');
     const {generateOrderPDF,generateOrderEmailContent}=await import('../../utils/orderEmail');
     const content=generateOrderEmailContent(order,branch,supplier,products);
+    // The supplier already has this order: say so in the subject, so it is not delivered twice.
+    const subject=order.emailStatus==='SENT'?'COPY - '+content.subject:content.subject;
     const pdf=await generateOrderPDF(order,branch,supplier,products);
-    await sendAndRecordOrderEmail(order,()=>sendEmail({purpose,orderId:order.id,branchId:order.branchId,supplierId:order.supplierId,routeKey:route.routeKey,to:route.to.join(','),subject:content.subject,html:content.htmlBody,attachments:[{filename:'HTOS-'+shortId(order.id)+'.pdf',content:pdf,encoding:'base64'}]}),save);
+    await sendAndRecordOrderEmail(order,()=>sendEmail({purpose,orderId:order.id,branchId:order.branchId,supplierId:order.supplierId,routeKey:route.routeKey,to:route.to.join(','),subject,html:content.htmlBody,attachments:[{filename:'HTOS-'+shortId(order.id)+'.pdf',content:pdf,encoding:'base64'}]}),save);
   }
 };
 export const OrderSendContext=createContext<OrderSendServices>(services);

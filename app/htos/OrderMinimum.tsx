@@ -12,7 +12,7 @@ export function BasketTotal({check,showPrices=true,compact=false}:{check:OrderMi
     {showPrices&&<strong>{t(check.unpricedItems?'Known subtotal':'Basket total')} {money(check.subtotal)} <small>{t('excl. VAT')}</small></strong>}
     {showPrices&&check.unpricedItems>0&&<small>{t('{n} item(s) need prices; not fully included.',{n:check.unpricedItems})}</small>}
     {showPrices&&check.minimum>0&&<small>{t('Supplier minimum {amount} excl. VAT',{amount:money(check.minimum)})} · {t(empty?'add items to reach it':check.needsFollowUp?'Below minimum':'Minimum met')}</small>}
-    {showPrices&&check.needsFollowUp&&!empty&&<span className="h-minimum-warning" role="status">{t(check.unpricedItems?'{amount} below minimum on known prices.':'{amount} below minimum.',{amount:money(check.shortfall)})} {t('You can send this order. Manager / GM follow-up will be flagged in Order History.')}</span>}
+    {showPrices&&check.needsFollowUp&&!empty&&<span className="h-minimum-warning" role="status">{t(check.unpricedItems?'{amount} below minimum on known prices.':'{amount} below minimum.',{amount:money(check.shortfall)})} {t('You can send this order. Manager / GM follow-up is shown when the order is opened.')}</span>}
   </div>;
 }
 export function MinimumFollowUp({check,showPrices=false,compact=false}:{check?:OrderMinimumCheck;showPrices?:boolean;compact?:boolean}) {
