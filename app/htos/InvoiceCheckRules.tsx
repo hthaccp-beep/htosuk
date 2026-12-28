@@ -4,10 +4,12 @@ import {useCheckWorkflow} from './CheckWorkflow';
 import {Button} from './ui';
 import {usePhoneLayout} from './usePhoneLayout';
 import {InvoiceAiAllowance} from './InvoiceAiAllowance';
+import {InvoiceCheckReset} from './InvoiceCheckReset';
+import {useAppStore} from '../../store';
 
 /** The owner's rules for the invoice check: price rounding allowed and automatic approval of perfect invoices. */
 export function InvoiceCheckRules({settingsPage=false}:{settingsPage?:boolean}={}){
- const request=useCheckWorkflow(),phone=usePhoneLayout();
+ const request=useCheckWorkflow(),phone=usePhoneLayout(),owner=useAppStore(s=>s.currentUser?.role==='CREATOR');
  const [saved,setSaved]=useState<InvoiceCheckSettings|null>(null),[draft,setDraft]=useState<InvoiceCheckSettings>(defaultInvoiceCheckSettings),[canEdit,setCanEdit]=useState(false),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
  useEffect(()=>{let active=true;request({action:'invoice-case-check-settings'}).then(r=>{if(!active)return;const s=sanitiseInvoiceCheckSettings(r?.settings);setSaved(s);setDraft(s);setCanEdit(!!r?.canEdit);}).catch(()=>{if(active)setSaved(null);});return()=>{active=false;};},[request]);
  if(!saved)return settingsPage?<p className="h-muted">The invoice check rules are shown to Accounts, approvers, the owner and the GM.</p>:null;
@@ -23,5 +25,6 @@ export function InvoiceCheckRules({settingsPage=false}:{settingsPage?:boolean}={
   {message&&<p role="status" className="h-notice success">{message}</p>}
   {error&&<p role="alert" className="h-notice error">{error}</p>}
   <InvoiceAiAllowance settingsPage={settingsPage}/>
+  {settingsPage&&owner&&<InvoiceCheckReset/>}
  </section>;
 }
