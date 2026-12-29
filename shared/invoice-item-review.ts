@@ -2,7 +2,7 @@ import {suggestInvoiceItems,type ItemSuggestion} from './invoice-match-assistanc
 import {lineDiscrepancy,receiptStatusLabels,type InvoiceCase} from './invoice-case.ts';
 import {invoiceExtractionDraft,matchInvoiceExtraction} from './invoice-extraction.ts';
 import {hasConfirmedUnitReview,currentUnitReviews} from './invoice-unit-review.ts';
-export interface InvoiceReadingSummary {code?:string;priceUnit?:string;name:string;quantity?:number;unit:string;price?:number;amount?:number;page:number;row:number}
+export interface InvoiceReadingSummary {code?:string;priceUnit?:string;name:string;quantity?:number;unit:string;price?:number;amount?:number;page:number;row:number;/** Printed count beside a weight, e.g. 2 bags weighing 10 kg. */count?:number;/** Weight worked out from the amount, to check on the scan. */workedOut?:true}
 export interface ItemReviewRow {suggestedMatch?:ItemSuggestion;billedPerWeight?:string;code?:string;unitCheckRequired?:boolean;figuresComparable?:boolean;matchSuggestions?:ItemSuggestion[];readings?:InvoiceReadingSummary[];readingStale?:boolean;id:string;lineId?:string;name:string;unit:string;ordered?:number;received?:number;billed?:number;reports:string[];notes:string[];followUp:string[];expectedPrice?:number;invoicePrice?:number;priceCheck:'MATCH'|'HIGHER'|'LOWER'|'UNKNOWN'|'UNMATCHED';priceDifference?:number;attention:boolean;action:'ITEM'|'SCAN';result:string}
 const gbp=(pence:number)=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(pence/100);
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
@@ -18,7 +18,7 @@ export function invoiceItemReview(record:InvoiceCase):ItemReviewRow[]{
  const current=!!saved&&record.documents.some(d=>d.id===saved.documentId&&d.sha256===saved.documentHash);
  // Only an existing unique match or explicit allocation can pair an invoice row. Never guess product identity.
  const target=(r:NonNullable<typeof scan>['rows'][number])=>allocated(r.source.page,r.source.row)||r.lineId||(r.candidateIds.length===1?r.candidateIds[0]:undefined);
- const reading=(r:NonNullable<typeof scan>['rows'][number]):InvoiceReadingSummary=>({code:r.source.code||undefined,priceUnit:r.source.priceUnit||r.source.unit||undefined,name:r.source.description,quantity:r.source.quantity??undefined,unit:r.source.unit||'Unit unclear',price:r.source.unitPrice??undefined,amount:r.source.netAmount??undefined,page:r.source.page,row:r.source.row});
+ const reading=(r:NonNullable<typeof scan>['rows'][number]):InvoiceReadingSummary=>({code:r.source.code||undefined,priceUnit:r.source.priceUnit||r.source.unit||undefined,name:r.source.description,quantity:r.source.quantity??undefined,unit:r.source.unit||'Unit unclear',price:r.source.unitPrice??undefined,amount:r.source.netAmount??undefined,page:r.source.page,row:r.source.row,...(r.source.printedCount!=null?{count:r.source.printedCount}:{}),...(r.source.weightWorkedOut?{workedOut:true as const}:{})});
  const rows:ItemReviewRow[]=record.lines.map(line=>{
   const issues=record.receipt.issues.filter(i=>i.lineId===line.id),claim=record.claim?.lines.find(c=>c.lineId===line.id);
   const linked=scan?.rows.filter(r=>!r.blankConfirmed&&target(r)===line.id)||[];

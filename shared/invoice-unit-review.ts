@@ -49,7 +49,7 @@ export function confirmExtraInvoiceRow(record:InvoiceCase,input:any,by:string,at
   documentHash:document.sha256,
   page:row.source.page,
   row:row.source.row,
-  source:extraSourceIdentity(row.source),
+  source:extraSourceIdentity(saved.extracted.rows.find(r=>r.page===row.source.page&&r.row===row.source.row)!),
   decision,
   ...(decision==='SUPPLIER_ITEM'&&typeof input.supplierProductId==='string'&&input.supplierProductId.trim()?{supplierProductId:input.supplierProductId.trim().slice(0,120)}:{}),
   reason,

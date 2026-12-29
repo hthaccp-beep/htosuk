@@ -116,13 +116,15 @@ function makeFourSeasonsCase():InvoiceCase {
  base.id=id;base.orderIds=[id];base.supplierName='Four Seasons';
  base.documents=[{...base.documents[0],id:'sample-invoice-'+id,name:'SAMPLE-fs-invoice.png',mime:'image/png'}];
  const t=base.lines[0];
- base.lines=([['Fine Bean','Box',1],['Pepper Green','Box',1],['Watermelon','Unit',1],['Beansprouts','Unit',5],['Red Chilli','Box',1],['Shiitake','Box',1]] as const)
+ base.lines=([['Fine Bean','Box',1],['Pepper Green','Box',1],['Watermelon','Unit',1],['Beansprouts','Unit',5],['Red Chilli','Box',1],['Shiitake','Box',1],['Ho Fun','Unit',2]] as const)
   .map(([name,unit,q],i)=>({...t,id:'fs-l'+i,orderId:id,productId:'fs-p'+i,code:'',name,unit,ordered:q,received:q,expectedPrice:undefined}));
  base.receipt={...base.receipt,issues:[]};
  const fx=extractionFixture();
  fx.reference='FS-1912';fx.date='2026-12-19';fx.supplier='Four Seasons Catering Supplies Ltd';fx.orderReferences=[];fx.branch='Hare and Tortoise 4';fx.documentType='INVOICE';
  fx.rows=([['F/BEANS 豆仔',1,10],['CAP (G) 青椒',1,16.5],['BEAN SPROUT 芽菜',5,1.05],['L.R.CHILLIES',1,15],['SHITAKE MUSHROOM',1,16.5],['ROUND LECTUCE',2,4]] as const)
   .map(([description,quantity,unitPrice],i)=>({page:1,row:i+1,code:null,description,unit:null,quantity,unitPrice,netAmount:Math.round(quantity*unitPrice*100)/100,vatRate:0,orderReference:null,uncertain:[]}));
+ // 29 Dec 2026: count 2, weight 10.00 kg, £1.65 per kg, read by the AI as "2 at £10.00".
+ fx.rows.push({page:1,row:7,code:null,description:'HOFUN',unit:null,quantity:2,unitPrice:10,netAmount:16.5,vatRate:0,orderReference:null,uncertain:[]});
  fx.net=Math.round(fx.rows.reduce((s,r)=>s+r.netAmount!*100,0))/100;fx.vat=0;fx.gross=fx.net;
  return attachInvoiceExtraction(base,base.documents[0].id,fx);
 }
