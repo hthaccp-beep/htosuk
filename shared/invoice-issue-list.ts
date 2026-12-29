@@ -70,9 +70,9 @@ export function weightConfirmable(reading:NonNullable<SimpleOrderedRow['matchRea
  if(reading.quantity==null||reading.price==null||reading.amount==null)return false;
  return Math.round(reading.quantity*reading.price*100)===Math.round(reading.amount*100);
 }
-function weightSentence(m:{quantity?:number;price?:number;amount?:number;unit:string}){
+function weightSentence(m:{quantity?:number;price?:number;amount?:number;unit:string;count?:number}){
  const u=m.unit.toLowerCase();
- return `${m.quantity} ${u} × ${pounds(m.price!)} per ${u} = ${pounds(m.amount!)}`;
+ return `${m.count!=null?m.count+', weighing ':''}${m.quantity} ${u} × ${pounds(m.price!)} per ${u} = ${pounds(m.amount!)}`;
 }
 
 /**
@@ -111,7 +111,7 @@ export function orderedIssue(r:OrderedInput,opts:IssueListOptions={}):InvoiceIss
   const unitPrinted=m.unit&&m.unit!=='Unit unclear'?` ${m.unit}`:'';
   const billed=m.quantity!=null&&m.price!=null?`: ${m.quantity}${unitPrinted} at ${pounds(m.price)}`:'';
   const packed=r.packNote&&r.receiveBilledQty!=null&&r.receivePrice!=null?` That is ${r.receiveBilledQty} ${r.orderUnit} at ${pounds(r.receivePrice)} (${r.packNote.replace(/^.*· /,'')}).`:'';
-  if(byWeight)problems.push(`Invoice says "${m.name}": ${weightSentence(m)}. Is this your ${r.orderProductName}, charged by weight? You order it by ${r.orderUnit}; the supplier charges per ${m.unit.toLowerCase()}.`);
+  if(byWeight)problems.push(`Invoice says "${m.name}": ${weightSentence(m)}. Is this your ${r.orderProductName}, charged by weight? You order it by ${r.orderUnit}; the supplier charges per ${m.unit.toLowerCase()}.${m.workedOut?' The weight was worked out from the total, so check it on the invoice first.':''}`);
   else problems.push(`Invoice says "${m.name}"${billed}.${packed} Is this your ${r.orderProductName} (${r.orderUnit})?`+(quick?'':packed?' Confirm the pack size once in scan review and it is remembered for next time.':' Check this row in scan review, because the unit or amount needs a closer look.'));
   confirm={page:m.page,row:m.row,wording:m.name,quick:quick||byWeight,...(byWeight?{byWeight:true}:{})};
   if(byWeight)figures.perWeight=m.unit.toLowerCase();

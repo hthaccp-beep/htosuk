@@ -43,7 +43,7 @@ export interface SimpleOrderedRow {
  priceWithinTolerance:boolean;
  /** The AI paired an invoice row with this item but Accounts has not confirmed it yet (first time for this wording or unit). */
  needsMatchConfirm:boolean;
- matchReading?:{page:number;row:number;name:string;code?:string;unit:string;quantity?:number;price?:number;amount?:number};
+ matchReading?:{page:number;row:number;name:string;code?:string;unit:string;quantity?:number;price?:number;amount?:number;count?:number;workedOut?:true};
  detailMismatch:boolean;
  mismatchReasons:string[];
  defaultMark:SimpleTableMark;
@@ -241,7 +241,7 @@ export function buildSimpleInvoiceTable(record:InvoiceCase,catalogProducts:Produ
     unitNote,
     priceWithinTolerance,
     needsMatchConfirm,
-    ...(needsMatchConfirm&&reading?{matchReading:{page:reading.page,row:reading.row,name:reading.name,...(reading.code?{code:reading.code}:{}),unit:reading.unit,...(reading.quantity!=null?{quantity:reading.quantity}:{}),...(reading.price!=null?{price:reading.price}:{}),...(reading.amount!=null?{amount:reading.amount}:{})}}:{}),
+    ...(needsMatchConfirm&&reading?{matchReading:{page:reading.page,row:reading.row,name:reading.name,...(reading.code?{code:reading.code}:{}),unit:reading.unit,...(reading.count!=null?{count:reading.count}:{}),...(reading.workedOut?{workedOut:true as const}:{}),...(reading.quantity!=null?{quantity:reading.quantity}:{}),...(reading.price!=null?{price:reading.price}:{}),...(reading.amount!=null?{amount:reading.amount}:{})}}:{}),
     detailMismatch,
     mismatchReasons,
     defaultMark,

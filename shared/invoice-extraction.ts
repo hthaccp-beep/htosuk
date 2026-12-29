@@ -1,6 +1,6 @@
 import {confirmedBlankReview,isBlankRowCandidate} from './invoice-blank-review.ts';
 import type {InvoiceCase} from './invoice-case.ts';
-import {invoiceUnitKey,knownBranchName,knownSupplierName,rememberedByWeight,rememberedFor,sameWording} from './invoice-supplier-memory.ts';
+import {invoiceUnitKey,isWeightUnit,knownBranchName,knownSupplierName,rememberedByWeight,rememberedFor,sameWording} from './invoice-supplier-memory.ts';
 import {orderReference as shortOrderReference} from './order-reference.ts';
 
 /** Document facts only. Null means unreadable/not printed, never zero. */
@@ -11,6 +11,10 @@ export interface ExtractedInvoiceRow {
  sourceSection?:string; sourceRow?:number;
  /** Separate printed columns; never convert pack quantity into weight. Optional for older drafts. */
  orderedQuantity?:number|null; weightQuantity?:number|null; weightUnit?:string|null; priceUnit?:string|null;
+ /** Set only while matching (29 Dec 2026): the printed count next to a separate weight column, e.g. 2 for "2 | 10.00 kg". */
+ printedCount?:number|null;
+ /** The weight column was worked out from the printed amount, not read as a weight. Accounts must check the scan. */
+ weightWorkedOut?:true;
 }
 export interface ExtractedInvoice {
  documentType:'INVOICE'|'DELIVERY_NOTE'|'CREDIT_NOTE'|'UNKNOWN';
@@ -139,6 +143,28 @@ export function documentIdentityProblems(record:Pick<InvoiceCase,'supplierName'|
  return problems;
 }
 
+/**
+ * 29 Dec 2026 (owner, Four Seasons "HOFUN 2 | 10.00 | 1.65 | 16.50"): some suppliers print a count AND a weight, and
+ * charge weight × price per kg. The weight then is the billed quantity, handled like any other item charged by weight.
+ * 1. The weight was read in its own column and weight × price is the printed amount.
+ * 2. The weight was read as the price: count × "price" is not the amount, but amount ÷ "price" is an exact price in
+ *    pence. Marked weightWorkedOut, so it is only ever a question for Accounts until they confirm it once.
+ * The saved reading is not changed; anything that does not add up exactly is left as it was read.
+ */
+export function weightPricedRow(r:ExtractedInvoiceRow):ExtractedInvoiceRow{
+ const {quantity:count,unitPrice,netAmount}=r;
+ if(count===null||unitPrice===null||netAmount===null||!(count>0&&unitPrice>0&&netAmount>0)||pence(count*unitPrice)===pence(netAmount))return r;
+ if(r.weightQuantity!=null){
+  const weightUnit=r.weightUnit||'kg';
+  if(!isWeightUnit(weightUnit)||r.priceUnit&&unit(r.priceUnit)!==unit(weightUnit)||pence(r.weightQuantity*unitPrice)!==pence(netAmount))return r;
+  return {...r,quantity:r.weightQuantity,unit:weightUnit,weightQuantity:null,weightUnit:null,priceUnit:null,printedCount:count};
+ }
+ if(r.unit||r.priceUnit||r.orderedQuantity!=null||netAmount>=count*unitPrice)return r;
+ const price=netAmount/unitPrice;
+ if(Math.abs(price*100-Math.round(price*100))>1e-6)return r;
+ return {...r,quantity:unitPrice,unit:'kg',unitPrice:Math.round(price*100)/100,printedCount:count,weightWorkedOut:true};
+}
+
 export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,input:unknown):InvoiceExtractionDraft {
  const extracted=parseInvoiceExtraction(input),document=record.documents.find(d=>d.id===documentId&&['INVOICE','DELIVERY'].includes(d.kind));
  if(!document)throw new Error('Choose an original invoice or delivery note linked to this review.');
@@ -171,7 +197,8 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
  if(extracted.netBeforeAdjustment!=null&&extracted.net!==null&&pence(extracted.netBeforeAdjustment)+pence(extracted.adjustment??0)!==pence(extracted.net)){totalsSafe=false;warnings.push('The printed subtotal and adjustment do not agree with the payable net.');}
  if(extracted.layout==='PREPRINTED_LIST')warnings.push('Preprinted product list: manually verify row alignment before using figures, even when totals agree.');
  if(extracted.adjustment)warnings.push('Document-wide discount or charge: Accounts must allocate it before using figures.');
- const rows:MatchedInvoiceRow[]=extracted.rows.map(source=>{
+ const rows:MatchedInvoiceRow[]=extracted.rows.map(printed=>{
+  const source=weightPricedRow(printed);
   if(isBlankRowCandidate(source)){
    const confirmed=confirmedBlankReview(record,documentId,source);
    return {source,candidateIds:[],mayUseFigures:false,unitReviewRequired:false,blankReviewRequired:!confirmed,blankConfirmed:!!confirmed,warnings:confirmed?['Accounts confirmed this original row is blank and not charged. Delivery and out-of-stock status are unchanged.']:[...source.uncertain,'Check the original: confirm this row is blank and not charged, or keep it on hold.']};
@@ -184,6 +211,7 @@ export function matchInvoiceExtraction(record:InvoiceCase,documentId:string,inpu
   const candidates=remembered.length?remembered:record.lines.filter(l=>(source.code?!!l.code&&norm(l.code)===norm(source.code):norm(l.name)===norm(source.description)||sameWording(l.name,source.description))&&sameOrder(l));
   const exact=remembered.length?remembered:candidates.filter(l=>!!source.unit&&unit(l.unit)===unit(source.unit)),line=exact.length===1?exact[0]:undefined;
   const notes=[...source.uncertain];
+  if(source.weightWorkedOut)notes.push(`Weight worked out from the printed amount: ${source.quantity} kg × £${source.unitPrice!.toFixed(2)}. The AI first read ${printed.quantity} at £${printed.unitPrice!.toFixed(2)}. Check the original.`);
   if(!line)notes.push(candidates.length?'Ambiguous product or unit/pack mismatch; no conversion assumed.':'No exact product match; select the correct order item.');
   if(source.quantity===null)notes.push('Quantity unreadable or absent.');
   if(source.unitPrice===null)notes.push('Unit price unreadable or absent.');
