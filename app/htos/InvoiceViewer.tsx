@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Download,Maximize2,Minimize2,Minus,Plus,RotateCw} from 'lucide-react';
+import {createPortal} from 'react-dom';
+import {Download,ExternalLink,Maximize2,Minimize2,Minus,Plus,RotateCw,X} from 'lucide-react';
 
 /** Zoom steps: 1 = the page fits the panel width. */
 export const viewerZoomSteps=[0.5,0.75,1,1.25,1.5,2,2.5,3,4];
@@ -35,14 +36,44 @@ export async function pdfPages(url:string):Promise<string[]>{
  return pages;
 }
 
+/** A separate window only makes sense on a computer screen; phones and tablets enlarge in place. */
+export function canUseInvoiceWindow(w:Window=window){
+ return w.innerWidth>=1024&&!w.matchMedia?.('(pointer: coarse)').matches;
+}
+
+/**
+ * Opens (or reuses) one plain HTOS window for the invoice, with the app's own styles copied in.
+ * It is our own viewer, not the browser's PDF reader, so no Draw/Highlight tools appear (owner, 19 Dec 2026).
+ * Returns null if the browser blocked the window.
+ */
+export function openInvoiceWindow(title:string,w:Window=window):Window|null{
+ const s=w.screen,width=Math.round(Math.max(700,Math.min(s.availWidth*0.55,1200))),height=s.availHeight;
+ const left=((s as any).availLeft??0)+Math.max(0,s.availWidth-width),top=(s as any).availTop??0;
+ const win=w.open('','htos-invoice-window',`popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+ if(!win)return null;
+ const d=win.document;
+ d.title=title;
+ d.head.querySelectorAll('[data-htos-copied]').forEach(n=>n.remove());
+ w.document.querySelectorAll('link[rel="stylesheet"],style').forEach(n=>{
+  const copy=n.cloneNode(true) as HTMLElement;
+  if(n instanceof HTMLLinkElement)(copy as HTMLLinkElement).href=n.href;
+  copy.setAttribute('data-htos-copied','');d.head.appendChild(copy);
+ });
+ d.body.innerHTML='';d.body.className='ic-window-body';
+ return win;
+}
+
 /**
  * Invoice pictures in the side panel (owner, 19 and 22 Dec 2026, Dext-style option 2).
- * Replaces the 9.98 full-screen viewer: everything happens in place beside the check.
- * Zoom with − / + or by clicking the picture, rotate a sideways photo, Enlarge widens the panel,
- * and Download saves the file. PDF pages are shown as pictures too.
+ * Zoom with − / + or by clicking the picture, rotate a sideways photo, and Download saves the file.
+ * PDF pages are shown as pictures too.
+ * Enlarge (owner, 30 Dec 2026): on a computer it opens this same viewer in its own large window, which can
+ * sit beside the check or on a second screen. If the browser blocks the window, or on a phone or tablet,
+ * Enlarge widens the panel in place as before.
  */
-export function InvoicePages({doc,wide,onWide}:{doc:ViewerDocument;wide:boolean;onWide:(wide:boolean)=>void}){
+export function InvoicePages({doc,wide,onWide,inWindow=false}:{doc:ViewerDocument;wide:boolean;onWide:(wide:boolean)=>void;inWindow?:boolean}){
  const [zoom,setZoom]=useState(1),[turn,setTurn]=useState(0),[pages,setPages]=useState<string[]|null>(null),[error,setError]=useState('');
+ const [win,setWin]=useState<Window|null>(null),[blocked,setBlocked]=useState(false);
  const area=useRef<HTMLDivElement>(null),drag=useRef<{x:number;y:number;left:number;top:number;moved:boolean}|null>(null);
  const pdf=doc.mime==='application/pdf';
  useEffect(()=>{
@@ -52,16 +83,45 @@ export function InvoicePages({doc,wide,onWide}:{doc:ViewerDocument;wide:boolean;
   pdfPages(doc.url).then(p=>{if(live)setPages(p);}).catch(()=>{if(live){setPages([]);setError('This PDF could not be shown here. Press Download to open it.');}});
   return()=>{live=false;};
  },[doc.url,pdf]);
+ // The window follows this panel: it closes when the panel closes or the page is left, and the panel comes back when it is closed.
+ useEffect(()=>{
+  if(!win)return;
+  const gone=()=>setWin(null),leave=()=>win.close();
+  const timer=window.setInterval(()=>{if(win.closed)gone();},700);
+  win.addEventListener('pagehide',gone);window.addEventListener('pagehide',leave);
+  return()=>{window.clearInterval(timer);win.removeEventListener('pagehide',gone);window.removeEventListener('pagehide',leave);};
+ },[win]);
+ useEffect(()=>()=>{if(win&&!win.closed)win.close();},[win]);
+ useEffect(()=>{if(win&&!win.closed)win.document.title=doc.alt+' – HTOS';},[win,doc.alt]);
+ const enlarge=()=>{
+  setBlocked(false);
+  if(!wide&&canUseInvoiceWindow()){
+   const opened=openInvoiceWindow(doc.alt+' – HTOS');
+   if(opened){setWin(opened);opened.focus();return;}
+   setBlocked(true);
+  }
+  onWide(!wide);
+ };
+ if(win)return <div className="ic-pages ic-pages-away">
+  <p><ExternalLink size={15} aria-hidden="true"/> The invoice is open in its own window. Move it beside this page or onto a second screen.</p>
+  <div className="ic-pages-away-actions">
+   <button type="button" className="h-button" onClick={()=>win.focus()}>Show the invoice window</button>
+   <button type="button" className="h-button secondary" onClick={()=>{win.close();setWin(null);}}>Show it here instead</button>
+  </div>
+  {createPortal(<InvoicePages doc={doc} wide={false} onWide={()=>undefined} inWindow/>,win.document.body)}
+ </div>;
  const sideways=turn%180!==0;
- return <div className="ic-pages">
+ return <div className={`ic-pages${inWindow?' in-window':''}`}>
   <div className="ic-pages-tools" role="toolbar" aria-label="Invoice picture">
    <button type="button" onClick={()=>setZoom(z=>nextZoom(z,-1))} disabled={zoom<=viewerZoomSteps[0]} aria-label="Zoom out"><Minus size={15}/></button>
-   <button type="button" className="ic-pages-level" onClick={()=>setZoom(1)} title="Fit to the panel">{Math.round(zoom*100)}%</button>
+   <button type="button" className="ic-pages-level" onClick={()=>setZoom(1)} title={inWindow?'Fit to the window':'Fit to the panel'}>{Math.round(zoom*100)}%</button>
    <button type="button" onClick={()=>setZoom(z=>nextZoom(z,1))} disabled={zoom>=viewerZoomSteps[viewerZoomSteps.length-1]} aria-label="Zoom in"><Plus size={15}/></button>
    <button type="button" onClick={()=>setTurn(t=>(t+90)%360)} aria-label="Rotate"><RotateCw size={15}/><span>Rotate</span></button>
-   <button type="button" onClick={()=>onWide(!wide)} aria-pressed={wide}>{wide?<Minimize2 size={15}/>:<Maximize2 size={15}/>}<span>{wide?'Smaller':'Enlarge'}</span></button>
+   {!inWindow&&<button type="button" onClick={enlarge} aria-pressed={wide}>{wide?<Minimize2 size={15}/>:<Maximize2 size={15}/>}<span>{wide?'Smaller':'Enlarge'}</span></button>}
    <a href={doc.url} download={doc.name} className="ic-pages-download"><Download size={15}/><span>Download</span></a>
+   {inWindow&&<button type="button" onClick={()=>area.current?.ownerDocument.defaultView?.close()}><X size={15}/><span>Close window</span></button>}
   </div>
+  {blocked&&<p role="status" className="h-muted ic-pages-note">Your browser blocked the invoice window, so it is enlarged here instead. To use a separate window, allow pop-ups for HTOS.</p>}
   <div ref={area} className={`ic-pages-area${zoom>1?' is-zoomed':''}`}
    onPointerDown={e=>{const el=area.current;if(!el||e.button!==0||zoom<=1)return;drag.current={x:e.clientX,y:e.clientY,left:el.scrollLeft,top:el.scrollTop,moved:false};}}
    onPointerMove={e=>{const el=area.current,d=drag.current;if(!el||!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>4)d.moved=true;el.scrollLeft=d.left-dx;el.scrollTop=d.top-dy;}}
