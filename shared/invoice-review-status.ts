@@ -45,6 +45,6 @@ export function invoiceStatusPresentation(status:CaseStatus|null,progress?:Invoi
  const count=progress?.items;
  return {label:progress?(count||progress.unmatched?invoiceItemCountLabel(count||0,progress.unmatched):labels[progress.stage]):status==='CHECKING'?'Checking invoice':'Waiting for review',tone:progress?.stage==='FAILED'?'red':'amber'};
 }
-export const invoiceRecordStatus=(record:InvoiceCase)=>invoiceStatusPresentation(record.status,invoiceProgress(record));
+export const invoiceRecordStatus=(record:InvoiceCase)=>record.correction?{label:'Branch is correcting it',tone:'amber' as const}:invoiceStatusPresentation(record.status,invoiceProgress(record));
 
 
