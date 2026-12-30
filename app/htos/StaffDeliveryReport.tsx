@@ -14,6 +14,8 @@ import {Button,Modal,Tag,StillToDo,day,shortId} from './ui';
 import {withDeliverySlot} from '../../utils/deliveryScheduler';
 import {InvoiceField as Field,useInvoiceCase,useInvoiceDraftGuard,DocumentUpload,CaseDocuments,DocumentManager,RemovedDocuments} from './InvoiceCaseCommon';
 import {activeDocuments} from '../../shared/invoice-case';
+import {correctionAccess,STAFF_CORRECTION_DAYS} from '../../shared/report-correction';
+import {useAppStore} from '../../store';
 import './invoice-cases.css';
 
 const staffStatuses:Record<ReceiptStatus,string>={RECEIVED:'Received',OUT_OF_STOCK:'Out of stock',MISSING:'Missing',DAMAGED:'Damaged',INCORRECT:'Incorrect',OTHER:'Other'};
@@ -23,6 +25,7 @@ const noteHints:Record<ReceiptIssue['kind'],string>={MISSING:'e.g. Two bags were
 export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPhoto,queueNote}:{order:OrderRecord;onClose:()=>void;showOriginal?:boolean;/** Snap first (22 Dec 2026): the photo taken before the order was chosen. */initialPhoto?:File;/** Several invoices in one go: which one this is. */queueNote?:string}){
  const {record,setRecord,busy,error,run,command}=useInvoiceCase(order.id);
  const [todo,setTodo]=useState<string[]>([]),[details,setDetails]=useState(false),[recentNames,setRecentNames]=useState<string[]>(recentCheckedByNames);
+ const currentUser=useAppStore(s=>s.currentUser);
  const checksRef=useRef<DeliveryChecksHandle>(null),[photoPages,setPhotoPages]=useState<PreparedPhoto[]>([]);
  const [draft,setDraft]=useState<ReceiptReport|null>(null),[dirty,setDirty]=useState(false),[kind,setKind]=useState<'INVOICE'|'DELIVERY'>('INVOICE'),[saved,setSaved]=useState(''),[checkedBy,setCheckedBy]=useState(''),[nameError,setNameError]=useState(''),[openItems,setOpenItems]=useState<Set<string>>(()=>new Set());
  useEffect(()=>{if(record&&!draft){setDraft(structuredClone(record.receipt));setOpenItems(new Set(record.receipt.issues.filter(i=>!isPaperIssue(i)).slice(0,1).map(i=>i.id)));setDetails(record.receipt.issues.some(i=>!isPaperIssue(i)));}},[record,draft]);
@@ -43,6 +46,8 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
  useEffect(()=>{if(closeWhenKept&&!dirty&&!prepDirty&&!scanBusy&&!busy){setCloseWhenKept(false);onClose();}},[closeWhenKept,dirty,prepDirty,scanBusy,busy,onClose]);
  const close=async()=>{
   if(busy||uploadBusy||closing)return;
+  // Opened to correct, then closed without touching anything: put the report straight back.
+  if(record?.correction&&startedAt.current===record.version&&!dirty&&!prepDirty&&!scanBusy&&!uploadPending){setClosing(true);const stopped=await stopCorrection().finally(()=>setClosing(false));if(stopped)setCloseWhenKept(true);return;}
   if(locked||!(dirty||prepDirty||scanBusy||checksRef.current?.hasEntries())){if(!uploadPending||window.confirm(tr('The selected photo is not uploaded yet. Close anyway?')))onClose();return;}
   setClosing(true);setSaved(tr('Keeping your report…'));
   try{
@@ -53,6 +58,18 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
    else if(window.confirm(tr('This report could not be kept (see the message above). Close anyway and lose the changes?')))onClose();
    else setSaved('');
   }finally{setClosing(false);}
+ };
+ // Correct a sent report (owner, 30 Dec 2026): opens the same form again. The server checks who may do it and until when.
+ const startedAt=useRef<number|null>(null),[correctCopy,setCorrectCopy]=useState(true);
+ const startCorrection=async()=>{
+  const result=await command('correct-report');if(!result)return;
+  startedAt.current=result.record.version;newDocs.current=[];setCorrectCopy(true);setScanStatus('');setTodo([]);setSaved('');setCheckedBy('');
+  const receipt=structuredClone(result.record.receipt) as ReceiptReport;
+  setDraft(receipt);setDirty(false);setDetails(true);setOpenItems(new Set(receipt.issues.filter(i=>!isPaperIssue(i)).map(i=>i.id)));
+ };
+ const stopCorrection=async():Promise<boolean>=>{
+  const result=await command('cancel-correction');if(!result)return false;
+  startedAt.current=null;newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setTodo([]);setNameError('');setSaved(tr('Nothing was changed. The report is as you first sent it.'));return true;
  };
  /** After Submit (9.85): the server reads the scan in the background, so staff can close the screen. Staff never see invoice figures. */
  const readInBackground=async(submitted:{id:string;receipt:ReceiptReport},documentId:string|null|undefined)=>{
@@ -104,12 +121,15 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
   // The scan already warns about blurry or cut-off pages, so staff no longer tick "I can read every page" (owner, 12 Dec 2026).
   const latest={...draft!,documentIds:[...new Set([...draft!.documentIds,...newDocs.current])]};
   // A scan removed with Remove/Replace is never read.
-  const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)?ready:null;
-  const result=await command(submit?'submit-receipt':'save-receipt',{receipt:submit?{...latest,readable:true,checkedByName:name}:latest});
-  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?tr('Sent. Accounts will check it. Keep the paper invoice as usual for now.'):tr('Kept. Finish it later from the list.'));if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}return true;}
+  const ready=scanRef.current?.readyForReading(),readDoc=ready&&latest.documentIds.includes(ready)&&(!record?.correction||correctCopy)?ready:null,correcting=!!record?.correction;
+  const result=await command(submit?'submit-receipt':'save-receipt',{...(submit&&correcting?{correctCopy}:{}),receipt:submit?{...latest,readable:true,checkedByName:name}:latest});
+  if(result){newDocs.current=[];setDraft(structuredClone(result.record.receipt));setDirty(false);setSaved(submit?correcting?tr('Correction sent. Accounts sees what you changed.'):tr('Sent. Accounts will check it. Keep the paper invoice as usual for now.'):tr('Kept. Finish it later from the list.'));if(submit){rememberCheckedByName(name);setRecentNames(recentCheckedByNames());void readInBackground(result.record,readDoc);}return true;}
   return false;
  };
- const locked=!!record?.receipt.submittedAt;
+ const locked=!!record?.receipt.submittedAt,correction=record?.correction;
+ const access=record&&locked?correctionAccess(record,currentUser,new Date().toISOString()):null;
+ const addedCopy=!!correction&&(scan.pending||activeDocuments(record!).some(d=>(d.kind==='INVOICE'||d.kind==='DELIVERY')&&!correction.documentIds.includes(d.id)));
+ const when=(iso:string)=>new Date(iso).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
  return <Modal title={tr('Upload document & report delivery')} wide className="ic-compact-dialog ic-staff-report" onClose={()=>void close()}>
   <div className="ic-intro"><div><h3>{order.branchNameSnapshot}</h3><p>{order.supplierNameSnapshot} · #{shortId(order.id)} · {tr('Delivery {date}',{date:withDeliverySlot(day(order.deliveryDate),order.deliverySlot)})}</p></div>{locked&&<Tag>{tr('Submitted for checking')}</Tag>}</div>
   {queueNote&&<p role="status" className="h-notice ic-queue-note">{queueNote}</p>}
@@ -118,15 +138,18 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
   {record?.returnedToBranch&&<div role="alert" className="h-notice error ic-sent-back"><strong>{tr('Accounts sent this report back to you')}</strong><p>{record.returnedToBranch.note}</p><small>{record.returnedToBranch.byName||'Accounts'}, {new Date(record.returnedToBranch.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'})}. Fix it below (Replace or Remove a wrong photo, add the right one), then submit again.</small></div>}
   {!record||!draft?<p role="status">{error?tr('Your report has not been changed.'):tr('Loading delivery report…')}</p>:<>
    {(locked||activeDocuments(record).some(d=>d.kind==='INVOICE'||d.kind==='DELIVERY'))&&<StaffReportSummary record={record}/>}
+   {access&&<div className="ic-correct-report">{access.allowed?<><Button variant="secondary" busy={busy} onClick={()=>void startCorrection()}>{tr('Correct this report')}</Button><small>{access.until?tr('Wrong photo or quantity? You can correct it until {date}.',{date:when(access.until)}):tr('Wrong photo or quantity? You can correct it until the invoice is approved.')}</small></>:<small>{tr(access.reason!,{n:STAFF_CORRECTION_DAYS})}</small>}</div>}
+   {correction&&<div role="status" className="h-notice ic-sent-back"><strong>{tr('You are correcting a report that was already sent')}</strong><p>{tr('Change what is wrong below, type your name, then press Send correction. Until then Accounts waits for you.')}</p><div className="ic-row"><Button variant="secondary" disabled={busy||uploadBusy||scanBusy} onClick={()=>{if(startedAt.current===record.version&&!dirty&&!prepDirty||window.confirm(tr('Stop correcting and keep the report as it was first sent?')))void stopCorrection();}}>{tr('Keep it as it was')}</Button></div></div>}
    <details className="ic-original-report" open={!locked||showOriginal}><summary hidden={!locked}>{tr('View saved delivery report')}</summary>{locked&&<CaseDocuments record={record} ids={activeDocuments(record).filter(d=>['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)).map(d=>d.id)}/>}{locked&&<RemovedDocuments record={record}/>}<fieldset disabled={busy||locked} className="ic-fieldset">
     <section className="ic-section">
      <h3>{tr('1. Photo of the invoice')}</h3>
      {!locked&&<div className="ic-upload-grid">
       {/* Nearly every photo is an invoice, so there is no type list; the invoice price check still needs to know if it is not one (owner, 26 Dec 2026). */}
       <label className="ic-delivery-note-tick"><input type="checkbox" checked={kind==='DELIVERY'} disabled={uploadPending||scanBusy} onChange={e=>setKind(e.target.checked?'DELIVERY':'INVOICE')}/><span>{tr('This is a delivery note, not an invoice')}</span></label>
-      <StaffScanCapture ref={scanRef} record={record} kind={kind} initialPhoto={initialPhoto} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
+      <StaffScanCapture ref={scanRef} record={record} kind={kind} initialPhoto={startedAt.current===null?initialPhoto:undefined} label={tr('Photograph or upload document')} disabled={busy} onRecord={setRecord} onState={onScanState} onPages={setPhotoPages}
        onDocument={id=>{newDocs.current=[...newDocs.current,id];setDraft(d=>d&&{...d,documentIds:[...new Set([...d.documentIds,id])]});setDirty(true);setSaved('');}}/>
      </div>}
+     {correction&&(addedCopy?<label className="ic-delivery-note-tick ic-correct-copy"><input type="checkbox" checked={correctCopy} onChange={e=>setCorrectCopy(e.target.checked)}/><span><strong>{tr('This is the correct copy')}</strong> {tr('Accounts checks this one. The earlier copy is kept. Untick if it is only an extra page.')}</span></label>:<p className="ic-step-note">{tr('Wrong invoice? Add the correct one above. The earlier copy is kept, unless you press Remove.')}</p>)}
      {!locked&&<DocumentManager record={record} kinds={['INVOICE','DELIVERY']} command={command} busy={busy} onRemoved={(id,replace)=>{
       const removed=record.documents.find(d=>d.id===id);
       newDocs.current=newDocs.current.filter(v=>v!==id);scanRef.current?.forget(id);setPhotoPages([]);
@@ -181,7 +204,7 @@ export function StaffDeliveryReport({order,onClose,showOriginal=false,initialPho
    {scanStatus&&<p role="status" className="ic-staff-scan-status">{scanStatus}</p>}
    {!locked&&<section className="ic-section ic-checked-by"><h3>{tr('4. Your name')}</h3>{recentNames.length>0&&<div className="ic-recent-names" role="group" aria-label={tr('Tap your name')}><span>{tr('Tap your name:')}</span>{recentNames.map(n=><button type="button" key={n} className={checkedBy.trim()===n?'selected':''} aria-pressed={checkedBy.trim()===n} onClick={()=>{setCheckedBy(n);setNameError('');setTodo(t=>t.filter(x=>!x.includes('Checked by')));}}>{n}</button>)}</div>}<Field required label={recentNames.length?tr('Or type your name'):tr('Checked by (your name)')} hint={tr('Needed to send. Shown inside HTOS only, never to the supplier.')}><input id="ic-checked-by" value={checkedBy} required maxLength={80} autoComplete="name" placeholder={tr('Type your name')} aria-invalid={!!nameError} onChange={e=>{setCheckedBy(e.target.value);setNameError('');}}/></Field>{nameError&&<p role="alert" className="h-notice error">{nameError}</p>}</section>}
    <StillToDo items={todo} required tried/>
-   {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" busy={closing} onClick={()=>void close()}>{tr(locked?'Close':'Close (kept for later)')}</Button>{!locked&&<><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):'Send'}</Button></>}</div>
+   {uploadPending&&<p role="status" className="ic-step-note">{tr('Finish uploading or cancel the selected file before saving the report.')}</p>}<div className="h-dialog-foot"><Button variant="secondary" busy={closing} onClick={()=>void close()}>{tr(locked?'Close':'Close (kept for later)')}</Button>{!locked&&<><Button busy={busy||finishing} disabled={uploadPending} onClick={()=>void save(true)}>{finishing?tr('Finishing upload…'):correction?tr('Send correction'):'Send'}</Button></>}</div>
   </>}
  </Modal>;
 }

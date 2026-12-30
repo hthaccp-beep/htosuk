@@ -2,6 +2,8 @@ import {reviewBlankInvoiceRow} from '../shared/invoice-blank-review.ts';
 import {confirmExtraInvoiceRow,confirmInvoiceDocument,confirmInvoiceRowUnits,confirmSupplierMatch,confirmBranchName,confirmSupplierName,confirmWeightMatch,forgetBranchNameCommand,forgetSupplierMatch,forgetSupplierNameCommand,rememberConfirmedPack,invoiceUnitReviewProblems} from '../shared/invoice-unit-review.ts';
 import {useInvoiceExtractionFigures} from '../shared/invoice-extraction.ts';
 import {canApproveInvoiceCredits,documentRemoveReasons,claimPreparedBy,creditRecordedBy,canReviewInvoices,invoiceScope,lineDiscrepancy,invoiceApprovalProblems,outstandingClaim,type InvoiceCase,type ReceiptReport,type InvoiceCaseLine,type CreditNote} from '../shared/invoice-case.ts';
+import {clearCheckFigures} from '../shared/invoice-check-reset.ts';
+import {correctionAccess,describeCorrection,STAFF_CORRECTION_DAYS} from '../shared/report-correction.ts';
 import {checkUserActionPermission} from './order-authorization.ts';
 import {cleanTypedName} from '../shared/order-people.ts';
 
@@ -65,20 +67,61 @@ export function validateReceipt(record:InvoiceCase,input:any,submit:boolean):Rec
 }
 export type CaseCommand={kind:string;requestId:string;expectedVersion:number;[key:string]:any};
 export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user:any,roles:any,at:string):InvoiceCase {
- const staff=['save-receipt','submit-receipt'].includes(command.kind);
+ const staff=['save-receipt','submit-receipt'].includes(command.kind),correcting=['correct-report','cancel-correction'].includes(command.kind);
  // Removing a wrong upload: staff before they submit, Accounts after (11 Dec 2026).
  const removing=command.kind==='remove-document',accountsUser=isInvoiceAccounts(user,roles);
- if(approvalCommands.includes(command.kind))assertApproverAccess(user,roles,current);else assertInvoiceAccess(user,roles,current,removing?accountsUser:!staff);
+ if(approvalCommands.includes(command.kind))assertApproverAccess(user,roles,current);else assertInvoiceAccess(user,roles,current,removing?accountsUser:correcting?accountsUser&&command.kind==='cancel-correction':!staff);
  if(!/^[a-zA-Z0-9_-]{8,100}$/.test(command.requestId||''))fail('A unique request ID is required.');
  if(current.requests.includes(command.requestId))return current;
  if(command.expectedVersion!==current.version)throw new InvoiceCaseError('This record changed. Reload it before saving; your edits are still on screen.',409);
  if(current.status==='APPROVED'&&command.kind!=='reopen-invoice')fail('This invoice is approved and locked.');
+ if(current.correction&&!staff&&!removing&&!correcting)fail('The branch is correcting this report. Wait for them to send it again, or press "Stop the correction" to keep the report as it was.');
  const r=structuredClone(current),c=command,by=user.id||user.uid;
+ const byName=user.displayName?{byName:String(user.displayName).slice(0,80)}:{};
  let detail='';
- if(staff){
+ if(c.kind==='correct-report'){
+  // Owner, 30 Dec 2026: staff correct a sent report for a week; owner and GM at any time, until it is approved or claimed.
+  const access=correctionAccess(r,user,at);if(!access.allowed)fail(access.reason!.replace('{n}',String(STAFF_CORRECTION_DAYS)));
+  r.correction={at,by,...byName,receipt:structuredClone(r.receipt),documentIds:r.documents.filter(d=>!d.removed).map(d=>d.id)};
+  // The status stays, so Accounts still sees the invoice in the inbox and nothing is lost if the correction is never sent.
+  delete r.receipt.submittedAt;delete r.receipt.submittedBy;
+  detail='Report opened to correct it.';
+ }else if(c.kind==='cancel-correction'){
+  if(!r.correction)fail('This report is not being corrected.');
+  const start=r.correction;
+  // Put everything back: documents removed during the correction return, ones added during it are set aside.
+  r.documents=r.documents.map(d=>{
+   if(start.documentIds.includes(d.id)){const {removed:_r,...kept}=d;return kept;}
+   return d.removed||!['INVOICE','DELIVERY','EVIDENCE','ORIGINAL'].includes(d.kind)?d:{...d,removed:{at,by,...byName,reason:'OTHER' as const,note:'Added during a correction that was stopped'}};
+  });
+  r.receipt=start.receipt;delete r.correction;
+  detail='Correction stopped. The report is as it was first sent.';
+ }else if(staff){
   if(r.receipt.submittedAt||r.claim)fail('This staff report has been submitted. Accounts must review new evidence separately.');
   r.receipt=validateReceipt(r,c.receipt,c.kind==='submit-receipt');
-  if(c.kind==='submit-receipt'){
+  if(c.kind==='submit-receipt'&&r.correction){
+   const start=r.correction,{changes,changedLines,newDocuments,removedDocuments}=describeCorrection(r,start,r.receipt);
+   if(newDocuments.length)changes.push(c.correctCopy===false?'Extra page or document added':'Correct copy added');
+   if(!changes.length)fail('Nothing has been changed yet. Correct something first, or press "Keep it as it was".');
+   // The first sent time stays: the time limit does not start again and branch stock keeps its delivery date.
+   r.receipt.submittedAt=start.receipt.submittedAt;r.receipt.submittedBy=start.receipt.submittedBy;
+   const received=(l:InvoiceCaseLine)=>l.ordered-r.receipt.issues.filter(i=>i.lineId===l.id&&['MISSING','OUT_OF_STOCK'].includes(i.kind)).reduce((s,i)=>s+(i.quantity||0),0);
+   // Accounts checks changed items again; items nobody changed keep their check.
+   r.lines=r.lines.map(l=>changedLines.has(l.id)?{...l,received:received(l),reviewed:false,resolution:'PENDING' as const,reason:''}:l);
+   r.matchingVerified=false;r.status='REVIEW';
+   if(newDocuments.length&&c.correctCopy!==false){
+    const fresh=new Set(newDocuments.map(d=>d.id)),kinds=new Set(newDocuments.map(d=>d.kind));
+    r.documents=r.documents.map(d=>fresh.has(d.id)?{...d,copy:'CORRECT' as const}:!d.removed&&kinds.has(d.kind)?{...d,copy:'EARLIER' as const}:d);
+   }
+   // A different invoice means its figures must be read and checked again from the start.
+   const correctInvoice=c.correctCopy===false?undefined:newDocuments.filter(d=>d.kind==='INVOICE').at(-1);
+   if(correctInvoice||removedDocuments.some(d=>d.kind==='INVOICE')){
+    clearCheckFigures(r);r.invoiceDocumentId=correctInvoice?.id||'';
+    const {draft:_old,...rest}=r.extraction;r.extraction={...rest,state:'NEEDS_REVIEW',warnings:['The branch corrected the invoice. Check the correct copy; the earlier reading was cleared.']};
+   }
+   r.corrections=[...(r.corrections||[]),{at,by,...byName,changes}].slice(-20);delete r.correction;
+   detail='Branch corrected the report: '+changes.join(' · ').slice(0,1500);
+  }else if(c.kind==='submit-receipt'){
    r.receipt.submittedAt=at;r.receipt.submittedBy=by;
    r.lines=r.lines.map(l=>({...l,received:l.ordered-r.receipt.issues.filter(i=>i.lineId===l.id&&['MISSING','OUT_OF_STOCK'].includes(i.kind)).reduce((s,i)=>s+(i.quantity||0),0)}));
    // Missing quantities are staff declarations; uploaded document values stay unknown until reviewed.
@@ -223,4 +266,4 @@ export function applyInvoiceCommand(current:InvoiceCase,command:CaseCommand,user
 }
 
 /** Keep Accounts figures out of staff responses, including those with no price access. */
-export function staffCase(record:InvoiceCase){return {...(record.returnedToBranch?{returnedToBranch:record.returnedToBranch}:{}),laterDeliveryIds:record.laterDeliveryIds,laterReceipts:record.laterReceipts?.map(({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})=>({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})),id:record.id,version:record.version,branchId:record.branchId,branchName:record.branchName,supplierId:record.supplierId,supplierName:record.supplierName,status:record.status,orderIds:record.orderIds,receipt:record.receipt,documents:record.documents.filter(d=>d.kind!=='CREDIT'),lines:record.lines.map(({id,orderId,productId,name,code,unit,ordered,received})=>({id,orderId,productId,name,code,unit,ordered,received}))};}
+export function staffCase(record:InvoiceCase){return {...(record.returnedToBranch?{returnedToBranch:record.returnedToBranch}:{}),...(record.correction?{correction:record.correction}:{}),...(record.corrections?{corrections:record.corrections}:{}),laterDeliveryIds:record.laterDeliveryIds,laterReceipts:record.laterReceipts?.map(({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})=>({deliveryId,allocationId,lineId,issueId,purpose,quantity,status})),id:record.id,version:record.version,branchId:record.branchId,branchName:record.branchName,supplierId:record.supplierId,supplierName:record.supplierName,status:record.status,orderIds:record.orderIds,receipt:record.receipt,documents:record.documents.filter(d=>d.kind!=='CREDIT'),lines:record.lines.map(({id,orderId,productId,name,code,unit,ordered,received})=>({id,orderId,productId,name,code,unit,ordered,received}))};}

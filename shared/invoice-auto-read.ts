@@ -1,11 +1,11 @@
 import {uploadInvoicePreparation} from './invoice-preparation.ts';
 import {invoiceExtractionDraft} from './invoice-extraction.ts';
-import type {InvoiceCase} from './invoice-case.ts';
+import {activeDocuments,type InvoiceCase} from './invoice-case.ts';
 import type {PreparedInvoiceJob} from '../server/invoice-section-jobs.ts';
 
 /** The original invoice (or delivery note) the AI should read for this case. */
 export function autoReadDocumentId(record:InvoiceCase){
- const originals=record.documents.filter(d=>!d.removed&&(d.kind==='INVOICE'||d.kind==='DELIVERY'));
+ const originals=activeDocuments(record).filter(d=>(d.kind==='INVOICE'||d.kind==='DELIVERY'));
  return (record.invoiceDocumentId&&originals.some(d=>d.id===record.invoiceDocumentId)?record.invoiceDocumentId:'')
   ||invoiceExtractionDraft(record)?.documentId
   ||originals.find(d=>record.receipt.documentIds.includes(d.id)&&d.kind==='INVOICE')?.id
